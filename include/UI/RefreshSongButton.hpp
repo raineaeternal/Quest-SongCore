@@ -1,10 +1,10 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
 #include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"
-#include "bsml/shared/BSML/MenuButtons/MenuButton.hpp"
+#include "bsml/BSML/MenuButtons/MenuButton.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, RefreshSongButton, System::Object, Zenject::IInitializable*, System::IDisposable*) {
     DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader);

@@ -1,7 +1,7 @@
 #include "UI/IconCache.hpp"
 #include "assets.hpp"
 #include "logging.hpp"
-#include "bsml/shared/Helpers/utilities.hpp"
+#include "bsml/Helpers/utilities.hpp"
 #include <fstream>
 #include <ios>
 

@@ -5,7 +5,7 @@
 #include "logging.hpp"
 #include "hooking.hpp"
 
-#include "bsml/shared/Helpers/delegates.hpp"
+#include "bsml/Helpers/delegates.hpp"
 #include <string_view>
 
 DEFINE_TYPE(SongCore::UI, PlayButtonsUpdater);

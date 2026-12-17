@@ -4,8 +4,8 @@
 #include "logging.hpp"
 
 #include "UnityEngine/Resources.hpp"
-#include "bsml/shared/BSML.hpp"
-#include "bsml/shared/Helpers/delegates.hpp"
+#include "bsml/BSML.hpp"
+#include "bsml/Helpers/delegates.hpp"
 
 DEFINE_TYPE(SongCore::UI, ColorsOptions);
 

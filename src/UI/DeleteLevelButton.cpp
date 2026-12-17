@@ -8,8 +8,8 @@
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/ContentSizeFitter.hpp"
 
-#include "bsml/shared/BSML.hpp"
-#include "bsml/shared/BSML/Components/ButtonIconImage.hpp"
+#include "bsml/BSML.hpp"
+#include "bsml/BSML/Components/ButtonIconImage.hpp"
 
 #include <chrono>
 #include <future>

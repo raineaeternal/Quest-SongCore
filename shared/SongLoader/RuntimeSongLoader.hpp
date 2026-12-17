@@ -8,8 +8,8 @@
 #include <mutex>
 #include <set>
 
-#include "beatsaber-hook/shared/callback.hpp"
-#include "custom-types/shared/macros.hpp"
+#include "beatsaber-hook/callback.hpp"
+#include "custom-types/macros.hpp"
 
 #include "LevelLoader.hpp"
 #include "CustomLevelPack.hpp"

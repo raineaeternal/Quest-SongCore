@@ -1,0 +1,93 @@
+{
+  "configVersion": "2.0.0",
+  "id": "songcore",
+  "version": "1.3.7",
+  "additionalData": {
+    "description": "Custom song loading and map requirements for Beat Saber on Quest",
+    "url": "https://github.com/raineaeternal/Quest-SongCore"
+  },
+  "workspace": {
+    "scripts": {
+      "build": [
+        "python ./extern/includes/mod-scripts/build.py $0:?"
+      ],
+      "copy": [
+        "qpm2 s build",
+        "python ./extern/includes/mod-scripts/cpy.py $0:?"
+      ],
+      "debug": [
+        "python ./extern/includes/mod-scripts/dbg.py $0:?"
+      ],
+      "log": [
+        "python ./extern/includes/mod-scripts/log.py -t SongCore $0:?"
+      ],
+      "profile": [
+        "python ./extern/includes/mod-scripts/profile.py $0:?"
+      ],
+      "qmod": [
+        "qpm2 qmod zip $0:?"
+      ],
+      "restart": [
+        "python ./extern/includes/mod-scripts/restart.py $0:?"
+      ]
+    },
+    "ndk": "^30.0.16248370",
+    "outBinaries": [
+      "build/libsongcore.so"
+    ],
+    "toolchainOut": "toolchain.json",
+    "cmake": true
+  },
+  "qmod": {
+    "id": "songcore",
+    "template": "mod.template.json",
+    "output": "SongCore.qmod",
+    "searchDirs": [
+      "./build",
+      "./extern/libs"
+    ],
+    "includeFiles": []
+  },
+  "dependencies": {
+    "beatsaber-hook": {
+      "versionRange": "^10.0.0",
+      "qmod": "required"
+    },
+    "bs-cordl": {
+      "versionRange": "^4700.0.0",
+      "qmod": "none"
+    },
+    "custom-types": {
+      "versionRange": "^1.1.0",
+      "qmod": "required"
+    },
+    "paper2_scotland2": {
+      "versionRange": "^4.8.1",
+      "qmod": "required"
+    },
+    "flamingo": {
+      "versionRange": "^1.3.3",
+      "qmod": "required"
+    },
+    "bsml": {
+      "versionRange": "^0.7.0",
+      "qmod": "required"
+    },
+    "lapiz": {
+      "versionRange": "^0.4.0",
+      "qmod": "required"
+    }
+  },
+  "devDependencies": {
+    "scotland2": {
+      "versionRange": "^0.1.10",
+      "qmod": "none"
+    },
+    "mod-scripts": {
+      "versionRange": "^1.0.4",
+      "qmod": "none"
+    }
+  },
+  "dependenciesDirectory": "extern",
+  "sharedDirectory": "shared"
+}

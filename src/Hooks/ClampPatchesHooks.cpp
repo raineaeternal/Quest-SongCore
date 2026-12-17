@@ -7,7 +7,7 @@
 #include "System/Collections/Generic/IReadOnlyCollection_1.hpp"
 #include "System/Collections/Generic/IReadOnlyList_1.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
+#include "beatsaber-hook/listw.hpp"
 
 void BeatmapObjectsInTimeRowProcessor_HandleCurrentTimeSliceAllNotesAndSlidersDidFinishTimeSliceTranspile(
     GlobalNamespace::BeatmapObjectsInTimeRowProcessor* self,

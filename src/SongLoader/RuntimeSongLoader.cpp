@@ -9,10 +9,10 @@
 #include "config.hpp"
 #include "assets.hpp"
 
-#include "paper2_scotland2/shared/utfcpp/source/utf8.h"
-#include "beatsaber-hook/shared/threading.hpp"
-#include "bsml/shared/BSML/MainThreadScheduler.hpp"
-#include "bsml/shared/Helpers/utilities.hpp"
+#include "paper2_scotland2/utfcpp/source/utf8.h"
+#include "beatsaber-hook/threading.hpp"
+#include "bsml/BSML/MainThreadScheduler.hpp"
+#include "bsml/Helpers/utilities.hpp"
 
 #include "Utils/Hashing.hpp"
 #include "Utils/File.hpp"
@@ -299,14 +299,10 @@ namespace SongCore::SongLoader {
             }
         };
 
-        while (*levelsItr != *levelsEnd) {
+        while (true) {
             auto [levelPath, isWip] = NextLevel(*levelsItrMutex, *levelsItr, *levelsEnd);
-
-            // we got an invalid levelPath
-            if (levelPath.empty()) {
-                _loadedSongs++;
-                continue;
-            }
+            // NextLevel checks for exhaustion while holding the iterator lock.
+            if (levelPath.empty()) break;
 
             try {
                 auto startTime = high_resolution_clock::now();

@@ -1,11 +1,11 @@
 #include "UI/ProgressBar.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/BSML-Lite.hpp"
 #include "UnityEngine/Texture2D.hpp"
 #include "logging.hpp"
-#include "custom-types/shared/coroutine.hpp"
-#include "bsml/shared/BSML/SharedCoroutineStarter.hpp"
+#include "custom-types/coroutine.hpp"
+#include "bsml/BSML/SharedCoroutineStarter.hpp"
 #include <cstdio>
 #include <string>
 #include "UnityEngine/Time.hpp"
@@ -43,9 +43,9 @@ namespace SongCore::UI {
         }
     }
 
-    void ProgressBar::ctor(SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
+    void ProgressBar::ctor(SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::GameScenesManager* gameScenesManager) {
         _runtimeSongLoader = runtimeSongLoader;
-        _levelDetailViewController = levelDetailViewController;
+        _gameScenesManager = gameScenesManager;
 
         _pos = UnityEngine::Vector3(0, 0.05f, 3);
         _rot = UnityEngine::Vector3(90, 0, 0);
@@ -72,26 +72,13 @@ namespace SongCore::UI {
     }
 
     void ProgressBar::Initialize() {
-        _playButtonAction = BSML::MakeSystemAction<UnityW<GlobalNamespace::StandardLevelDetailViewController>>(
-            std::function<void(UnityW<GlobalNamespace::StandardLevelDetailViewController>)>(
-                [this](UnityW<GlobalNamespace::StandardLevelDetailViewController>){
-                    _canvasDisplayTimer = std::nullopt;
-                    _showingMessage = false;
-                }
-            )
+        // The canvas survives scene changes, but its menu tick cannot finish a fade in gameplay.
+        _transitionAction = BSML::MakeSystemAction<SceneTransitionType, float>(
+            std::function<void(SceneTransitionType, float)>([this](SceneTransitionType type, float) {
+                if (type == SceneTransitionType::Push) DisableImmediately();
+            })
         );
-
-        _practiceButtonAction = BSML::MakeSystemAction<UnityW<GlobalNamespace::StandardLevelDetailViewController>, GlobalNamespace::BeatmapLevel*>(
-            std::function<void(UnityW<GlobalNamespace::StandardLevelDetailViewController>, GlobalNamespace::BeatmapLevel*)>(
-                [this](UnityW<GlobalNamespace::StandardLevelDetailViewController>, GlobalNamespace::BeatmapLevel*){
-                    _canvasDisplayTimer = std::nullopt;
-                    _showingMessage = false;
-                }
-            )
-        );
-
-        _levelDetailViewController->add_didPressActionButtonEvent(_playButtonAction);
-        _levelDetailViewController->add_didPressPracticeButtonEvent(_practiceButtonAction);
+        _gameScenesManager->add_transitionDidStartEvent(_transitionAction);
 
         _runtimeSongLoader->SongsWillRefresh += {&ProgressBar::RuntimeSongLoaderOnSongRefresh, this};
         _runtimeSongLoader->SongsLoaded += {&ProgressBar::RuntimeSongLoaderOnSongLoaded, this};
@@ -241,8 +228,7 @@ namespace SongCore::UI {
         _runtimeSongLoader->SongsWillRefresh -= {&ProgressBar::RuntimeSongLoaderOnSongRefresh, this};
         _runtimeSongLoader->SongsLoaded -= {&ProgressBar::RuntimeSongLoaderOnSongLoaded, this};
 
-        _levelDetailViewController->remove_didPressActionButtonEvent(_playButtonAction);
-        _levelDetailViewController->remove_didPressPracticeButtonEvent(_practiceButtonAction);
+        _gameScenesManager->remove_transitionDidStartEvent(_transitionAction);
     }
 
     void ProgressBar::UpdateLoadingBarColor() {

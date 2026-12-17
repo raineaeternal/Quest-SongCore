@@ -4,7 +4,7 @@
 #pragma clang diagnostic ignored "-Wc++11-narrowing"
 #pragma clang diagnostic ignored "-Wc23-extensions"
 
-#include "beatsaber-hook/shared/arrayw.hpp"
+#include "beatsaber-hook/arrayw.hpp"
 
 #include <cstdint>
 #include <span>

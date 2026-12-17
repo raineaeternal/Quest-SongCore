@@ -1,5 +1,5 @@
 #include "UI/RefreshSongButton.hpp"
-#include "bsml/shared/BSML.hpp"
+#include "bsml/BSML.hpp"
 
 DEFINE_TYPE(SongCore::UI, RefreshSongButton);
 

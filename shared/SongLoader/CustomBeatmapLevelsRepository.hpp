@@ -1,7 +1,7 @@
 #pragma once
 
-#include "beatsaber-hook/shared/listw.hpp"
-#include "custom-types/shared/macros.hpp"
+#include "beatsaber-hook/listw.hpp"
+#include "custom-types/macros.hpp"
 #include "GlobalNamespace/BeatmapLevelsRepository.hpp"
 #include "CustomLevelPack.hpp"
 #include <span>

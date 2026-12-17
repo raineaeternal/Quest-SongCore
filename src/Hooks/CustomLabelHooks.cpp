@@ -22,7 +22,7 @@
 #include "Characteristics.hpp"
 #include "CustomJSONData.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
+#include "beatsaber-hook/listw.hpp"
 
 struct TemporaryCharacteristicSegmentedControlData {
     int sortingOrder;

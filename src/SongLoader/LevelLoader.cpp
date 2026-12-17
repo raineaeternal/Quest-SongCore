@@ -16,7 +16,7 @@
 #include "Utils/Errors.hpp"
 #include "Utils/SaveDataVersion.hpp"
 
-#include "bsml/shared/Helpers/utilities.hpp"
+#include "bsml/Helpers/utilities.hpp"
 #include "GlobalNamespace/BeatmapDifficultySerializedMethods.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
@@ -42,7 +42,7 @@
 #include <filesystem>
 #include <fmt/core.h>
 #include <fmt/ranges.h>
-#include "beatsaber-hook/shared/rapidjson/include/rapidjson/error/en.h"
+#include "beatsaber-hook/rapidjson/include/rapidjson/error/en.h"
 
 #include <limits>
 #include <stdexcept>

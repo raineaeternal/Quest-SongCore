@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CustomJSONData.hpp"
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "System/Object.hpp"
 #include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"

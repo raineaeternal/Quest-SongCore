@@ -1,7 +1,7 @@
 #include "config.hpp"
 #include "logging.hpp"
-#include "beatsaber-hook/shared/rapidjson.hpp"
-#include "beatsaber-hook/shared/utils.hpp"
+#include "beatsaber-hook/rapidjson.hpp"
+#include "beatsaber-hook/utils.hpp"
 
 Config config;
 rapidjson::Document doc{rapidjson::kNullType};
