@@ -1,3 +1,4 @@
+#ifndef SONGCORE_RUST
 #include "UI/RefreshSongButton.hpp"
 #include "bsml/BSML.hpp"
 
@@ -21,3 +22,4 @@ namespace SongCore::UI {
         BSML::Register::UnRegisterMenuButton(_menuButton);
     }
 }
+#endif

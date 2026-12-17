@@ -91,11 +91,19 @@ version = "0.1.0"
 dependencies = [
  "song_load_rs",
  "songcore_il2cpp",
+ "songcore_ui",
 ]
 
 [[package]]
 name = "songcore_il2cpp"
 version = "0.1.0"
+
+[[package]]
+name = "songcore_ui"
+version = "0.1.0"
+dependencies = [
+ "songcore_il2cpp",
+]
 
 [[package]]
 name = "typenum"
