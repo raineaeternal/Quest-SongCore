@@ -4,7 +4,9 @@
 #include "SongLoader/NavigationControllerUpdater.hpp"
 #include "UI/PlayButtonsUpdater.hpp"
 #include "UI/IconCache.hpp"
+#ifndef SONGCORE_RUST
 #include "UI/RefreshSongButton.hpp"
+#endif
 #include "UI/RequirementsListManager.hpp"
 #include "UI/ColorsOptions.hpp"
 #include "Overrides/RotationSpawnLinesOverride.hpp"
@@ -41,7 +43,9 @@ void EnsureNoMedia();
 void SongLoaderInstalled();
 
 #ifdef SONGCORE_RUST
+extern "C" void songcore_rs_register_types();
 extern "C" void songcore_rs_install_hooks();
+extern "C" Il2CppReflectionType* songcore_rs_refresh_song_button_type();
 #endif
 
 static modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
@@ -59,6 +63,12 @@ SONGCORE_EXPORT_FUNC void late_load() {
 
     srand(time(nullptr));
     custom_types::Register::AutoRegister();
+#ifdef SONGCORE_RUST
+    // A second pass: Rust classes refer to the C++ ones by Il2CppClass, which
+    // only exists once those are registered.
+    songcore_rs_register_types();
+    custom_types::Register::AutoRegister();
+#endif
     BSML::Init();
     if (!LoadConfig()) SaveConfig();
 
@@ -95,7 +105,11 @@ SONGCORE_EXPORT_FUNC void late_load() {
         container->BindInterfacesAndSelfTo<SongCore::UI::ColorsOptions*>()->AsSingle()->NonLazy();
         container->BindInterfacesAndSelfTo<SongCore::UI::ProgressBar*>()->AsSingle()->NonLazy();
         container->BindInterfacesAndSelfTo<SongCore::UI::DeleteLevelButton*>()->AsSingle()->NonLazy();
+#ifdef SONGCORE_RUST
+        container->BindInterfacesAndSelfTo(reinterpret_cast<System::Type*>(songcore_rs_refresh_song_button_type()))->AsSingle()->NonLazy();
+#else
         container->BindInterfacesAndSelfTo<SongCore::UI::RefreshSongButton*>()->AsSingle()->NonLazy();
+#endif
         container->BindInterfacesAndSelfTo<SongCore::LevelSelect*>()->AsSingle()->NonLazy();
     });
 
