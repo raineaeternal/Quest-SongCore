@@ -1,0 +1,18 @@
+[package]
+name = "songcore"
+version = "0.1.0"
+edition = "2024"
+
+# The one static library linked into libsongcore.so, so Rust's std appears once.
+[lib]
+name = "songcore_rust"
+crate-type = ["staticlib"]
+
+[dependencies]
+song_load_rs = { path = "../../song_load_rs" }
+songcore_il2cpp = { path = "../songcore_il2cpp" }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
