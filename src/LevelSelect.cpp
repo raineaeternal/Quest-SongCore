@@ -8,7 +8,7 @@
 #include "SongLoader/RuntimeSongLoader.hpp"
 
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "bsml/shared/Helpers/delegates.hpp"
+#include "bsml/Helpers/delegates.hpp"
 
 DEFINE_TYPE(SongCore, LevelSelect);
 

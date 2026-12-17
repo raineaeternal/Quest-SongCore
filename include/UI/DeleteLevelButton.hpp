@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/UI/Button.hpp"
@@ -16,7 +16,7 @@
 #include "LevelSelect.hpp"
 #include "IconCache.hpp"
 #include "ProgressBar.hpp"
-#include "bsml/shared/BSML/Components/ModalView.hpp"
+#include "bsml/BSML/Components/ModalView.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object, Zenject::IInitializable*, Zenject::ITickable*, System::IDisposable*) {
         DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* standardLevelDetailViewController, LevelSelect* levelSelect, IconCache* iconCache, ProgressBar* progressBar);

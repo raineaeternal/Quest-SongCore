@@ -1,11 +1,11 @@
 #include "UI/ProgressBar.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/BSML-Lite.hpp"
 #include "UnityEngine/Texture2D.hpp"
 #include "logging.hpp"
-#include "custom-types/shared/coroutine.hpp"
-#include "bsml/shared/BSML/SharedCoroutineStarter.hpp"
+#include "custom-types/coroutine.hpp"
+#include "bsml/BSML/SharedCoroutineStarter.hpp"
 #include <cstdio>
 #include <string>
 #include "UnityEngine/Time.hpp"

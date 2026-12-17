@@ -10,7 +10,7 @@
 #include "HMUI/ScrollView.hpp"
 #include "logging.hpp"
 
-#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "bsml/BSML/MainThreadScheduler.hpp"
 
 DEFINE_TYPE(SongCore::SongLoader, NavigationControllerUpdater);
 

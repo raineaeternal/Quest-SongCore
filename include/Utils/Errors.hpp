@@ -1,9 +1,9 @@
 #pragma once
 
-#include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
-#include "beatsaber-hook/shared/rapidjson/include/rapidjson/error/en.h"
+#include "beatsaber-hook/rapidjson/include/rapidjson/document.h"
+#include "beatsaber-hook/rapidjson/include/rapidjson/error/en.h"
 #include "logging.hpp"
-#include "paper2_scotland2/shared/utfcpp/source/utf8.h"
+#include "paper2_scotland2/utfcpp/source/utf8.h"
 #include <filesystem>
 #include <optional>
 #include <string>

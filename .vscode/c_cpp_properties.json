@@ -2,15 +2,14 @@
   "configurations": [
       {
           "defines": [
-              "MOD_ID=\"songcore\"",
-              "VERSION=\"0.1.0\"",
+              "MOD_ID=\"SongCore\"",
               "__GNUC__",
               "__aarch64__"
           ],
           "includePath": [
-              "${workspaceFolder}/extern/includes/libil2cpp/il2cpp/libil2cpp",
-              "${workspaceFolder}/extern/includes/codegen/include",
-              "${workspaceFolder}/extern/includes/fmt/fmt/include",
+              "${workspaceFolder}/extern/includes/libil2cpp/libil2cpp",
+              "${workspaceFolder}/extern/includes/bs-cordl",
+              "${workspaceFolder}/extern/includes/fmt",
               "${workspaceFolder}/extern/includes",
               "${workspaceFolder}/include",
               "${workspaceFolder}/shared",

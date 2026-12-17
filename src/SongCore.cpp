@@ -11,7 +11,7 @@
 
 #include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
 
-#include "beatsaber-hook/shared/safeptr.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 
 #include <unordered_map>
 

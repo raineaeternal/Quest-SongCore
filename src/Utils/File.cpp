@@ -1,7 +1,7 @@
 #include "Utils/File.hpp"
 #include "logging.hpp"
 
-#include "beatsaber-hook/shared/utils.hpp"
+#include "beatsaber-hook/utils.hpp"
 #include <filesystem>
 #include <iterator>
 #include <string>

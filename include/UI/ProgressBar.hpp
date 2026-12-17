@@ -2,9 +2,9 @@
 
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "custom-types/shared/macros.hpp"
-#include "lapiz/shared/macros.hpp"
-#include "bsml/shared/BSML.hpp"
+#include "custom-types/macros.hpp"
+#include "lapiz/macros.hpp"
+#include "bsml/BSML.hpp"
 #include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"
 #include "Zenject/ITickable.hpp"
@@ -26,7 +26,7 @@
 #include "HMUI/CurvedCanvasSettings.hpp"
 
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "bsml/shared/BSML/Components/TextGradientUpdater.hpp"
+#include "bsml/BSML/Components/TextGradientUpdater.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, ProgressBar, System::Object, Zenject::IInitializable*, System::IDisposable*, Zenject::ITickable *) {
     DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController);

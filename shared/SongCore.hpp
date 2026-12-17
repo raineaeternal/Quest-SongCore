@@ -12,8 +12,8 @@
 
 #include "CustomJSONData.hpp"
 
-#include "beatsaber-hook/shared/callback.hpp"
-#include "beatsaber-hook/shared/safeptr.hpp"
+#include "beatsaber-hook/callback.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 
 #include <span>
 #include <future>

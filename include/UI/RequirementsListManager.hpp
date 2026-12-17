@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"
 
@@ -15,8 +15,8 @@
 #include "IconCache.hpp"
 #include "ColorsOptions.hpp"
 
-#include "bsml/shared/BSML/Components/CustomListTableData.hpp"
-#include "bsml/shared/BSML/Components/ModalView.hpp"
+#include "bsml/BSML/Components/CustomListTableData.hpp"
+#include "bsml/BSML/Components/ModalView.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, RequirementsListManager, System::Object, Zenject::IInitializable*, System::IDisposable*) {
     DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, ColorsOptions* colorsOptions, Capabilities* capabilities, LevelSelect* levelSelect, PlayButtonInteractable* playButtonInteractable, IconCache* _iconCache);

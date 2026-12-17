@@ -9,10 +9,10 @@
 #include "config.hpp"
 #include "assets.hpp"
 
-#include "paper2_scotland2/shared/utfcpp/source/utf8.h"
-#include "beatsaber-hook/shared/threading.hpp"
-#include "bsml/shared/BSML/MainThreadScheduler.hpp"
-#include "bsml/shared/Helpers/utilities.hpp"
+#include "paper2_scotland2/utfcpp/source/utf8.h"
+#include "beatsaber-hook/threading.hpp"
+#include "bsml/BSML/MainThreadScheduler.hpp"
+#include "bsml/Helpers/utilities.hpp"
 
 #include "Utils/Hashing.hpp"
 #include "Utils/File.hpp"

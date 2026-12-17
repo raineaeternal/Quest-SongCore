@@ -2,7 +2,7 @@
 
 #include "System/Threading/Tasks/Task_1.hpp"
 
-#include "beatsaber-hook/shared/threading.hpp"
+#include "beatsaber-hook/threading.hpp"
 
 #include <chrono>
 

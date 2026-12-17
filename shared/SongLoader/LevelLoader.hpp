@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "../CustomJSONData.hpp"
 #include "../Characteristics.hpp"
 #include "CustomBeatmapLevel.hpp"

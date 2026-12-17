@@ -5,7 +5,7 @@
 #include <vector>
 #include <unordered_map>
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "./SongCore.hpp"
 
 #include "GlobalNamespace/MainSystemInit.hpp"

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "System/Object.hpp"
 #include "CustomJSONData.hpp"
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "GlobalNamespace/ColorSchemeView.hpp"
-#include "bsml/shared/BSML/Components/Settings/ToggleSetting.hpp"
-#include "bsml/shared/BSML/Components/ModalView.hpp"
+#include "bsml/BSML/Components/Settings/ToggleSetting.hpp"
+#include "bsml/BSML/Components/ModalView.hpp"
 
 DECLARE_CLASS_CODEGEN(SongCore::UI, ColorsOptions, System::Object) {
         DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController);

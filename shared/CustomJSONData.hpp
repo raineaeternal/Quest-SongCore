@@ -4,9 +4,9 @@
 #include <memory>
 #include <optional>
 
-#include "custom-types/shared/macros.hpp"
-#include "beatsaber-hook/shared/rapidjson.hpp"
-#include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
+#include "custom-types/macros.hpp"
+#include "beatsaber-hook/rapidjson.hpp"
+#include "beatsaber-hook/rapidjson/include/rapidjson/document.h"
 
 #include "GlobalNamespace/StandardLevelInfoSaveData.hpp"
 #include "BeatmapLevelSaveDataVersion4/BeatmapLevelSaveData.hpp"
