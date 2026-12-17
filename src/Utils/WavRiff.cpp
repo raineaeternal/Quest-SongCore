@@ -3,6 +3,17 @@
 
 #include <fstream>
 
+#ifdef SONGCORE_RUST
+#include "songcore_rs.h"
+
+namespace SongCore::Utils {
+    float GetLengthFromWavRiff(std::filesystem::path const& path) {
+        auto length = songcore_rs_wav_length(path.c_str());
+        if (length == -1.0f) WARNING("Could not parse wav header from {}", path.string());
+        return length;
+    }
+}
+#else
 namespace SongCore::Utils {
     /// @brief wav header format based on https://docs.fileformat.com/audio/wav/
     struct WavHeader {
@@ -47,3 +58,4 @@ namespace SongCore::Utils {
         return (double)sample_count / (double)header.sample_rate;
     }
 }
+#endif

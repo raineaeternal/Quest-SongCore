@@ -82,6 +82,20 @@ target_link_libraries(${COMPILE_ID} PRIVATE -llog)
 qpm_apply_toolchain(${COMPILE_ID})
 target_link_options(${COMPILE_ID} PRIVATE -Wl,--exclude-libs,ALL -Wl,--no-undefined)
 
+# il2cpp-free logic ported to Rust. OFF builds the original C++ instead.
+option(SONGCORE_RUST "Use the Rust implementations in song_load_rs" ON)
+if(SONGCORE_RUST)
+    include(FetchContent)
+    set(Rust_CARGO_TARGET aarch64-linux-android)
+    FetchContent_Declare(Corrosion
+        GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
+        GIT_TAG v0.6)
+    FetchContent_MakeAvailable(Corrosion)
+    corrosion_import_crate(MANIFEST_PATH song_load_rs/Cargo.toml CRATE_TYPES staticlib LOCKED)
+    target_compile_definitions(${COMPILE_ID} PRIVATE SONGCORE_RUST)
+    target_link_libraries(${COMPILE_ID} PRIVATE song_load_rs)
+endif()
+
 add_custom_command(
     TARGET ${COMPILE_ID}
     POST_BUILD
