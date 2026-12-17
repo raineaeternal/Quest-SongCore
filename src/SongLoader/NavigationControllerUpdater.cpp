@@ -37,6 +37,10 @@ namespace SongCore::SongLoader {
     }
 
     void NavigationControllerUpdater::SongsWillRefresh() {
+        // UpdateCustomSongs combines these packs, which are unset until the first level selection.
+        if (!_levelFilteringNavigationController->_ostBeatmapLevelPacks ||
+            !_levelFilteringNavigationController->_musicPacksBeatmapLevelPacks) return;
+
         _levelFilteringNavigationController->_customLevelPacks = nullptr;
         _levelFilteringNavigationController->_annotatedBeatmapLevelCollectionsViewController->ShowLoading();
         _levelCollectionNavigationController->ShowLoading();

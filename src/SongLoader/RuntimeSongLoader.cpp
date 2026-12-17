@@ -299,14 +299,10 @@ namespace SongCore::SongLoader {
             }
         };
 
-        while (*levelsItr != *levelsEnd) {
+        while (true) {
             auto [levelPath, isWip] = NextLevel(*levelsItrMutex, *levelsItr, *levelsEnd);
-
-            // we got an invalid levelPath
-            if (levelPath.empty()) {
-                _loadedSongs++;
-                continue;
-            }
+            // NextLevel checks for exhaustion while holding the iterator lock.
+            if (levelPath.empty()) break;
 
             try {
                 auto startTime = high_resolution_clock::now();

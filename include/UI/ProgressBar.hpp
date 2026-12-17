@@ -12,9 +12,8 @@
 #include "UnityEngine/CanvasGroup.hpp"
 #include "TMPro/TMP_Text.hpp"
 
-#include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
-#include "GlobalNamespace/StandardLevelDetailViewController.hpp"
+#include "GlobalNamespace/GameScenesManager.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/Rect.hpp"
@@ -29,15 +28,13 @@
 #include "bsml/BSML/Components/TextGradientUpdater.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, ProgressBar, System::Object, Zenject::IInitializable*, System::IDisposable*, Zenject::ITickable *) {
-    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController);
+    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::GameScenesManager* gameScenesManager);
     DECLARE_INSTANCE_FIELD(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
-    DECLARE_INSTANCE_FIELD(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
+    DECLARE_INSTANCE_FIELD(GlobalNamespace::GameScenesManager*, _gameScenesManager);
 
-    using PlayButtonAction = System::Action_1<UnityW<GlobalNamespace::StandardLevelDetailViewController>>;
-    using PracticeButtonAction = System::Action_2<UnityW<GlobalNamespace::StandardLevelDetailViewController>, GlobalNamespace::BeatmapLevel*>;
-
-    DECLARE_INSTANCE_FIELD_PRIVATE(PlayButtonAction*, _playButtonAction);
-    DECLARE_INSTANCE_FIELD_PRIVATE(PracticeButtonAction*, _practiceButtonAction);
+    using SceneTransitionType = GlobalNamespace::GameScenesManager::SceneTransitionType;
+    using TransitionAction = System::Action_2<SceneTransitionType, float>;
+    DECLARE_INSTANCE_FIELD_PRIVATE(TransitionAction*, _transitionAction);
 
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Canvas*, _canvas);
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::CanvasGroup*, _canvasGroup);
