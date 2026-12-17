@@ -91,9 +91,9 @@ if(SONGCORE_RUST)
         GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
         GIT_TAG v0.6)
     FetchContent_MakeAvailable(Corrosion)
-    corrosion_import_crate(MANIFEST_PATH song_load_rs/Cargo.toml CRATE_TYPES staticlib LOCKED)
+    corrosion_import_crate(MANIFEST_PATH rust/songcore/Cargo.toml CRATE_TYPES staticlib LOCKED)
     target_compile_definitions(${COMPILE_ID} PRIVATE SONGCORE_RUST)
-    target_link_libraries(${COMPILE_ID} PRIVATE song_load_rs)
+    target_link_libraries(${COMPILE_ID} PRIVATE songcore_rust)
 endif()
 
 add_custom_command(
