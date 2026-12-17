@@ -1,3 +1,4 @@
+#ifndef SONGCORE_RUST
 #include "hooking.hpp"
 
 #include "BeatGames/Analytics/Events/TelemetryEventSender.hpp"
@@ -18,3 +19,4 @@ MAKE_AUTO_HOOK_MATCH(TelemetryModel_SendLevelLoadingEvent, &TelemetryModel::Send
 
 MAKE_AUTO_HOOK_MATCH(TelemetryModel_SetEventDispatcher, &TelemetryModel::SetEventDispatcher, void, TelemetryModel* self, BeatGames::Analytics::AnalyticsEventsDispatcher* dispatcher)
 {}
+#endif
