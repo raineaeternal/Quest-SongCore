@@ -9,7 +9,6 @@
 #include "bsml/BSML.hpp"
 #include "bsml/BSML/MenuButtons/MenuButton.hpp"
 #include "custom-types/register.hpp"
-#include "flamingo/installer.hpp"
 
 #include <list>
 #include <string>
@@ -17,11 +16,6 @@
 
 extern bool NoteSpawnLinesOverrideLevelIsCustom;
 extern bool NoteSpawnLinesOverrideShowLines;
-
-// Offsets the Rust hooks read directly.
-static_assert(offsetof(Il2CppString, length) == 16);
-static_assert(offsetof(Il2CppString, chars) == 20);
-static_assert(offsetof(Il2CppArraySize, vector) == 32);
 
 namespace {
     struct DataField : custom_types::FieldRegistrator {
@@ -126,10 +120,6 @@ MethodInfo const* sc_method(Il2CppClass* klass, char const* name, int32_t argc) 
     return klass ? i2c::functions::class_get_method_from_name(klass, name, argc) : nullptr;
 }
 
-MethodInfo const* sc_virtual_method(Il2CppObject* object, MethodInfo const* method) {
-    return i2c::functions::object_get_virtual_method(object, method);
-}
-
 int32_t sc_field_offset(Il2CppObject* object, char const* name) {
     auto field = i2c::functions::class_get_field_from_name(object->klass, name);
     return field ? field->offset : -1;
@@ -156,20 +146,6 @@ Il2CppReflectionType* sc_system_type(Il2CppClass* klass) {
 
 void sc_store_reference(Il2CppObject* object, void** field, Il2CppObject* value) {
     i2c::functions::gc_wbarrier_set_field(object, field, value);
-}
-
-bool sc_hook(char const* name, MethodInfo const* target, void* replacement, void** original, bool final_hook) {
-    if (!target || !target->methodPointer) return false;
-    flamingo::HookPriority priority{};
-    priority.is_final = final_hook;
-    auto result = flamingo::Install(flamingo::HookInfo{
-        replacement,
-        reinterpret_cast<void*>(target->methodPointer),
-        original,
-        flamingo::HookNameMetadata{.name = name},
-        std::move(priority),
-    });
-    return result.has_value();
 }
 
 void* sc_register_class(sc_class_desc const* desc) {

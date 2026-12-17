@@ -34,7 +34,6 @@ unsafe extern "C" {
 
     pub fn sc_class(namespaze: *const c_char, name: *const c_char) -> Class;
     pub fn sc_method(class: Class, name: *const c_char, argc: i32) -> Method;
-    pub fn sc_virtual_method(object: Object, method: Method) -> Method;
     pub fn sc_field_offset(object: Object, name: *const c_char) -> i32;
     pub fn sc_is_instance(object: Object, class: Class) -> bool;
     pub fn sc_invoke(
@@ -45,14 +44,6 @@ unsafe extern "C" {
     ) -> bool;
     pub fn sc_system_type(class: Class) -> Object;
     pub fn sc_store_reference(object: Object, field: *mut Object, value: Object);
-
-    pub fn sc_hook(
-        name: *const c_char,
-        target: Method,
-        replacement: *const c_void,
-        original: *mut *mut c_void,
-        final_hook: bool,
-    ) -> bool;
 
     pub fn sc_register_class(desc: *const ClassDesc) -> *mut c_void;
     pub fn sc_registered_class(registration: *mut c_void) -> Class;

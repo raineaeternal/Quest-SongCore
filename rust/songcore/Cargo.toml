@@ -12,6 +12,30 @@ crate-type = ["staticlib"]
 song_load_rs = { path = "../../song_load_rs" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }
 songcore_ui = { path = "../songcore_ui" }
+# Cargo treats a different URL or `rev` as a different crate, so this must be
+# written the way bs_cordl writes it. Cargo.lock pins the commit.
+quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
+    "il2cpp_v39",
+    "cache",
+    "flamingo",
+] }
+flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
+
+# Generated for the game version and not committed: put it at rust/bs_cordl.
+# Every class the hooks name needs its feature here.
+[dependencies.bs_cordl]
+path = "../bs_cordl"
+features = [
+    "AnnotatedBeatmapLevelCollectionCell",
+    "BeatmapKey",
+    "BeatmapLevel",
+    "BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
+    "BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
+    "IEntitlementModel",
+    "IReadonlyBeatmapData",
+    "LevelBar",
+    "System+Collections+Generic+List_1",
+]
 
 [profile.release]
 opt-level = 3

@@ -6,7 +6,6 @@
 
 pub mod class;
 pub mod ffi;
-pub mod hook;
 
 use std::ffi::{CStr, c_void};
 
