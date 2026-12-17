@@ -5,10 +5,46 @@
 | Path | Contents |
 | --- | --- |
 | `song_load_rs` | Hashing and audio length. No il2cpp, so it is tested on a PC. |
-| `rust/songcore_il2cpp` | Bridge bindings, custom class descriptions, hook installation. |
+| `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
 | `rust/songcore_ui` | UI classes and their logic. |
 | `rust/songcore` | Hooks, entry points, and the one static library that links the rest. |
-| `src/RustBridge.cpp` | The C++ the crates call: `custom-types`, `flamingo`, `beatsaber-hook`, BSML. |
+| `rust/bs_cordl` | Generated game bindings. Not committed. |
+| `src/RustBridge.cpp` | What has only a C++ interface: `custom-types`, BSML, SongCore's classes. |
+
+## Game access
+
+Hooks use [quest-hook-rs](https://github.com/QuestPackageManager/quest-hook-rs) and
+`bs_cordl`. `#[hook]` checks the declared types against the game's method when it
+installs. A mismatch logs `Failed to install Rust hook <name>` and leaves the method
+alone, so check the log after a game update.
+
+A hook types only what it reads, plus interface parameters. Forwarded classes, strings and
+arrays are `Il2CppObject`, which the check accepts for them. The note spawn lines hook calls
+`flamingo_rs` itself, because quest-hook-rs cannot mark a hook final.
+
+The UI crate still reaches the game through the bridge.
+
+## Supplying `bs_cordl`
+
+```sh
+rust/fetch-bs-cordl.sh
+```
+
+This fetches the Beat Saber 1.47.0 bindings from
+[bs-cordl-rust#1](https://github.com/QuestPackageManager/bs-cordl-rust/pull/1) at a pinned
+commit, and CI runs it too. The script removes `inline_hook` and `retour` from the crate's
+`quest_hook` features: SongCore uses `flamingo`, and quest-hook-rs allows one backend.
+When the pull request is merged, point the script at the official repository.
+
+The script leaves an existing `rust/bs_cordl` alone, so you can put your own generation, or
+a symlink to it, there instead. The build runs Cargo with `--locked`, so a crate with
+different dependencies also needs `rust/songcore/Cargo.lock` updated. Remove the directory to
+fetch again after the pin changes.
+
+- The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
+  with no `rev` in either, so that Cargo builds one copy. It also needs
+  `default-features = false` and `il2cpp_v39`.
+- Each class a hook names needs its feature in `rust/songcore/Cargo.toml`.
 
 ## Custom types and BSML
 
@@ -41,8 +77,13 @@ Rules:
 `-DSONGCORE_RUST=OFF` builds the original C++, which stays in the tree as the
 specification.
 
+The mod needs, besides the usual `qpm2` setup:
+
+- the nightly toolchain in `rust/rust-toolchain.toml`,
+- the legacy `qpm` on `PATH`, which `flamingo_rs`'s build script runs,
+- `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
+
 ```sh
-rustup target add aarch64-linux-android
 song_load_rs/parity/run.sh          # host
 song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
 ```
@@ -98,5 +139,5 @@ mostly builds il2cpp objects, so it gains the least.
 
 ## Not verified
 
-The mod builds for arm64 with Rust on and off. Nothing that touches il2cpp has been run on
-a headset: the bridge, the hooks and `RefreshSongButton` are only known to compile and link.
+Nothing that touches il2cpp has been run on a headset: the bridge, the hooks and
+`RefreshSongButton` are only known to compile and link.
