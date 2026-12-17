@@ -38,14 +38,11 @@ void sc_log(int32_t level, char const* message, size_t length);
 
 Il2CppClass* sc_class(char const* namespaze, char const* name);
 MethodInfo const* sc_method(Il2CppClass* klass, char const* name, int32_t argc);
-MethodInfo const* sc_virtual_method(Il2CppObject* object, MethodInfo const* method);
 int32_t sc_field_offset(Il2CppObject* object, char const* name);
 bool sc_is_instance(Il2CppObject* object, Il2CppClass* klass);
 bool sc_invoke(MethodInfo const* method, void* object, void** args, Il2CppObject** result);
 Il2CppReflectionType* sc_system_type(Il2CppClass* klass);
 void sc_store_reference(Il2CppObject* object, void** field, Il2CppObject* value);
-
-bool sc_hook(char const* name, MethodInfo const* target, void* replacement, void** original, bool final_hook);
 
 void* sc_register_class(sc_class_desc const* desc);
 Il2CppClass* sc_registered_class(void* registration);

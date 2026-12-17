@@ -1,180 +1,115 @@
 //! Ports of the self-contained hooks in `src/Hooks`.
+//!
+//! `bs_cordl` types appear only where a hook reads something. Arguments that
+//! are only forwarded and are classes, strings or arrays are `Il2CppObject`,
+//! which quest-hook's signature check accepts for them.
+// Parameter counts come from the game's methods.
+#![allow(clippy::too_many_arguments)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-use songcore_il2cpp::hook::{Original, Target, install as install_hook};
-use songcore_il2cpp::{Object, class, ffi, field, invoke, method};
+use bs_cordl::BeatmapSaveDataVersion2_6_0AndEarlier::{BeatmapSaveData, EventData};
+use bs_cordl::GlobalNamespace::{
+    AnnotatedBeatmapLevelCollectionCell, BeatmapKey, BeatmapLevel, IEntitlementModel,
+    IReadonlyBeatmapData, LevelBar,
+};
+use flamingo_rs::{HookBuilder, HookName, Instruction};
+use quest_hook::hook;
+use quest_hook::libil2cpp::{Gc, Il2CppClass, Il2CppObject, Il2CppString, WrapRaw};
+use songcore_il2cpp::{Object, ffi, log_error, log_info};
 
-macro_rules! hook {
-    ($name:literal, $namespace:literal, $class:literal, $method:literal, $argc:literal,
-     $replacement:ident, $original:ident, $final:literal) => {
-        unsafe {
-            install_hook(
-                $name,
-                Target {
-                    namespace: $namespace,
-                    class: $class,
-                    method: $method,
-                    argc: $argc,
-                },
-                $replacement as *const c_void,
-                &$original,
-                $final,
-            )
+type AnyObject = Gc<Il2CppObject>;
+
+macro_rules! install {
+    ($($hook:ident),* $(,)?) => {$(
+        // SAFETY: called once, from the mod's load, before the game runs the
+        // hooked methods.
+        match $hook.install() {
+            Ok(_) => log_info(concat!("Installed Rust hook ", stringify!($hook))),
+            Err(error) => log_error(&format!(
+                "Failed to install Rust hook {}: {error}",
+                stringify!($hook)
+            )),
         }
-    };
+    )*};
 }
 
 pub fn install() {
-    // TelemetryHooks.cpp: every replacement does nothing.
-    static SEND_EVENT: Original = Original::new();
-    static SEND_APP_LOADING: Original = Original::new();
-    static SEND_LEVEL_LOADING: Original = Original::new();
-    static SET_DISPATCHER: Original = Original::new();
-    hook!(
-        c"TelemetryEventSender_SendTelemetryEvent",
-        c"BeatGames.Analytics.Events",
-        c"TelemetryEventSender",
-        c"SendTelemetryEvent",
-        6,
-        ignore,
-        SEND_EVENT,
-        false
-    );
-    hook!(
-        c"TelemetryModel_SendAppLoadingEvent",
-        c"Analytics.Model",
-        c"TelemetryModel",
-        c"SendAppLoadingEvent",
-        2,
-        ignore,
-        SEND_APP_LOADING,
-        false
-    );
-    hook!(
-        c"TelemetryModel_SendLevelLoadingEvent",
-        c"Analytics.Model",
-        c"TelemetryModel",
-        c"SendLevelLoadingEvent",
-        4,
-        ignore,
-        SEND_LEVEL_LOADING,
-        false
-    );
-    hook!(
-        c"TelemetryModel_SetEventDispatcher",
-        c"Analytics.Model",
-        c"TelemetryModel",
-        c"SetEventDispatcher",
-        1,
-        ignore,
-        SET_DISPATCHER,
-        false
-    );
-
-    hook!(
-        c"BeatmapDataTransformHelper_CreateTransformedBeatmapData",
-        c"",
-        c"BeatmapDataTransformHelper",
-        c"CreateTransformedBeatmapData",
-        7,
+    install!(
+        send_telemetry_event,
+        send_app_loading_event,
+        send_level_loading_event,
+        set_event_dispatcher,
         create_transformed_beatmap_data,
-        CREATE_TRANSFORMED_BEATMAP,
-        false
-    );
-    hook!(
-        c"BeatmapDataObstaclesMergingTransform_CreateTransformedData",
-        c"",
-        c"BeatmapDataObstaclesMergingTransform",
-        c"CreateTransformedData",
-        1,
         create_merged_obstacles,
-        CREATE_MERGED_OBSTACLES,
-        false
-    );
-    hook!(
-        c"LevelBar_ReleaseCoverOnDestroy",
-        c"",
-        c"LevelBar",
-        c"OnDestroy",
-        0,
         level_bar_on_destroy,
-        LEVEL_BAR_ON_DESTROY,
-        false
-    );
-    hook!(
-        c"AnnotatedBeatmapLevelCollectionCell_RefreshAvailabilityAsync",
-        c"",
-        c"AnnotatedBeatmapLevelCollectionCell",
-        c"RefreshAvailabilityAsync",
-        1,
         refresh_availability,
-        REFRESH_AVAILABILITY,
-        false
-    );
-    hook!(
-        c"BeatmapSaveData_ConvertBeatmapSaveDataPreV2_5_0Inline",
-        c"BeatmapSaveDataVersion2_6_0AndEarlier",
-        c"BeatmapSaveData",
-        c"ConvertBeatmapSaveDataPreV2_5_0Inline",
-        0,
         convert_pre_v2_5,
-        CONVERT_PRE_V2_5,
-        false
     );
-    // Final, so it runs after other mods' hooks, as INSTALL_HOOK_ORIG does.
-    hook!(
-        c"BeatLineManager_HandleNoteWasSpawned",
-        c"",
-        c"BeatLineManager",
-        c"HandleNoteWasSpawned",
-        1,
-        note_was_spawned,
-        NOTE_WAS_SPAWNED,
-        true
-    );
+    install_note_was_spawned();
 }
 
-extern "C" fn ignore() {}
+// TelemetryHooks.cpp: every replacement does nothing. `#[hook]` only treats a
+// parameter as the receiver when it is named `this`, hence the `allow`s.
+
+#[hook(
+    "BeatGames.Analytics.Events",
+    "TelemetryEventSender",
+    "SendTelemetryEvent"
+)]
+#[allow(unused_variables)]
+fn send_telemetry_event(
+    this: &mut Il2CppObject,
+    _event_name: AnyObject,
+    _event_family: AnyObject,
+    _string_value: AnyObject,
+    _int_value: i32,
+    _duration_ms: i32,
+    _tags: AnyObject,
+) {
+}
+
+#[hook("Analytics.Model", "TelemetryModel", "SendAppLoadingEvent")]
+#[allow(unused_variables)]
+fn send_app_loading_event(this: &mut Il2CppObject, _event_name: AnyObject, _duration_ms: i32) {}
+
+#[hook("Analytics.Model", "TelemetryModel", "SendLevelLoadingEvent")]
+#[allow(unused_variables)]
+fn send_level_loading_event(
+    this: &mut Il2CppObject,
+    _event_name: AnyObject,
+    _level_key: AnyObject,
+    _duration_ms: i32,
+    _int_value: i32,
+) {
+}
+
+#[hook("Analytics.Model", "TelemetryModel", "SetEventDispatcher")]
+#[allow(unused_variables)]
+fn set_event_dispatcher(this: &mut Il2CppObject, _dispatcher: AnyObject) {}
 
 static BYPASS_OBSTACLE_MERGING: AtomicBool = AtomicBool::new(false);
-static CREATE_TRANSFORMED_BEATMAP: Original = Original::new();
-static CREATE_MERGED_OBSTACLES: Original = Original::new();
 
-// `BeatmapKey` is 0x18 bytes, so AArch64 passes it by pointer.
-type TransformBeatmap =
-    extern "C" fn(Object, *const c_void, Object, Object, Object, Object, bool) -> Object;
-
-fn is_custom_level(level: Object) -> bool {
-    let Some(id) = (unsafe { field::<*const u8>(level, c"levelID") }) else {
-        return false;
-    };
-    let id = unsafe { *id };
-    if id.is_null() {
-        return false;
-    }
-    // Il2CppString: 16-byte header, i32 length, then UTF-16 characters.
-    let prefix = "custom_level_".encode_utf16();
-    let length = unsafe { *id.add(16).cast::<i32>() };
-    let characters =
-        unsafe { std::slice::from_raw_parts(id.add(20).cast::<u16>(), length as usize) };
-    length as usize >= prefix.clone().count()
-        && characters.iter().copied().zip(prefix).all(|(a, b)| a == b)
+fn is_custom_level(level: Gc<BeatmapLevel>) -> bool {
+    level
+        .as_ref()
+        .and_then(|level| Option::<&Il2CppString>::from(level.levelID))
+        .is_some_and(|id| id.to_string_lossy().starts_with("custom_level_"))
 }
 
-extern "C" fn create_transformed_beatmap_data(
-    data: Object,
-    key: *const c_void,
-    level: Object,
-    modifiers: Object,
-    settings: Object,
-    environment: Object,
+#[hook("", "BeatmapDataTransformHelper", "CreateTransformedBeatmapData")]
+fn create_transformed_beatmap_data(
+    data: Gc<IReadonlyBeatmapData>,
+    key: BeatmapKey,
+    level: Gc<BeatmapLevel>,
+    modifiers: AnyObject,
+    settings: AnyObject,
+    environment: AnyObject,
     screen_displacement: bool,
-) -> Object {
+) -> Gc<IReadonlyBeatmapData> {
     BYPASS_OBSTACLE_MERGING.store(is_custom_level(level), Ordering::Relaxed);
-    let original: TransformBeatmap = unsafe { CREATE_TRANSFORMED_BEATMAP.get() };
-    original(
+    create_transformed_beatmap_data.original(
         data,
         key,
         level,
@@ -185,107 +120,163 @@ extern "C" fn create_transformed_beatmap_data(
     )
 }
 
-extern "C" fn create_merged_obstacles(data: Object) -> Object {
+#[hook("", "BeatmapDataObstaclesMergingTransform", "CreateTransformedData")]
+fn create_merged_obstacles(data: Gc<IReadonlyBeatmapData>) -> Gc<IReadonlyBeatmapData> {
     if BYPASS_OBSTACLE_MERGING.load(Ordering::Relaxed) {
         return data;
     }
-    let original: extern "C" fn(Object) -> Object = unsafe { CREATE_MERGED_OBSTACLES.get() };
-    original(data)
+    create_merged_obstacles.original(data)
 }
-
-static LEVEL_BAR_ON_DESTROY: Original = Original::new();
 
 /// SetupData releases earlier covers; OnDestroy must release the final request.
-extern "C" fn level_bar_on_destroy(this: Object) {
-    let original: extern "C" fn(Object) = unsafe { LEVEL_BAR_ON_DESTROY.get() };
-    original(this);
+#[hook("", "LevelBar", "OnDestroy")]
+fn level_bar_on_destroy(this: &mut LevelBar) {
+    level_bar_on_destroy.original(this);
 
-    let Some(slot) = (unsafe { field::<Object>(this, c"_beatmapLevel") }) else {
+    let level = std::mem::replace(&mut this._beatmapLevel, Gc::null());
+    let Some(level) = level.as_ref() else {
         return;
     };
-    let level = unsafe { *slot };
-    unsafe { *slot = Object::NULL };
-    let Some(media) = (unsafe { field::<Object>(level, c"previewMediaData") }) else {
-        return;
-    };
-    let media = unsafe { *media };
-    if media.is_null() {
-        return;
-    }
-    let interface = method(class(c"", c"IPreviewMediaData"), c"UnloadCoverSprite", 0);
-    if !interface.is_null() {
-        let implementation = unsafe { ffi::sc_virtual_method(media, interface) };
-        unsafe { invoke(implementation, media, &mut []) };
+    let mut media = level.previewMediaData;
+    let media = AnyObject::new(media.get_pointer_mut().cast());
+    if let Some(media) = Option::<&mut Il2CppObject>::from(media) {
+        unload_cover_sprite(media);
     }
 }
 
-static REFRESH_AVAILABILITY: Original = Original::new();
+/// Calls `IPreviewMediaData.UnloadCoverSprite` on `media`. It goes through the
+/// interface's vtable slot, so an explicit implementation is found too.
+fn unload_cover_sprite(media: &mut Il2CppObject) {
+    let implementation = Il2CppClass::find("", "IPreviewMediaData").and_then(|interface| {
+        let declared = interface
+            .methods()
+            .iter()
+            .find(|method| method.name() == "UnloadCoverSprite")?;
+        media
+            .class()
+            .find_method_by_vtable(interface, declared.slot())
+    });
+    let Some(implementation) = implementation else {
+        log_error("Failed to find UnloadCoverSprite");
+        return;
+    };
+    // SAFETY: it takes no arguments and returns void.
+    if let Err(error) = unsafe { implementation.invoke_unchecked::<_, _, (), 0>(media, ()) } {
+        log_error(&format!("UnloadCoverSprite threw: {error:?}"));
+    }
+}
 
 /// Hides the download icon on SongCore's packs.
-extern "C" fn refresh_availability(this: Object, content_model: Object) {
-    let original: extern "C" fn(Object, Object) = unsafe { REFRESH_AVAILABILITY.get() };
-    original(this, content_model);
+#[hook("", "AnnotatedBeatmapLevelCollectionCell", "RefreshAvailabilityAsync")]
+fn refresh_availability(
+    this: &mut AnnotatedBeatmapLevelCollectionCell,
+    entitlement_model: Gc<IEntitlementModel>,
+) {
+    refresh_availability.original(this, entitlement_model);
 
-    let Some(pack) = (unsafe { field::<Object>(this, c"_beatmapLevelPack") }) else {
-        return;
-    };
-    if unsafe { ffi::sc_is_instance(*pack, ffi::sc_custom_level_pack_class()) } {
-        let set_visible = method(
-            class(c"", c"AnnotatedBeatmapLevelCollectionCell"),
-            c"SetDownloadIconVisible",
-            1,
-        );
-        let mut visible = false;
-        unsafe { invoke(set_visible, this, &mut [(&raw mut visible).cast()]) };
+    let mut pack = this._beatmapLevelPack;
+    let pack = Object(pack.get_pointer_mut().cast());
+    // SAFETY: `pack` is null or a live object, and the class is SongCore's.
+    if unsafe { ffi::sc_is_instance(pack, ffi::sc_custom_level_pack_class()) }
+        && let Err(error) = this.SetDownloadIconVisible(false)
+    {
+        log_error(&format!("SetDownloadIconVisible failed: {error:?}"));
     }
 }
 
-static CONVERT_PRE_V2_5: Original = Original::new();
 const LEGACY_BPM_EVENT: i32 = 10;
 const PLACEHOLDER_EVENT: i32 = 999;
 
 /// Swaps `_type` on every event in `_events` from `from` to `to`.
-fn retype_events(save_data: Object, from: i32, to: i32) {
-    let Some(list) = (unsafe { field::<Object>(save_data, c"_events") }) else {
+fn retype_events(save_data: &mut BeatmapSaveData, from: i32, to: i32) {
+    let Some(list) = save_data._events.as_ref() else {
         return;
     };
-    let list = unsafe { *list };
-    let (Some(items), Some(size)) = (unsafe {
-        (
-            field::<*mut u8>(list, c"_items"),
-            field::<i32>(list, c"_size"),
-        )
-    }) else {
+    let Some(items) = list._items.as_ref() else {
         return;
     };
-    // Il2CppArray: 32-byte header, then the element references.
-    let elements = unsafe { (*items).add(32).cast::<Object>() };
-    for i in 0..unsafe { *size } as usize {
-        let event = unsafe { *elements.add(i) };
-        if let Some(kind) = unsafe { field::<i32>(event, c"_type") }
-            && unsafe { *kind } == from
-        {
-            unsafe { *kind = to };
+    for &event in items.as_slice().iter().take(list._size as usize) {
+        let Some(event) = Option::<&mut EventData>::from(event) else {
+            continue;
+        };
+        // `BeatmapEventType` is an `int` enum.
+        let kind = (&raw mut event._type).cast::<i32>();
+        // SAFETY: `kind` points at the live event's `_type` field.
+        unsafe {
+            if *kind == from {
+                *kind = to;
+            }
         }
     }
 }
 
 /// Event 10 was briefly an official BPM change that custom maps reuse for
 /// lights, so hide it from the game's conversion and restore it afterwards.
-extern "C" fn convert_pre_v2_5(this: Object) {
+#[hook(
+    "BeatmapSaveDataVersion2_6_0AndEarlier",
+    "BeatmapSaveData",
+    "ConvertBeatmapSaveDataPreV2_5_0Inline"
+)]
+fn convert_pre_v2_5(this: &mut BeatmapSaveData) {
     retype_events(this, LEGACY_BPM_EVENT, PLACEHOLDER_EVENT);
-    let original: extern "C" fn(Object) = unsafe { CONVERT_PRE_V2_5.get() };
-    original(this);
+    convert_pre_v2_5.original(this);
     retype_events(this, PLACEHOLDER_EVENT, LEGACY_BPM_EVENT);
 }
 
-static NOTE_WAS_SPAWNED: Original = Original::new();
+// NoteSpawnLinesHooks.cpp. quest-hook cannot mark a hook final, so this one
+// goes to flamingo directly. Final makes it run after other mods' hooks.
 
-extern "C" fn note_was_spawned(this: Object, note: Object) {
+/// Trampoline to the original method.
+static NOTE_WAS_SPAWNED: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+type NoteWasSpawned = extern "C" fn(*mut c_void, *mut c_void);
+
+extern "C" fn note_was_spawned(this: *mut c_void, note: *mut c_void) {
     let (mut custom, mut show) = (false, false);
+    // SAFETY: both out-pointers are valid for the call.
     unsafe { ffi::sc_note_spawn_lines(&mut custom, &mut show) };
-    if !custom || show {
-        let original: extern "C" fn(Object, Object) = unsafe { NOTE_WAS_SPAWNED.get() };
+    if custom && !show {
+        return;
+    }
+    let original = NOTE_WAS_SPAWNED.load(Ordering::Acquire);
+    if !original.is_null() {
+        // SAFETY: the trampoline has the hooked method's signature.
+        let original = unsafe { std::mem::transmute::<*mut c_void, NoteWasSpawned>(original) };
         original(this, note);
+    }
+}
+
+fn install_note_was_spawned() {
+    let method = Il2CppClass::find("", "BeatLineManager").and_then(|class| {
+        class
+            .find_method_callee::<&mut Il2CppObject, (AnyObject,), ()>("HandleNoteWasSpawned")
+            .ok()
+    });
+    let Some(target) = method.and_then(|method| method.raw().methodPointer) else {
+        log_error("Failed to find BeatLineManager.HandleNoteWasSpawned");
+        return;
+    };
+    let Ok(name) = HookName::namespaced("songcore", "note_was_spawned") else {
+        return;
+    };
+    // SAFETY: the signature was checked against the method above.
+    let installed = unsafe {
+        HookBuilder::new().name(name).final_hook(true).install(
+            target as *mut Instruction,
+            note_was_spawned as NoteWasSpawned as *mut c_void,
+        )
+    };
+    match installed {
+        Ok(hook) => {
+            if let Some(original) = hook.original() {
+                NOTE_WAS_SPAWNED.store(original.cast_mut().cast(), Ordering::Release);
+            }
+            // Dropping the handle would uninstall the hook.
+            std::mem::forget(hook);
+            log_info("Installed Rust hook note_was_spawned");
+        }
+        Err(error) => log_error(&format!(
+            "Failed to install Rust hook note_was_spawned: {error}"
+        )),
     }
 }

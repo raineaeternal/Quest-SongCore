@@ -1,0 +1,5 @@
+# quest-hook-rs needs nightly. CMakeLists.txt names the same toolchain.
+[toolchain]
+channel = "nightly-2026-08-13"
+targets = ["aarch64-linux-android"]
+components = ["clippy", "rustfmt"]
