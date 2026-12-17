@@ -1,5 +1,9 @@
 #include "Utils/Hashing.hpp"
+#ifdef SONGCORE_RUST
+#include "songcore_rs.h"
+#else
 #include "Utils/Sha1Neon.hpp"
+#endif
 #include "CustomJSONData.hpp"
 #include "Utils/Cache.hpp"
 #include "logging.hpp"
@@ -8,6 +12,12 @@
 using namespace GlobalNamespace;
 
 namespace SongCore::Utils {
+#ifdef SONGCORE_RUST
+    static void LogMissingFile(uint8_t const* path, size_t len) {
+        ERROR("GetCustomLevelHash File {} did not exist", std::string_view(reinterpret_cast<char const*>(path), len));
+    }
+#endif
+
     std::optional<std::string> GetCustomLevelHash(std::filesystem::path const& levelPath, SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* saveData) {
         auto start = std::chrono::high_resolution_clock::now();
 
@@ -20,6 +30,24 @@ namespace SongCore::Utils {
             return *cacheData->sha1;
         }
 
+#ifdef SONGCORE_RUST
+        std::vector<std::string> names;
+        for(auto val : saveData->difficultyBeatmapSets) {
+            if (!val) continue;
+            auto difficultyBeatmaps = val->difficultyBeatmaps;
+            if (!difficultyBeatmaps) continue;
+            for(auto difficultyBeatmap : difficultyBeatmaps) {
+                names.emplace_back(static_cast<std::string>(difficultyBeatmap->beatmapFilename));
+            }
+        }
+
+        std::vector<char const*> pointers;
+        for (auto const& name : names) pointers.push_back(name.c_str());
+
+        char hash[41];
+        if (!songcore_rs_hash_v2(levelPath.c_str(), pointers.data(), pointers.size(), LogMissingFile, hash)) return std::nullopt;
+        cacheData->sha1 = hash;
+#else
         auto infoPath = levelPath / "info.dat";
         if(!std::filesystem::is_regular_file(infoPath)) {
             infoPath = levelPath / "Info.dat";
@@ -44,6 +72,7 @@ namespace SongCore::Utils {
         }
 
         cacheData->sha1 = sha1Neon.finalize();
+#endif
         SetCachedInfo(levelPath, *cacheData);
 
         std::chrono::milliseconds duration = duration_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now() - start);
@@ -63,6 +92,25 @@ namespace SongCore::Utils {
             return *cacheData->sha1;
         }
 
+#ifdef SONGCORE_RUST
+        auto audio = static_cast<std::string>(saveData->audio.audioDataFilename);
+
+        std::vector<std::pair<std::string, std::string>> names;
+        for(auto val : saveData->difficultyBeatmaps) {
+            if (!val) continue;
+            auto lightshowFilename = val->lightshowDataFilename;
+            names.emplace_back(
+                static_cast<std::string>(val->beatmapDataFilename),
+                (!lightshowFilename || lightshowFilename.empty()) ? std::string() : std::string(lightshowFilename));
+        }
+
+        std::vector<songcore_rs_difficulty_files> files;
+        for (auto const& [beatmap, lightshow] : names) files.push_back({beatmap.c_str(), lightshow.c_str()});
+
+        char hash[41];
+        if (!songcore_rs_hash_v4(levelPath.c_str(), audio.c_str(), files.data(), files.size(), LogMissingFile, hash)) return std::nullopt;
+        cacheData->sha1 = hash;
+#else
         auto infoPath = levelPath / "info.dat";
         if(!std::filesystem::is_regular_file(infoPath)) {
             infoPath = levelPath / "Info.dat";
@@ -100,6 +148,7 @@ namespace SongCore::Utils {
         }
 
         cacheData->sha1 = sha1Neon.finalize();
+#endif
         SetCachedInfo(levelPath, *cacheData);
 
         std::chrono::milliseconds duration = duration_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now() - start);

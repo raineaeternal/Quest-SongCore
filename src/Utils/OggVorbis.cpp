@@ -8,6 +8,18 @@
 #include "logging.hpp"
 #include "Utils/File.hpp"
 
+#ifdef SONGCORE_RUST
+#include "songcore_rs.h"
+
+namespace SongCore::Utils {
+    std::expected<float, ScanError> GetLengthFromOggVorbis(std::filesystem::path path) {
+        float seconds;
+        auto status = songcore_rs_ogg_length(path.c_str(), &seconds);
+        if (status != 0) return std::unexpected(static_cast<ScanError>(status - 1));
+        return seconds;
+    }
+}
+#else
 namespace SongCore::Utils {
     std::expected<OggPageHeader, ScanError> OggPageHeader::parse(std::span<std::byte> buffer) {
 
@@ -130,3 +142,4 @@ namespace SongCore::Utils {
         return std::unexpected(ScanError::SeekFailed);
     }
 }
+#endif
