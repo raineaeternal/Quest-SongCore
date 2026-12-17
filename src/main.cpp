@@ -10,7 +10,6 @@
 #include "Overrides/RotationSpawnLinesOverride.hpp"
 #include "Overrides/OneSaberOverride.hpp"
 #include "UI/DeleteLevelButton.hpp"
-#include "UI/RefreshSongButton.hpp"
 #include "Utils/Cache.hpp"
 
 #include "UI/ProgressBar.hpp"
@@ -41,6 +40,10 @@ void RegisterDefaultCharacteristics();
 void EnsureNoMedia();
 void SongLoaderInstalled();
 
+#ifdef SONGCORE_RUST
+extern "C" void songcore_rs_install_hooks();
+#endif
+
 static modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
 
 // Called at the early stages of game loading
@@ -60,6 +63,9 @@ SONGCORE_EXPORT_FUNC void late_load() {
     if (!LoadConfig()) SaveConfig();
 
     Hooks::InstallHooks();
+#ifdef SONGCORE_RUST
+    songcore_rs_install_hooks();
+#endif
     auto z = Lapiz::Zenject::Zenjector::Get();
 
     // load cached hashes n stuff

@@ -1,3 +1,4 @@
+#ifndef SONGCORE_RUST
 #include "hooking.hpp"
 #include "logging.hpp"
 
@@ -42,3 +43,4 @@ MAKE_AUTO_HOOK_MATCH(
     if (ByPassMergeTransformForCustomLevel) return data;
     else return BeatmapDataObstaclesMergingTransform_CreateTransformedData(data);
 }
+#endif

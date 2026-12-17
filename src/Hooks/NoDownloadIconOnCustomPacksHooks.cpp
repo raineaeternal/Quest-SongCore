@@ -1,3 +1,4 @@
+#ifndef SONGCORE_RUST
 #include "hooking.hpp"
 #include "logging.hpp"
 
@@ -11,3 +12,4 @@ MAKE_AUTO_HOOK_MATCH(AnnotatedBeatmapLevelCollectionCell_RefreshAvailabilityAsyn
         self->SetDownloadIconVisible(false);
     }
 }
+#endif

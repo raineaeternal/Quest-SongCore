@@ -1,3 +1,4 @@
+#ifndef SONGCORE_RUST
 #include "hooking.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/IPreviewMediaData.hpp"
@@ -11,3 +12,4 @@ MAKE_AUTO_HOOK_MATCH(LevelBar_ReleaseCoverOnDestroy, &GlobalNamespace::LevelBar:
     if (level && level->previewMediaData)
         level->previewMediaData->UnloadCoverSprite();
 }
+#endif
