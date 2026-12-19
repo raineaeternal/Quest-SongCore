@@ -13,10 +13,15 @@
     "workspace": {
       "scripts": {
         "build": [
-          "python ./extern/includes/mod-scripts/build.py $0:?"
+          "cargo ndk -t arm64-v8a -P 24 build --release --locked -p songcore_qmod $0:?",
+          "python ./scripts/strip.py"
+        ],
+        "build-debug": [
+          "cargo ndk -t arm64-v8a -P 24 build --locked -p songcore_qmod $0:?",
+          "python ./scripts/strip.py debug"
         ],
         "copy": [
-          "qpm2 s build",
+          "qpm2 s build-debug",
           "python ./extern/includes/mod-scripts/cpy.py $0:?"
         ],
         "debug": [
@@ -40,7 +45,7 @@
         "build/libsongcore.so"
       ],
       "toolchainOut": "toolchain.json",
-      "cmake": true
+      "cmake": false
     },
     "qmod": {
       "output": "SongCore.qmod",
