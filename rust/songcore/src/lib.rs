@@ -1,4 +1,4 @@
-//! The entry points `src/main.cpp` calls.
+//! The entry points `cpp/src/main.cpp` calls.
 
 mod hooks;
 

@@ -1,4 +1,4 @@
-//! C ABI declared in `include/songcore_rs.h`. Keep the two in sync.
+//! C ABI declared in `cpp/include/songcore_rs.h`. Keep the two in sync.
 
 use std::ffi::{CStr, OsStr, c_char};
 use std::os::unix::ffi::OsStrExt;

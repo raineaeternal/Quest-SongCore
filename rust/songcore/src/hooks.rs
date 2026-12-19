@@ -1,4 +1,4 @@
-//! Ports of the self-contained hooks in `src/Hooks`.
+//! Ports of the self-contained hooks in `cpp/src/Hooks`.
 //!
 //! `bs_cordl` types appear only where a hook reads something. Arguments that
 //! are only forwarded and are classes, strings or arrays are `Il2CppObject`,

@@ -14,75 +14,75 @@ namespace IncludedAssets {
     namespace raw {
         // --- text assets (null-suffixed) ---
         inline constexpr unsigned char colors_bsml[] = {
-            #embed "../assets/colors.bsml" suffix(, 0)
+            #embed "../../assets/colors.bsml" suffix(, 0)
         };
         inline constexpr unsigned char deletemodal_bsml[] = {
-            #embed "../assets/deletemodal.bsml" suffix(, 0)
+            #embed "../../assets/deletemodal.bsml" suffix(, 0)
         };
         inline constexpr unsigned char requirements_bsml[] = {
-            #embed "../assets/requirements.bsml" suffix(, 0)
+            #embed "../../assets/requirements.bsml" suffix(, 0)
         };
 
         // --- image assets ---
         inline constexpr uint8_t Colors_png[] = {
-            #embed "../assets/Resources/Colors.png"
+            #embed "../../assets/Resources/Colors.png"
         };
         inline constexpr uint8_t CustomLevelsCover_png[] = {
-            #embed "../assets/Resources/CustomLevelsCover.png"
+            #embed "../../assets/Resources/CustomLevelsCover.png"
         };
         inline constexpr uint8_t CustomLevelsCoverEvil_png[] = {
-            #embed "../assets/Resources/CustomLevelsCoverEvil.png"
+            #embed "../../assets/Resources/CustomLevelsCoverEvil.png"
         };
         inline constexpr uint8_t CustomWIPLevelsCover_png[] = {
-            #embed "../assets/Resources/CustomWIPLevelsCover.png"
+            #embed "../../assets/Resources/CustomWIPLevelsCover.png"
         };
         inline constexpr uint8_t DeleteIcon_png[] = {
-            #embed "../assets/Resources/DeleteIcon.png"
+            #embed "../../assets/Resources/DeleteIcon.png"
         };
         inline constexpr uint8_t Environment_png[] = {
-            #embed "../assets/Resources/Environment.png"
+            #embed "../../assets/Resources/Environment.png"
         };
         inline constexpr uint8_t ExtraDiffsIcon_png[] = {
-            #embed "../assets/Resources/ExtraDiffsIcon.png"
+            #embed "../../assets/Resources/ExtraDiffsIcon.png"
         };
         inline constexpr uint8_t FolderIcon_png[] = {
-            #embed "../assets/Resources/FolderIcon.png"
+            #embed "../../assets/Resources/FolderIcon.png"
         };
         inline constexpr uint8_t GreenCheck_png[] = {
-            #embed "../assets/Resources/GreenCheck.png"
+            #embed "../../assets/Resources/GreenCheck.png"
         };
         inline constexpr uint8_t Info_png[] = {
-            #embed "../assets/Resources/Info.png"
+            #embed "../../assets/Resources/Info.png"
         };
         inline constexpr uint8_t Lawless_png[] = {
-            #embed "../assets/Resources/Lawless.png"
+            #embed "../../assets/Resources/Lawless.png"
         };
         inline constexpr uint8_t Lightshow_png[] = {
-            #embed "../assets/Resources/Lightshow.png"
+            #embed "../../assets/Resources/Lightshow.png"
         };
         inline constexpr uint8_t MissingChar_png[] = {
-            #embed "../assets/Resources/MissingChar.png"
+            #embed "../../assets/Resources/MissingChar.png"
         };
         inline constexpr uint8_t OneSaber_png[] = {
-            #embed "../assets/Resources/OneSaber.png"
+            #embed "../../assets/Resources/OneSaber.png"
         };
         inline constexpr uint8_t RedX_png[] = {
-            #embed "../assets/Resources/RedX.png"
+            #embed "../../assets/Resources/RedX.png"
         };
         inline constexpr uint8_t Standard_png[] = {
-            #embed "../assets/Resources/Standard.png"
+            #embed "../../assets/Resources/Standard.png"
         };
         inline constexpr uint8_t Warning_png[] = {
-            #embed "../assets/Resources/Warning.png"
+            #embed "../../assets/Resources/Warning.png"
         };
         inline constexpr uint8_t YellowCheck_png[] = {
-            #embed "../assets/Resources/YellowCheck.png"
+            #embed "../../assets/Resources/YellowCheck.png"
         };
         inline constexpr uint8_t YellowX_png[] = {
-            #embed "../assets/Resources/YellowX.png"
+            #embed "../../assets/Resources/YellowX.png"
         };
         inline constexpr uint8_t pixel_png[] = {
-            #embed "../assets/Resources/pixel.png"
+            #embed "../../assets/Resources/pixel.png"
         };
     }
 

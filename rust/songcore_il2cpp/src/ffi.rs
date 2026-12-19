@@ -1,4 +1,4 @@
-//! `include/songcore_bridge.h`. Keep the two in sync.
+//! `cpp/include/songcore_bridge.h`. Keep the two in sync.
 
 use std::ffi::{c_char, c_void};
 

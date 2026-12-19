@@ -84,7 +84,7 @@ jobs:
         echo "$dir/bin" >> "$GITHUB_PATH"
 
     - name: Check Rust matches the C++ implementation
-      run: song_load_rs/parity/run.sh
+      run: rust/song_load_rs/parity/run.sh
 
     - name: Build and package SongCore
       run: qpm2 qmod zip

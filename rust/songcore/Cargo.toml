@@ -9,7 +9,7 @@ name = "songcore_rust"
 crate-type = ["staticlib"]
 
 [dependencies]
-song_load_rs = { path = "../../song_load_rs" }
+song_load_rs = { path = "../song_load_rs" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }
 songcore_ui = { path = "../songcore_ui" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be

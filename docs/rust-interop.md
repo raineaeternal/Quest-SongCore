@@ -4,11 +4,14 @@
 
 | Path | Contents |
 | --- | --- |
-| `song_load_rs` | Hashing and audio length. No il2cpp, so it is tested on a PC. |
+| `cpp` | The C++ mod: sources and private headers. |
+| `shared` | The public C++ API. Its path is part of the published package. |
+| `rust/song_load_rs` | Hashing and audio length. No il2cpp, so it is tested on a PC. |
 | `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
 | `rust/songcore_ui` | UI classes and their logic. |
 | `rust/songcore` | Hooks, entry points, and the one static library that links the rest. |
-| `src/RustBridge.cpp` | What has only a C++ interface: `custom-types`, BSML, SongCore's classes. |
+| `rust/songcore.cmake` | Builds the Rust library and links it into the mod. |
+| `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types`, BSML, SongCore's classes. |
 
 ## Game access
 
@@ -76,11 +79,11 @@ The mod needs, besides the usual `qpm2` setup:
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
 ```sh
-song_load_rs/parity/run.sh          # host
-song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
+rust/song_load_rs/parity/run.sh          # host
+rust/song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
 ```
 
-The parity run compiles the files in `src/Utils` twice, with and without Rust, and
+The parity run compiles the files in `cpp/src/Utils` twice, with and without Rust, and
 compares results bit for bit on generated input. CI runs the host version. It does not
 cover anything that uses il2cpp.
 

@@ -1,4 +1,4 @@
-//! Port of `GetCustomLevelHash` in `src/Utils/Hashing.cpp`.
+//! Port of `GetCustomLevelHash` in `cpp/src/Utils/Hashing.cpp`.
 //!
 //! Filenames come from the save data C++ has already parsed, so Info.dat is
 //! never parsed a second time.

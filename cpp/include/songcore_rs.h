@@ -1,6 +1,6 @@
 #pragma once
 
-// C ABI of the song_load_rs crate. Keep in sync with song_load_rs/src/ffi.rs.
+// C ABI of the song_load_rs crate. Keep in sync with rust/song_load_rs/src/ffi.rs.
 
 #include <stdbool.h>
 #include <stddef.h>
