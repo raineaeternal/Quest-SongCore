@@ -17,12 +17,11 @@ use bs_cordl::GlobalNamespace::{
 };
 use bs_cordl::UnityEngine::{Mathf, Vector3};
 use flamingo_rs::{HookBuilder, HookName, Instruction};
+use log::{error, info};
 use quest_hook::hook;
 use quest_hook::libil2cpp::{Gc, Il2CppClass, Il2CppObject, Il2CppString, WrapRaw, write_barrier};
 
-use crate::bridge::{
-    log_error, log_info, sc_is_custom_level_pack, sc_note_spawn_lines, sc_one_saber_override,
-};
+use crate::bridge::{sc_is_custom_level_pack, sc_note_spawn_lines, sc_one_saber_override};
 
 type AnyObject = Gc<Il2CppObject>;
 
@@ -31,11 +30,11 @@ macro_rules! install {
         // SAFETY: called once, from the mod's load, before the game runs the
         // hooked methods.
         match $hook.install() {
-            Ok(_) => log_info(concat!("Installed Rust hook ", stringify!($hook))),
-            Err(error) => log_error(&format!(
+            Ok(_) => info!("Installed Rust hook {}", stringify!($hook)),
+            Err(error) => error!(
                 "Failed to install Rust hook {}: {error}",
                 stringify!($hook)
-            )),
+            ),
         }
     )*};
 }
@@ -164,12 +163,12 @@ fn unload_cover_sprite(media: &mut Il2CppObject) {
             .find_method_by_vtable(interface, declared.slot())
     });
     let Some(implementation) = implementation else {
-        log_error("Failed to find UnloadCoverSprite");
+        error!("Failed to find UnloadCoverSprite");
         return;
     };
     // SAFETY: it takes no arguments and returns void.
     if let Err(error) = unsafe { implementation.invoke_unchecked::<_, _, (), 0>(media, ()) } {
-        log_error(&format!("UnloadCoverSprite threw: {error:?}"));
+        error!("UnloadCoverSprite threw: {error:?}");
     }
 }
 
@@ -186,7 +185,7 @@ fn refresh_availability(
     if unsafe { sc_is_custom_level_pack(pack.get_pointer_mut().cast()) }
         && let Err(error) = this.SetDownloadIconVisible(false)
     {
-        log_error(&format!("SetDownloadIconVisible failed: {error:?}"));
+        error!("SetDownloadIconVisible failed: {error:?}");
     }
 }
 
@@ -247,7 +246,7 @@ fn saber_manager_start(this: &mut SaberManager) {
                 this._initData = data;
                 write_barrier(&mut this._initData);
             }
-            Err(error) => log_error(&format!("SaberManager.InitData failed: {error:?}")),
+            Err(error) => error!("SaberManager.InitData failed: {error:?}"),
         }
     }
     saber_manager_start.original(this);
@@ -334,7 +333,7 @@ fn install_note_was_spawned() {
             .ok()
     });
     let Some(target) = method.and_then(|method| method.raw().methodPointer) else {
-        log_error("Failed to find BeatLineManager.HandleNoteWasSpawned");
+        error!("Failed to find BeatLineManager.HandleNoteWasSpawned");
         return;
     };
     let Ok(name) = HookName::namespaced("songcore", "note_was_spawned") else {
@@ -354,10 +353,8 @@ fn install_note_was_spawned() {
             }
             // Dropping the handle would uninstall the hook.
             std::mem::forget(hook);
-            log_info("Installed Rust hook note_was_spawned");
+            info!("Installed Rust hook note_was_spawned");
         }
-        Err(error) => log_error(&format!(
-            "Failed to install Rust hook note_was_spawned: {error}"
-        )),
+        Err(error) => error!("Failed to install Rust hook note_was_spawned: {error}"),
     }
 }

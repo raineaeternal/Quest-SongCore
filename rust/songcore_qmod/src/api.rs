@@ -7,7 +7,9 @@
 pub mod capabilities {
     use std::sync::Mutex;
 
-    use crate::bridge::{log_warning, sc_capability_changed};
+    use log::warn;
+
+    use crate::bridge::sc_capability_changed;
 
     static REGISTERED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
@@ -39,10 +41,10 @@ pub mod capabilities {
         let mut registered = REGISTERED.lock().expect("the lock is never poisoned");
         let sanitized = sanitize(capability);
         if registered.contains(&sanitized) {
-            log_warning(&format!(
+            warn!(
                 "Capability '{}' was registered more than once! not registering again",
                 capability.escape_ascii()
-            ));
+            );
             return;
         }
         registered.push(sanitized.clone());
@@ -53,10 +55,10 @@ pub mod capabilities {
         let mut registered = REGISTERED.lock().expect("the lock is never poisoned");
         let sanitized = sanitize(capability);
         let Some(index) = registered.iter().position(|other| *other == sanitized) else {
-            log_warning(&format!(
+            warn!(
                 "Capability '{}' was unregistered more than once! not unregistering again",
                 capability.escape_ascii()
-            ));
+            );
             return;
         };
         registered.remove(index);
@@ -75,7 +77,9 @@ pub mod capabilities {
 pub mod play_button {
     use std::sync::Mutex;
 
-    use crate::bridge::{CDisablingMod, log_warning, sc_play_button_changed};
+    use log::warn;
+
+    use crate::bridge::{CDisablingMod, sc_play_button_changed};
 
     #[derive(Clone)]
     struct DisablingMod {
@@ -102,12 +106,12 @@ pub mod play_button {
     pub fn disable(mod_id: &[u8], reason: &[u8]) {
         let mut disabling = DISABLING.lock().expect("the lock is never poisoned");
         if let Some(current) = disabling.iter().find(|other| other.id == mod_id) {
-            log_warning(&format!(
+            warn!(
                 "Mod {} tried disabling the play button twice, which is not supported! current reason: {}, new reason: {}",
                 mod_id.escape_ascii(),
                 current.reason.escape_ascii(),
                 reason.escape_ascii()
-            ));
+            );
             return;
         }
         disabling.push(DisablingMod {
@@ -122,10 +126,10 @@ pub mod play_button {
     pub fn enable(mod_id: &[u8]) {
         let mut disabling = DISABLING.lock().expect("the lock is never poisoned");
         let Some(index) = disabling.iter().position(|other| other.id == mod_id) else {
-            log_warning(&format!(
+            warn!(
                 "Mod {} tried enabling the play button twice, which is not supported!",
                 mod_id.escape_ascii()
-            ));
+            );
             return;
         };
         disabling.remove(index);

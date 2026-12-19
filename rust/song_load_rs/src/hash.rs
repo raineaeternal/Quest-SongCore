@@ -16,15 +16,16 @@ pub struct DifficultyFiles<'a> {
     pub lightshow: &'a Path,
 }
 
+const CHUNK_SIZE: usize = 64 * 1024;
+
 /// An unreadable file contributes whatever was
-/// read before the failure, and hashing carries on.
-fn update_file(sha: &mut Sha1, level: &BeatmapSource, name: &Path) {
+/// read before the failure, and hashing carries on. `chunk` is scratch space.
+fn update_file(sha: &mut Sha1, chunk: &mut [u8], level: &BeatmapSource, name: &Path) {
     let Ok(mut file) = level.open_file(name) else {
         return;
     };
-    let mut chunk = vec![0u8; 64 * 1024];
     loop {
-        match file.read(&mut chunk) {
+        match file.read(chunk) {
             Ok(0) => break,
             Ok(read) => sha.update(&chunk[..read]),
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -40,14 +41,15 @@ pub fn hash_v2<'a>(
     mut missing: impl FnMut(&Path),
 ) -> Option<String> {
     let mut sha = Sha1::new();
-    update_file(&mut sha, level, level.get_info_dat_name()?);
+    let mut chunk = vec![0u8; CHUNK_SIZE];
+    update_file(&mut sha, &mut chunk, level, level.get_info_dat_name()?);
 
     for name in beatmaps {
         if !level.has_file(name) {
             missing(name);
             continue;
         }
-        update_file(&mut sha, level, name);
+        update_file(&mut sha, &mut chunk, level, name);
     }
 
     Some(hex(&sha.finalize()))
@@ -66,8 +68,9 @@ pub fn hash_v4<'a>(
     }
 
     let mut sha = Sha1::new();
-    update_file(&mut sha, level, info);
-    update_file(&mut sha, level, audio);
+    let mut chunk = vec![0u8; CHUNK_SIZE];
+    update_file(&mut sha, &mut chunk, level, info);
+    update_file(&mut sha, &mut chunk, level, audio);
 
     for difficulty in difficulties {
         if !level.has_file(difficulty.beatmap) {
@@ -75,7 +78,7 @@ pub fn hash_v4<'a>(
             // Also skips this entry's lightshow.
             continue;
         }
-        update_file(&mut sha, level, difficulty.beatmap);
+        update_file(&mut sha, &mut chunk, level, difficulty.beatmap);
 
         if difficulty.lightshow.as_os_str().is_empty() {
             continue;
@@ -84,7 +87,7 @@ pub fn hash_v4<'a>(
             missing(difficulty.lightshow);
             continue;
         }
-        update_file(&mut sha, level, difficulty.lightshow);
+        update_file(&mut sha, &mut chunk, level, difficulty.lightshow);
     }
 
     Some(hex(&sha.finalize()))

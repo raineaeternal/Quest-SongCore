@@ -1,42 +1,48 @@
+// The C++ side of rust/songcore_qmod/src/songs.rs, which finds, loads, deletes and
+// looks up the levels. This has the Zenject object, the level packs, the events, and
+// the copies of the levels that the public API hands out.
+
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "songcore_rs.h"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
-#include "CustomJSONData.hpp"
 #include "SongCore.hpp"
+#include "Utils/Guard.hpp"
+#include "songcore_bridge.h"
+#include "songcore_rs.h"
 
 #include "logging.hpp"
-#include "config.hpp"
 #include "assets.hpp"
 
-#include "paper2_scotland2/utfcpp/source/utf8.h"
-#include "beatsaber-hook/threading.hpp"
 #include "bsml/BSML/MainThreadScheduler.hpp"
 #include "bsml/Helpers/utilities.hpp"
 
-
-#include "System/Collections/Generic/ICollection_1.hpp"
-#include "System/Collections/Generic/IEnumerable_1.hpp"
-#include "System/Collections/Generic/IEnumerator_1.hpp"
-#include "System/Collections/IEnumerator.hpp"
-#include "System/IDisposable.hpp"
-
+#include <algorithm>
+#include <memory>
 
 DEFINE_TYPE(SongCore::SongLoader, RuntimeSongLoader);
-
-#define MAX_THREAD_COUNT 8
-
-using namespace std::chrono;
 
 namespace SongCore::SongLoader {
     RuntimeSongLoader* RuntimeSongLoader::_instance = nullptr;
 
-    std::string lowerString(std::string_view str) {
-        std::string result;
-        result.resize(str.size());
-        std::transform(str.begin(), str.end(), result.begin(), tolower);
-        return result;
+    // Runs the loader's own event and the API's on the main thread, and waits for them.
+    template <typename... TArgs>
+    static void InvokeEvent(unordered_event_callback<TArgs...> const& own, unordered_event_callback<TArgs...> const& api, std::type_identity_t<TArgs>... args) {
+        // Shared, because the waiting thread may go on before set_value has returned.
+        auto ran = std::make_shared<std::promise<void>>();
+        auto future = ran->get_future();
+        BSML::MainThreadScheduler::Schedule([&, ran] {
+            Guard("A song event handler", [&] { own.invoke(args...); });
+            Guard("A song event handler", [&] { api.invoke(args...); });
+            ran->set_value();
+        });
+        future.wait();
+    }
+
+    // Rust calls this when the work behind a future is done. `context` is the
+    // std::promise<void> that was released to it.
+    static void Fulfill(void* context) {
+        std::unique_ptr<std::promise<void>>(static_cast<std::promise<void>*>(context))->set_value();
     }
 
     void RuntimeSongLoader::ctor(GlobalNamespace::CustomLevelLoader* customLevelLoader, GlobalNamespace::BeatmapLevelsModel* beatmapLevelsModel, LevelLoader* levelLoader) {
@@ -55,8 +61,8 @@ namespace SongCore::SongLoader {
         _customWIPLevelPack = CustomLevelPack::New(fmt::format("{}CustomWIPLevels", CUSTOM_LEVEL_PACK_PREFIX_ID), "Custom WIP Levels", BSML::Utilities::LoadSpriteRaw(ArrayW<uint8_t>(IncludedAssets::Resources::CustomWIPLevelsCover_png)));
         _customBeatmapLevelsRepository = CustomBeatmapLevelsRepository::New_ctor();
 
-        _customLevels = SongDict::New_ctor();
-        _customWIPLevels = SongDict::New_ctor();
+        _customLevels = Internal::SongDict::New_ctor();
+        _customWIPLevels = Internal::SongDict::New_ctor();
     }
 
     void RuntimeSongLoader::Initialize() {
@@ -68,299 +74,37 @@ namespace SongCore::SongLoader {
     }
 
     void RuntimeSongLoader::Dispose() {
-        if (_instance == this) _instance = nullptr;
+        if (_instance == this) {
+            _instance = nullptr;
+            songcore_rs_songs_clear();
+        }
 
         _customLevels->Clear();
         _customWIPLevels->Clear();
     }
 
-    static bool HasInfo(std::filesystem::path const& folder) {
-        std::error_code error;
-        return std::filesystem::is_regular_file(folder / "info.dat", error)
-            || std::filesystem::is_regular_file(folder / "Info.dat", error);
-    }
-
-    // Whether a file in `root` is a zip that may hold a level. Editors leave
-    // zips inside a map's own folder, and those are not separate levels.
-    static bool IsLevelZip(std::filesystem::directory_entry const& entry, std::filesystem::path const& root) {
-        std::error_code error;
-        if (!entry.is_regular_file(error) || lowerString(entry.path().extension().string()) != ".zip") return false;
-        for (auto folder = entry.path().parent_path(); folder != root && folder.has_relative_path(); folder = folder.parent_path()) {
-            if (HasInfo(folder)) return false;
-        }
-        return true;
-    }
-
-    void RuntimeSongLoader::CollectLevels(std::filesystem::path const& root, bool isWip, std::set<LevelPathAndWip>& out) {
-        // recursively find folders and zips in this root folder to load songs from
-        std::error_code error_code;
-        auto iterator = std::filesystem::recursive_directory_iterator(root, error_code);
-        if (error_code) {
-            WARNING("Failed to get iterator for directory {}: {}", root.string(), error_code.message());
-            return;
-        }
-
-        for (auto entry : iterator) {
-            if (IsLevelZip(entry, root)) {
-                out.emplace(entry.path(), isWip);
-                continue;
-            }
-            if (!entry.is_directory()) continue;
-            auto songPath = entry.path();
-            // if this is an autosaves dir, just skip silently
-            if (songPath.string().ends_with("autosaves")) continue;
-
-            if (!HasInfo(songPath)) {
-                WARNING("Possible song folder '{}' had no info.dat file! skipping...", songPath.string());
-                continue;
-            }
-
-            out.emplace(songPath, isWip);
-        }
-    }
-
-    void RuntimeSongLoader::CollectLevels(std::span<const std::filesystem::path> roots, bool isWip, std::set<LevelPathAndWip>& out) {
-        for (auto& rootPath : roots) {
-            if (!std::filesystem::exists(rootPath)) {
-                WARNING("Attempted to load songs from folder '{}' but it did not exist! skipping...", rootPath.string());
-                continue;
-            }
-
-            CollectLevels(rootPath, isWip, out);
-        }
-    }
-
     std::shared_future<void> RuntimeSongLoader::RefreshSongs(bool fullRefresh) {
-        if (AreSongsRefreshing) {
-            INFO("Refresh was requested while songs were refreshing, queueing up a new refresh for afterwards, or returning the already queued up refresh");
-            // if double future isn't valid, that means we need to make a new one here
-            if (!_doubleRefreshRequestedFuture.valid()) {
-                std::unique_lock<std::shared_mutex> writingLock(_doubleRefreshMutex);
-                // if it wasn't marked as a full refresh, mark it as such
-                _doubleRefreshIsFull = fullRefresh;
-                _doubleRefreshRequestedFuture = il2cpp_async(std::launch::async, &RuntimeSongLoader::RefreshRequestedWhileRefreshing, this);
-            } else {
-                // if the double refresh isn't full, update it
-                if (!_doubleRefreshIsFull) {
-                    std::unique_lock<std::shared_mutex> writingLock(_doubleRefreshMutex);
-                    _doubleRefreshIsFull = fullRefresh;
-                }
-            }
+        auto loader = _levelLoader->RustLoader();
+        auto promise = std::make_unique<std::promise<void>>();
+        auto future = promise->get_future().share();
 
-            std::shared_lock<std::shared_mutex> readingLock(_doubleRefreshMutex);
-            return _doubleRefreshRequestedFuture;
-        }
-
-        std::unique_lock<std::shared_mutex> writingLock(_currentRefreshMutex);
-        _currentlyLoadingFuture = il2cpp_async(std::launch::async, &RuntimeSongLoader::RefreshSongs_internal, this, std::forward<bool>(fullRefresh));
-        return _currentlyLoadingFuture;
+        // The newest request finishes last, so its future tells whether any is running.
+        std::unique_lock<std::shared_mutex> lock(_currentRefreshMutex);
+        _currentlyLoadingFuture = future;
+        songcore_rs_songs_refresh(this, &loader, fullRefresh, Fulfill, promise.release());
+        return future;
     }
 
-    void RuntimeSongLoader::RefreshRequestedWhileRefreshing() {
-        // while old refresh still going, wait
-        std::shared_lock<std::shared_mutex> currentRefreshReadLock(_currentRefreshMutex);
-        auto currentRefreshFuture = _currentlyLoadingFuture;
-        currentRefreshReadLock.unlock();
-
-        currentRefreshFuture.wait();
-
-        // queue up another refresh
-        currentRefreshFuture = RefreshSongs(_doubleRefreshIsFull);
-
-        // overwrite current loading future with this double request future since we want to
-        // then allow a refresh requested during *this* one to be allowed to overwrite the double refresh
-        {
-            std::unique_lock<std::shared_mutex> currentRefreshWriteLock(_currentRefreshMutex);
-            std::unique_lock<std::shared_mutex> doubleRefreshWriteLock(_doubleRefreshMutex);
-            _currentlyLoadingFuture = std::move(_doubleRefreshRequestedFuture);
-        }
-
-        // wait for our queued refresh to finish
-        currentRefreshFuture.wait();
+    std::future<void> RuntimeSongLoader::DeleteSong(std::filesystem::path const& levelPath) {
+        auto promise = std::make_unique<std::promise<void>>();
+        auto future = promise->get_future();
+        songcore_rs_song_delete(this, levelPath.c_str(), Fulfill, promise.release());
+        return future;
     }
 
-    void RuntimeSongLoader::RefreshSongs_internal(bool fullRefresh) {
-        // AreRefreshing is already false here, but areLoaded may be true depending on whether this is a new reload or not
-        InvokeSongsWillRefresh();
-
-        auto refreshStartTime = high_resolution_clock::now();
-        std::set<LevelPathAndWip> levels;
-        _areSongsLoaded = false;
-        _loadedSongs = 0;
-
-        // travel the given song paths to collect levels to load
-        CollectLevels(config.RootCustomLevelPaths, false, levels);
-        CollectLevels(config.RootCustomWIPLevelPaths, true, levels);
-
-        if (fullRefresh) {
-            CustomLevels->Clear();
-            CustomWIPLevels->Clear();
-        }
-
-        // load songs on multiple threads
-        std::mutex levelsItrMutex;
-        std::set<LevelPathAndWip>::const_iterator levelsItr = levels.begin();
-        std::set<LevelPathAndWip>::const_iterator levelsEnd = levels.end();
-
-        using namespace std::chrono;
-        auto loadStartTime = high_resolution_clock::now();
-
-        auto workerThreadCount = std::clamp<size_t>(levels.size(), 1, MAX_THREAD_COUNT);
-        std::vector<std::future<void>> songLoadFutures;
-        songLoadFutures.reserve(workerThreadCount);
-        _totalSongs = levels.size();
-
-        INFO("Now going to load {} levels on {} threads", (int)_totalSongs, workerThreadCount);
-        for (int i = 0; i < workerThreadCount; i++) {
-            songLoadFutures.emplace_back(
-                il2cpp_async(
-                    &RuntimeSongLoader::RefreshSongWorkerThread,
-                    this,
-                    &levelsItrMutex,
-                    &levelsItr,
-                    &levelsEnd
-                )
-            );
-        }
-
-        for (auto& t : songLoadFutures) {
-            t.wait();
-        }
-
-        size_t actualCount = _customLevels->Count + _customWIPLevels->Count;
-        auto time = high_resolution_clock::now() - loadStartTime;
-        if (auto ms = duration_cast<milliseconds>(time).count(); ms > 0) {
-            INFO("Loaded {} (actual: {}) songs in {}ms", levels.size(), actualCount, ms);
-        } else {
-            auto µs = (float)duration_cast<nanoseconds>(time).count() / 1000.0f;
-            INFO("Loaded {} (actual: {}) songs in {}us", levels.size(), actualCount, µs);
-        }
-
-        // save cache to file after all songs are loaded
-        songcore_rs_cache_save();
-
-        // anonymous function to get the values from a songdict into a vector
-        static auto GetValues = [](SongDict* dict){
-            std::vector<CustomBeatmapLevel*> vec;
-            vec.reserve(dict->Count);
-
-            auto enumerator = dict->GetEnumerator();
-            while(enumerator->i___System__Collections__IEnumerator()->MoveNext()) {
-                vec.emplace_back(enumerator->Current.Value);
-            }
-            enumerator->i___System__IDisposable()->Dispose();
-
-            return vec;
-        };
-
-        auto collectionUpdateStartTime = high_resolution_clock::now();
-
-        auto customLevelValues = GetValues(_customLevels);
-        auto customWIPLevelValues = GetValues(_customWIPLevels);
-
-        _customLevelPack->SetLevels(customLevelValues);
-        _customLevelPack->SortLevels();
-
-        _customWIPLevelPack->SetLevels(customWIPLevelValues);
-        _customWIPLevelPack->SortLevels();
-
-        {
-            std::vector<CustomBeatmapLevel*> allLevels;
-            allLevels.reserve(actualCount);
-
-            // insert wip levels before other loaded levels
-            allLevels.insert(allLevels.begin(), customWIPLevelValues.begin(), customWIPLevelValues.end());
-            allLevels.insert(allLevels.begin(), customLevelValues.begin(), customLevelValues.end());
-
-            std::unordered_map<std::string, CustomBeatmapLevel*> levelIdsToLevels;
-            std::unordered_map<std::string, CustomBeatmapLevel*> hashesToLevels;
-            levelIdsToLevels.reserve(actualCount);
-            hashesToLevels.reserve(actualCount);
-
-            for (auto const level : allLevels) {
-                std::string levelID = lowerString(static_cast<std::string>(level->levelID));
-
-                levelIdsToLevels[levelID] = level;
-                hashesToLevels[std::string(GetHashFromLevelID(levelID))] = level;
-            }
-
-            // touch collections as short as possible by using move
-            _allLoadedLevels = std::move(allLevels);
-            _levelIdsToLevels = std::move(levelIdsToLevels);
-            _hashesToLevels = std::move(hashesToLevels);
-        }
-
-        INFO("Updated collections after load in {}ms", duration_cast<milliseconds>(high_resolution_clock::now() - collectionUpdateStartTime).count());
-
-        // events happen on main thread anyway so we don't have to queue up on main thread
-        RefreshLevelPacks();
-
-        // same goes here, it's already on main thread
-        InvokeSongsLoaded(_allLoadedLevels);
-        _areSongsLoaded = true;
-        INFO("Refresh performed in {}ms", duration_cast<milliseconds>(high_resolution_clock::now() - refreshStartTime).count());
-    }
-
-    void RuntimeSongLoader::RefreshSongWorkerThread(std::mutex* levelsItrMutex, std::set<LevelPathAndWip>::const_iterator* levelsItr, std::set<LevelPathAndWip>::const_iterator* levelsEnd) {
-        auto NextLevel = [](std::mutex& levelsItrMutex, std::set<LevelPathAndWip>::const_iterator& levelsItr, std::set<LevelPathAndWip>::const_iterator& levelsEnd) -> LevelPathAndWip {
-            std::lock_guard<std::mutex> lock(levelsItrMutex);
-            if (levelsItr != levelsEnd) {
-                auto v = *levelsItr;
-                levelsItr++;
-                return v;
-            } else {
-                return {};
-            }
-        };
-
-        while (true) {
-            auto [levelPath, isWip] = NextLevel(*levelsItrMutex, *levelsItr, *levelsEnd);
-            // NextLevel checks for exhaustion while holding the iterator lock.
-            if (levelPath.empty()) break;
-
-            try {
-                auto startTime = high_resolution_clock::now();
-                CustomBeatmapLevel* level = nullptr;
-                StringW csLevelPath(levelPath.string());
-
-                // pick the dictionary we need to add / check from based on whether this song is WIP
-                auto targetDict = isWip ? _customWIPLevels : _customLevels;
-
-                // preliminary check to see whether the song we are looking for already is in our dictionary
-                bool containsKey = targetDict->ContainsKey(csLevelPath);
-                if (containsKey) {
-                    level = targetDict->get_Item(levelPath.string());
-                }
-
-                if (!level) level = _levelLoader->LoadCustomBeatmapLevel(csLevelPath, isWip);
-
-                // if we now have a level, add it to the target dictionary, else log a failure
-                if (level) {
-                    targetDict->TryAdd(levelPath.string(), level);
-                } else {
-                    WARNING("Somehow failed to load song at path {}", levelPath.string());
-                }
-
-                auto time = high_resolution_clock::now() - startTime;
-                if (auto ms = duration_cast<milliseconds>(time).count(); ms > 0) {
-                    INFO("Loaded song in {}ms", ms);
-                } else {
-                    auto µs = (float)duration_cast<nanoseconds>(time).count() / 1000.0f;
-                    INFO("Loaded song in {}us", µs);
-                }
-
-                // update progress
-                _loadedSongs++;
-            } catch (std::exception const& e) {
-                ERROR("Caught exception of type {} while loading song @ path '{}', song will be skipped! what: {}", typeid(e).name(), levelPath.string(), e.what());
-                // if an error was caught, a song failed to load so we decrease total song count
-                _totalSongs--;
-            } catch (...) {
-                ERROR("Caught exception of unknown type (current_exception typeid: {}) while loading song @ path '{}', song will be skipped!", typeid(std::current_exception()).name(), levelPath.string());
-                // if an error was caught, a song failed to load so we decrease total song count
-                _totalSongs--;
-            }
-        }
+    std::future<void> RuntimeSongLoader::DeleteSong(CustomBeatmapLevel* beatmapLevel) {
+        if (!beatmapLevel) return std::future<void>();
+        return DeleteSong(static_cast<std::string>(beatmapLevel->customLevelPath));
     }
 
     void RuntimeSongLoader::RefreshLevelPacks() {
@@ -373,7 +117,7 @@ namespace SongCore::SongLoader {
         _customBeatmapLevelsRepository->AddLevelPack(_customLevelPack);
         _customBeatmapLevelsRepository->AddLevelPack(_customWIPLevelPack);
 
-        InvokeCustomLevelPacksWillRefresh(_customBeatmapLevelsRepository);
+        InvokeEvent(CustomLevelPacksWillRefresh, API::Loading::GetCustomLevelPacksWillRefreshEvent(), _customBeatmapLevelsRepository);
 
         _customBeatmapLevelsRepository->FixBackingDictionaries();
 
@@ -383,114 +127,25 @@ namespace SongCore::SongLoader {
 
         allLoaded->FixBackingDictionaries();
 
-        InvokeCustomLevelPacksRefreshed(_customBeatmapLevelsRepository);
-    }
-
-    // The path a level is stored under, given that path or its customLevelPath.
-    // Returns `path` itself if there is no such level.
-    static std::string FindLevelKey(SongDict* levels, SongDict* wipLevels, std::string const& path) {
-        StringW csPath(path);
-        if (levels->ContainsKey(csPath) || wipLevels->ContainsKey(csPath)) return path;
-
-        std::string key = path;
-        for (auto dict : {levels, wipLevels}) {
-            auto enumerator = dict->GetEnumerator();
-            while (enumerator->i___System__Collections__IEnumerator()->MoveNext()) {
-                auto entry = enumerator->Current;
-                if (entry.Value && entry.Value->customLevelPath == path) key = static_cast<std::string>(entry.Key);
-            }
-            enumerator->i___System__IDisposable()->Dispose();
-        }
-        return key;
-    }
-
-    void RuntimeSongLoader::DeleteSong_internal(std::filesystem::path levelPath) {
-        // a zipped level's customLevelPath is its temporary unpacked folder, but the dictionaries have the zip
-        levelPath = FindLevelKey(_customLevels, _customWIPLevels, levelPath.string());
-
-        INFO("Deleting song @ path {}", levelPath.string());
-        auto csPath = StringW(levelPath.string());
-        SongDict* targetDict = nullptr;
-
-        CustomBeatmapLevel* level = nullptr;
-
-        if (CustomLevels->ContainsKey(csPath)) {
-            targetDict = CustomLevels;
-            level = CustomLevels->get_Item(csPath);
-        } else if (CustomWIPLevels->ContainsKey(csPath)) {
-            targetDict = CustomWIPLevels;
-            level = CustomWIPLevels->get_Item(csPath);
-        }
-
-        if (!targetDict) {
-            WARNING("Level with path {} was attempted to be deleted, but it couldn't be found in the songloader dictionaries! returning...", levelPath.string());
-            return;
-        } else if (!level) {
-            WARNING("Somehow the stored beatmap level was null, just removing from the dictionary and nothing else...");
-            targetDict->System_Collections_Generic_IDictionary_TKey_TValue__Remove(csPath);
-            return;
-        }
-
-        // let consumers of our api know a song will be deleted
-        InvokeSongWillBeDeleted(level);
-
-        std::error_code error_code;
-        if (std::filesystem::is_regular_file(levelPath, error_code)) {
-            std::filesystem::path unpackedPath(level->customLevelPath);
-            std::filesystem::remove_all(unpackedPath, error_code);
-            if (error_code) WARNING("Error occurred during removal of {}: {}", unpackedPath.string(), error_code.message());
-        }
-        std::filesystem::remove_all(levelPath, error_code);
-
-        if (error_code) WARNING("Error occurred during removal of {}: {}", levelPath.string(), error_code.message());
-        if (!targetDict->System_Collections_Generic_IDictionary_TKey_TValue__Remove(csPath)) WARNING("Failed to remove beatmap for {} from dictionary!", levelPath.string());
-
-        // since a (soft) refresh is required after a reload, there's no need to remove from the c++ collections
-        // like _allLoadedLevels, _levelIdsToLevels, _hashesToLevels
-
-        bool deletedInvoked = false;
-        // let consumers of our api know a song was deleted
-        InvokeSongDeleted();
-    }
-
-    std::future<void> RuntimeSongLoader::DeleteSong(std::filesystem::path const& levelPath) {
-        return il2cpp_async(&RuntimeSongLoader::DeleteSong_internal, this, levelPath);
-    }
-
-    std::future<void> RuntimeSongLoader::DeleteSong(CustomBeatmapLevel* beatmapLevel) {
-        if (!beatmapLevel) return std::future<void>();
-        return DeleteSong(static_cast<std::string>(beatmapLevel->customLevelPath));
+        InvokeEvent(CustomLevelPacksRefreshed, API::Loading::GetCustomLevelPacksRefreshedEvent(), _customBeatmapLevelsRepository);
     }
 
     CustomBeatmapLevel* RuntimeSongLoader::GetLevelByPath(std::filesystem::path const& levelPath) {
-        auto csPath = StringW(levelPath.string());
-
-        CustomBeatmapLevel* level = nullptr;
-        if (CustomLevels->TryGetValue(csPath, by_ref(level))) return level;
-        else if (CustomWIPLevels->TryGetValue(csPath, by_ref(level))) return level;
-
-        return GetLevelByFunction([path = levelPath.string()](auto level){ return level->customLevelPath == path; });
+        return static_cast<CustomBeatmapLevel*>(songcore_rs_song_by_path(levelPath.c_str()));
     }
 
     CustomBeatmapLevel* RuntimeSongLoader::GetLevelByLevelID(std::string_view levelID) {
-        // check levelids map first, if not found iterate all levels
-        std::string idString(lowerString(levelID));
-        auto itr = _levelIdsToLevels.find(idString);
-        if (itr != _levelIdsToLevels.end()) return itr->second;
-        return nullptr;
+        return static_cast<CustomBeatmapLevel*>(songcore_rs_song_by_id(levelID.data(), levelID.size()));
     }
 
-    CustomBeatmapLevel* RuntimeSongLoader::GetLevelByHash(std::string_view hash_view) {
-        std::string hashString = lowerString(hash_view);
-        auto itr = _hashesToLevels.find(hashString);
-        if (itr != _hashesToLevels.end()) return itr->second;
-        return nullptr;
+    CustomBeatmapLevel* RuntimeSongLoader::GetLevelByHash(std::string_view hash) {
+        return static_cast<CustomBeatmapLevel*>(songcore_rs_song_by_hash(hash.data(), hash.size()));
     }
 
     CustomBeatmapLevel* RuntimeSongLoader::GetLevelByFunction(std::function<bool(CustomBeatmapLevel*)> searchFunction) {
-        auto levelItr = std::find_if(AllLevels.begin(), AllLevels.end(), searchFunction);
-        if (levelItr == AllLevels.end()) return nullptr;
-        return *levelItr;
+        auto levels = API::Loading::GetLevels();
+        auto level = std::ranges::find_if(levels, searchFunction);
+        return level == levels.end() ? nullptr : *level;
     }
 
     std::filesystem::path RuntimeSongLoader::get_SongPath() const {
@@ -513,38 +168,83 @@ namespace SongCore::SongLoader {
         return levelid.substr(0, levelid.find(u' '));
     }
 
-// macro to wrap an event invoke into something that always executes on main thread. could we just check whether we are on main thread and invoke in place? sure, but where's the fun in that!
-#define EVENT_MAIN_THREAD_INVOKE_WRAPPER(event, ...) do { \
-    bool eventInvoked = false; \
-    BSML::MainThreadScheduler::Schedule([this, &eventInvoked __VA_OPT__(, __VA_ARGS__)](){ \
-        event.invoke(__VA_ARGS__); \
-        SongCore::API::Loading::Get##event##Event().invoke(__VA_ARGS__); \
-        eventInvoked = true; \
-    }); \
-    while (!eventInvoked) std::this_thread::sleep_for(std::chrono::milliseconds(10)); \
-} while (0)
+    // What Rust calls, with access to the loader's fields.
+    struct RuntimeSongLoaderBridge {
+        static void WillRefresh(RuntimeSongLoader* self) {
+            InvokeEvent(self->SongsWillRefresh, API::Loading::GetSongsWillRefreshEvent());
+            self->_areSongsLoaded = false;
+            self->_loadedSongs = 0;
+        }
 
-    void RuntimeSongLoader::InvokeSongsWillRefresh() const {
-        EVENT_MAIN_THREAD_INVOKE_WRAPPER(SongsWillRefresh);
-    }
+        static void Found(RuntimeSongLoader* self, size_t loaded, size_t total) {
+            self->_totalSongs = total;
+            self->_loadedSongs = loaded;
+        }
 
-    void RuntimeSongLoader::InvokeSongsLoaded(std::span<CustomBeatmapLevel* const> levels) const {
-        EVENT_MAIN_THREAD_INVOKE_WRAPPER(SongsLoaded, levels);
-    }
+        static void Loaded(RuntimeSongLoader* self) { self->_loadedSongs++; }
 
-    void RuntimeSongLoader::InvokeCustomLevelPacksWillRefresh(SongCore::SongLoader::CustomBeatmapLevelsRepository* customLevelsRepository) const {
-        EVENT_MAIN_THREAD_INVOKE_WRAPPER(CustomLevelPacksWillRefresh, customLevelsRepository);
-    }
+        static void AllLoaded(RuntimeSongLoader* self, std::span<sc_song const> songs) {
+            std::vector<CustomBeatmapLevel*> levels, wipLevels;
+            self->_customLevels->Clear();
+            self->_customWIPLevels->Clear();
+            for (auto& song : songs) {
+                auto level = static_cast<CustomBeatmapLevel*>(song.level);
+                (song.wip ? wipLevels : levels).push_back(level);
+                auto copy = song.wip ? self->_customWIPLevels : self->_customLevels;
+                copy->TryAdd(StringW(std::string_view(song.path, song.path_length)), level);
+            }
 
-    void RuntimeSongLoader::InvokeCustomLevelPacksRefreshed(SongCore::SongLoader::CustomBeatmapLevelsRepository* customLevelsRepository) const {
-        EVENT_MAIN_THREAD_INVOKE_WRAPPER(CustomLevelPacksRefreshed, customLevelsRepository);
-    }
+            self->_customLevelPack->SetLevels(levels);
+            self->_customLevelPack->SortLevels();
+            self->_customWIPLevelPack->SetLevels(wipLevels);
+            self->_customWIPLevelPack->SortLevels();
 
-    void RuntimeSongLoader::InvokeSongWillBeDeleted(CustomBeatmapLevel* level) const {
-        EVENT_MAIN_THREAD_INVOKE_WRAPPER(SongWillBeDeleted, level);
-    }
+            levels.insert(levels.end(), wipLevels.begin(), wipLevels.end());
+            self->_allLoadedLevels = std::move(levels);
 
-    void RuntimeSongLoader::InvokeSongDeleted() const {
-        EVENT_MAIN_THREAD_INVOKE_WRAPPER(SongDeleted);
-    }
+            self->RefreshLevelPacks();
+            InvokeEvent(self->SongsLoaded, API::Loading::GetSongsLoadedEvent(), self->_allLoadedLevels);
+            self->_areSongsLoaded = true;
+        }
+
+        static void WillBeDeleted(RuntimeSongLoader* self, sc_song const& song) {
+            InvokeEvent(self->SongWillBeDeleted, API::Loading::GetSongWillBeDeletedEvent(), static_cast<CustomBeatmapLevel*>(song.level));
+        }
+
+        // The packs and _allLoadedLevels keep the level until the next refresh.
+        static void Deleted(RuntimeSongLoader* self, sc_song const& song) {
+            auto copy = song.wip ? self->_customWIPLevels : self->_customLevels;
+            copy->System_Collections_Generic_IDictionary_TKey_TValue__Remove(StringW(std::string_view(song.path, song.path_length)));
+            InvokeEvent(self->SongDeleted, API::Loading::GetSongDeletedEvent());
+        }
+    };
+}
+
+using SongCore::SongLoader::RuntimeSongLoader;
+using SongCore::SongLoader::RuntimeSongLoaderBridge;
+
+extern "C" {
+void sc_songs_will_refresh(void* owner) {
+    Guard("Starting a refresh", [&] { RuntimeSongLoaderBridge::WillRefresh(static_cast<RuntimeSongLoader*>(owner)); });
+}
+
+void sc_songs_found(void* owner, size_t loaded, size_t total) {
+    RuntimeSongLoaderBridge::Found(static_cast<RuntimeSongLoader*>(owner), loaded, total);
+}
+
+void sc_song_loaded(void* owner) {
+    RuntimeSongLoaderBridge::Loaded(static_cast<RuntimeSongLoader*>(owner));
+}
+
+void sc_songs_loaded(void* owner, sc_song const* songs, size_t count) {
+    Guard("Finishing a refresh", [&] { RuntimeSongLoaderBridge::AllLoaded(static_cast<RuntimeSongLoader*>(owner), {songs, count}); });
+}
+
+void sc_song_will_be_deleted(void* owner, sc_song const* song) {
+    Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::WillBeDeleted(static_cast<RuntimeSongLoader*>(owner), *song); });
+}
+
+void sc_song_deleted(void* owner, sc_song const* song) {
+    Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::Deleted(static_cast<RuntimeSongLoader*>(owner), *song); });
+}
 }

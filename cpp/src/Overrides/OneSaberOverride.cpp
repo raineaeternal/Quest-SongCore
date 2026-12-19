@@ -2,7 +2,7 @@
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "CustomJSONData.hpp"
 #include "Characteristics.hpp"
-#include "config.hpp"
+#include "songcore_rs.h"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
 
 DEFINE_TYPE(SongCore::Overrides, OneSaberOverride);
@@ -16,7 +16,7 @@ namespace SongCore::Overrides {
     void OneSaberOverride::ctor(Zenject::DiContainer* container, SongCore::Characteristics* characteristics) {
         OneSaberOverrideActive = false;
 
-        if (config.disableOneSaberOverride) return;
+        if (songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE)) return;
 
         auto sceneSetupData = container->TryResolve<GlobalNamespace::GameplayCoreSceneSetupData*>();
         if (!sceneSetupData) return;

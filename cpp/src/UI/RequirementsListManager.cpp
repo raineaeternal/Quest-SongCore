@@ -7,7 +7,7 @@
 #include "UnityEngine/RectTransform.hpp"
 
 #include "logging.hpp"
-#include "config.hpp"
+#include "songcore_rs.h"
 #include "assets.hpp"
 #include "bsml/BSML.hpp"
 #include "bsml/Helpers/delegates.hpp"
@@ -196,8 +196,8 @@ namespace SongCore::UI {
             static const char* FORCED_ONE("Forced One Saber");
             static const char* FORCED_TWO("Forced Standard");
 
-            auto enabledText = config.disableOneSaberOverride ? FANCY_DISABLED : FANCY_ENABLED;
-            auto enableSubText = config.disableOneSaberOverride ? ENABLE : DISABLE;
+            auto enabledText = songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE) ? FANCY_DISABLED : FANCY_ENABLED;
+            auto enableSubText = songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE) ? ENABLE : DISABLE;
             auto saberCountText = oneSaber ? FORCED_ONE : FORCED_TWO;
 
             auto cell = GetCellInfo();
@@ -266,8 +266,7 @@ namespace SongCore::UI {
         if (selectedIcon == _iconCache->ColorsIcon) {
             _requirementModal->HMUI::ModalView::Hide(false, _showColorsOnModalHideAction);
         } else if (selectedIcon == _iconCache->StandardIcon || selectedIcon == _iconCache->OneSaberIcon) {
-            config.disableOneSaberOverride = !config.disableOneSaberOverride;
-            SaveConfig();
+            songcore_rs_setting_set(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE, !songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE));
             _requirementModal->Hide();
         }
         _listTableData->tableView->ClearSelection();

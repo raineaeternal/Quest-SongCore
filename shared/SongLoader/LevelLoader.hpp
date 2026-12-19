@@ -96,6 +96,8 @@ DECLARE_CLASS_CODEGEN(SongCore::SongLoader, LevelLoader, System::Object) {
         CustomBeatmapLevel* LoadCustomBeatmapLevel(std::filesystem::path const& levelPath, bool wip, SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData, std::string& hashOut);
 
     private:
+        friend class RuntimeSongLoader;
+
         /// @brief what the Rust loader needs from the game
         songcore_rs_loader RustLoader();
 

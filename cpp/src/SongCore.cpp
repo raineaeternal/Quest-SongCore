@@ -1,7 +1,7 @@
 #include "SongCore.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
+#include "songcore_rs.h"
 #include "logging.hpp"
-#include "config.hpp"
 
 #include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/Sprite.hpp"
@@ -13,6 +13,7 @@
 
 #include "beatsaber-hook/safeptr.hpp"
 
+#include <mutex>
 #include <unordered_map>
 
 static inline UnityEngine::HideFlags operator |(UnityEngine::HideFlags a, UnityEngine::HideFlags b) {
@@ -220,44 +221,45 @@ namespace SongCore::API {
             return _songDeletedEvent;
         }
 
-        std::filesystem::path GetPreferredCustomLevelPath() {
-            if (config.RootCustomLevelPaths.empty()) return "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
-            return config.RootCustomLevelPaths.front();
+        static void AddPath(void* paths, char const* path) {
+            static_cast<std::vector<std::filesystem::path>*>(paths)->emplace_back(path);
         }
 
-        std::span<std::filesystem::path const> GetRootCustomLevelPaths() {
-            return config.RootCustomLevelPaths;
+        std::vector<std::filesystem::path> GetLevelPaths(bool wipPaths) {
+            std::vector<std::filesystem::path> paths;
+            songcore_rs_level_paths_get(wipPaths, AddPath, &paths);
+            return paths;
         }
 
-        std::filesystem::path GetPreferredCustomWIPLevelPath() {
-            if (config.RootCustomWIPLevelPaths.empty()) return "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels";
-            return config.RootCustomWIPLevelPaths.front();
+        static std::filesystem::path PreferredPath(bool wip) {
+            std::vector<std::filesystem::path> paths;
+            songcore_rs_level_path_preferred(wip, AddPath, &paths);
+            return paths.empty() ? std::filesystem::path() : paths.front();
         }
 
-        std::span<std::filesystem::path const> GetRootCustomWIPLevelPaths() {
-            return config.RootCustomWIPLevelPaths;
+        // For the deprecated functions. The copy only changes if the paths did, so that
+        // calling one again does not invalidate the span.
+        static std::span<std::filesystem::path const> LevelPathsCopy(bool wip) {
+            static std::mutex mutex;
+            static std::vector<std::filesystem::path> copies[2];
+            auto paths = GetLevelPaths(wip);
+            std::lock_guard<std::mutex> lock(mutex);
+            auto& copy = copies[wip];
+            if (copy != paths) copy = std::move(paths);
+            return copy;
         }
+
+        std::filesystem::path GetPreferredCustomLevelPath() { return PreferredPath(false); }
+        std::filesystem::path GetPreferredCustomWIPLevelPath() { return PreferredPath(true); }
+        std::span<std::filesystem::path const> GetRootCustomLevelPaths() { return LevelPathsCopy(false); }
+        std::span<std::filesystem::path const> GetRootCustomWIPLevelPaths() { return LevelPathsCopy(true); }
 
         void AddLevelPath(std::filesystem::path const& path, bool wipPath) {
-            auto& targetPaths = wipPath ? config.RootCustomWIPLevelPaths : config.RootCustomLevelPaths;
-            auto itr = std::find(targetPaths.begin(), targetPaths.end(), path);
-            if (itr == targetPaths.end()) {
-                targetPaths.emplace_back(path);
-                SaveConfig();
-            } else {
-                INFO("Path {} was already in the target collection, not adding again", path.string());
-            }
+            songcore_rs_level_path_add(path.c_str(), wipPath);
         }
 
         void RemoveLevelPath(std::filesystem::path const& path, bool wipPath) {
-            auto& targetPaths = wipPath ? config.RootCustomWIPLevelPaths : config.RootCustomLevelPaths;
-            auto itr = std::find(targetPaths.begin(), targetPaths.end(), path);
-            if (itr != targetPaths.end()) {
-                targetPaths.erase(itr);
-                SaveConfig();
-            } else {
-                INFO("Path {} wasn't in the target collection, nothing will happen", path.string());
-            }
+            songcore_rs_level_path_remove(path.c_str(), wipPath);
         }
 
         bool AreSongsRefreshing() {
@@ -277,6 +279,23 @@ namespace SongCore::API {
             if (!instance) return 0.0f;
             return instance->Progress;
         }
+
+        // Asks Rust for the levels that are, or are not, WIP. Both if it is not given.
+        static std::vector<SongCore::SongLoader::CustomBeatmapLevel*> LoadedLevels(std::optional<bool> wip) {
+            struct Sink {
+                std::optional<bool> wip;
+                std::vector<SongCore::SongLoader::CustomBeatmapLevel*> levels;
+            } sink {wip, {}};
+            songcore_rs_songs_get([](void* context, void* level, bool isWip) {
+                auto& sink = *static_cast<Sink*>(context);
+                if (sink.wip.value_or(isWip) == isWip) sink.levels.push_back(static_cast<SongCore::SongLoader::CustomBeatmapLevel*>(level));
+            }, &sink);
+            return std::move(sink.levels);
+        }
+
+        std::vector<SongCore::SongLoader::CustomBeatmapLevel*> GetLevels() { return LoadedLevels(std::nullopt); }
+        std::vector<SongCore::SongLoader::CustomBeatmapLevel*> GetCustomLevels() { return LoadedLevels(false); }
+        std::vector<SongCore::SongLoader::CustomBeatmapLevel*> GetCustomWIPLevels() { return LoadedLevels(true); }
 
         std::span<SongCore::SongLoader::CustomBeatmapLevel* const> GetAllLevels() {
             static std::array<SongCore::SongLoader::CustomBeatmapLevel*, 0x0> emptyArray;

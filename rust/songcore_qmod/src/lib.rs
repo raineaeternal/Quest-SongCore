@@ -6,4 +6,7 @@ mod config;
 mod ffi;
 mod hooks;
 mod loader;
+mod logging;
+mod songs;
+mod startup;
 mod utils;

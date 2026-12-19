@@ -7,11 +7,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
 use regex::Regex;
+use smallvec::SmallVec;
 
 use crate::audio;
 use crate::beatmap::BeatmapSource;
 use crate::cache::{SongCache, get_metadata, update_metadata};
 use crate::hash::{self, DifficultyFiles};
+
+/// Most levels have one characteristic with at most five difficulties.
+pub type DifficultyList<'a> = SmallVec<[DifficultyFiles<'a>; 5]>;
 
 /// The files a level's Info.dat names, whatever its version.
 pub struct LevelFiles<'a> {
@@ -20,7 +24,7 @@ pub struct LevelFiles<'a> {
     pub cover: &'a Path,
     /// V4 only.
     pub audio_data: Option<&'a Path>,
-    pub difficulties: Vec<DifficultyFiles<'a>>,
+    pub difficulties: DifficultyList<'a>,
 }
 
 /// The game enables both color overrides when migrating schemes from before 4.0.1.
@@ -33,7 +37,8 @@ pub fn has_legacy_color_overrides(version: &str) -> bool {
         return false;
     };
     let numbers = version.iter().skip(1).flatten();
-    let numbers: Result<Vec<i32>, _> = numbers.map(|number| number.as_str().parse()).collect();
+    let numbers: Result<SmallVec<[i32; 4]>, _> =
+        numbers.map(|number| number.as_str().parse()).collect();
     numbers.is_ok_and(|numbers| numbers[..] < [4, 0, 1][..])
 }
 
@@ -67,7 +72,8 @@ impl LevelFiles<'_> {
         };
         // "4.0." matches, but its empty patch is not a number.
         let numbers = version.iter().skip(1).flatten();
-        let numbers: Result<Vec<i32>, _> = numbers.map(|number| number.as_str().parse()).collect();
+        let numbers: Result<SmallVec<[i32; 4]>, _> =
+            numbers.map(|number| number.as_str().parse()).collect();
         numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
     }
 

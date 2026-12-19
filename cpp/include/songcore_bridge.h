@@ -31,8 +31,6 @@ struct sc_level_args {
 };
 
 extern "C" {
-void sc_log(int32_t level, char const* message, size_t length);
-
 // SongCore state and types that only have a C++ interface.
 bool sc_is_custom_level_pack(Il2CppObject* object);
 // Returns whether the override is active and sets `one_saber` if so.
@@ -57,4 +55,27 @@ struct sc_disabling_mod {
     size_t reason_length;
 };
 void sc_play_button_changed(sc_disabling_mod const* mods, size_t count);
+
+// Startup, in this order.
+void sc_install() noexcept;
+void sc_install_ui() noexcept;
+
+// A loaded level. `path` is the folder or zip it came from, not NUL-terminated.
+struct sc_song {
+    char const* path;
+    size_t path_length;
+    bool wip;
+    void* level; // SongCore::SongLoader::CustomBeatmapLevel
+};
+// What `owner`, a RuntimeSongLoader, has to do at each step. Those that run
+// events wait for the main thread to have run them.
+void sc_songs_will_refresh(void* owner);
+// `loaded` of the `total` levels are already loaded.
+void sc_songs_found(void* owner, size_t loaded, size_t total);
+// One more level was tried. Called from several threads at once.
+void sc_song_loaded(void* owner);
+// The refresh is done. `songs` is every level, with the WIP ones last.
+void sc_songs_loaded(void* owner, sc_song const* songs, size_t count);
+void sc_song_will_be_deleted(void* owner, sc_song const* song);
+void sc_song_deleted(void* owner, sc_song const* song);
 }

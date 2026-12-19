@@ -1,5 +1,5 @@
 #include "hooking.hpp"
-#include "config.hpp"
+#include "songcore_rs.h"
 #include "logging.hpp"
 
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupData.hpp"
@@ -212,7 +212,7 @@ static bool operator==(UnityEngine::Color lhs, UnityEngine::Color rhs) {
 
 GlobalNamespace::ColorScheme* GetOverrideColorScheme(GlobalNamespace::ColorScheme* baseColorScheme, SongCore::SongLoader::CustomBeatmapLevel* level, GlobalNamespace::BeatmapKey const& beatmapKey) {
     // if we're not allowed to apply any colors, don't do anything
-    if (!config.customSongObstacleColors && !config.customSongEnvironmentColors && !config.customSongNoteColors) return nullptr;
+    if (!songcore_rs_setting_get(SONGCORE_RS_OBSTACLE_COLORS) && !songcore_rs_setting_get(SONGCORE_RS_ENVIRONMENT_COLORS) && !songcore_rs_setting_get(SONGCORE_RS_NOTE_COLORS)) return nullptr;
 
     auto customSaveDataInfoOpt = level->CustomSaveDataInfo;
     if (!customSaveDataInfoOpt) return nullptr;
@@ -243,11 +243,11 @@ GlobalNamespace::ColorScheme* GetOverrideColorScheme(GlobalNamespace::ColorSchem
     UnityEngine::Color environmentColorWBoost = baseColorScheme->environmentColorWBoost;
     UnityEngine::Color obstaclesColor = baseColorScheme->obstaclesColor;
 
-    if (config.customSongObstacleColors) {
+    if (songcore_rs_setting_get(SONGCORE_RS_OBSTACLE_COLORS)) {
         obstaclesColor = customColors.obstacleColor.value_or(obstaclesColor);
     }
 
-    if (config.customSongNoteColors) {
+    if (songcore_rs_setting_get(SONGCORE_RS_NOTE_COLORS)) {
         saberAColor = customColors.colorLeft.value_or(saberAColor);
         saberBColor = customColors.colorRight.value_or(saberBColor);
     }
@@ -256,7 +256,7 @@ GlobalNamespace::ColorScheme* GetOverrideColorScheme(GlobalNamespace::ColorSchem
     environmentColor0 = customColors.colorLeft.value_or(environmentColor0);
     environmentColor1 = customColors.colorRight.value_or(environmentColor1);
 
-    if (config.customSongEnvironmentColors) {
+    if (songcore_rs_setting_get(SONGCORE_RS_ENVIRONMENT_COLORS)) {
         environmentColor0 = customColors.envColorLeft.value_or(environmentColor0);
         environmentColor1 = customColors.envColorRight.value_or(environmentColor1);
         environmentColorW = customColors.envColorWhite.value_or(environmentColorW);

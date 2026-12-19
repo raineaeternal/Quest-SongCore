@@ -30,7 +30,13 @@
 #include "System/IDisposable.hpp"
 
 namespace SongCore::SongLoader {
-    using SongDict = ::System::Collections::Concurrent::ConcurrentDictionary_2<StringW, CustomBeatmapLevel*>;
+    namespace Internal {
+        using SongDict = ::System::Collections::Concurrent::ConcurrentDictionary_2<StringW, CustomBeatmapLevel*>;
+    }
+
+    using SongDict [[deprecated("SongCore no longer keeps its levels in one. Use SongCore::API::Loading::GetLevels, GetCustomLevels or GetCustomWIPLevels instead")]] = Internal::SongDict;
+
+    struct RuntimeSongLoaderBridge;
 }
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System::Object, Zenject::IInitializable*, System::IDisposable*) {
@@ -47,8 +53,9 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
     DECLARE_INSTANCE_FIELD_PRIVATE(SongCore::SongLoader::CustomLevelPack*, _customWIPLevelPack);
     DECLARE_INSTANCE_FIELD_PRIVATE(SongCore::SongLoader::CustomBeatmapLevelsRepository*, _customBeatmapLevelsRepository);
 
-    DECLARE_INSTANCE_FIELD_PRIVATE(SongDict*, _customLevels);
-    DECLARE_INSTANCE_FIELD_PRIVATE(SongDict*, _customWIPLevels);
+    // Copies of the levels Rust has, for the deprecated getters.
+    DECLARE_INSTANCE_FIELD_PRIVATE(Internal::SongDict*, _customLevels);
+    DECLARE_INSTANCE_FIELD_PRIVATE(Internal::SongDict*, _customWIPLevels);
 
     public:
         static inline const std::string CUSTOM_LEVEL_PREFIX_ID = "custom_level_";
@@ -80,12 +87,14 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         __declspec(property(get = get_WIPSongPath)) std::filesystem::path WIPSongPath;
 
         /// @brief Returns the custom level dictionary
-        SongDict* get_customLevels() const { return _customLevels; };
-        __declspec(property(get = get_customLevels)) SongLoader::SongDict* CustomLevels;
+        [[deprecated("A copy, and changing it does nothing. Use SongCore::API::Loading::GetCustomLevels instead")]]
+        Internal::SongDict* get_customLevels() const { return _customLevels; };
+        __declspec(property(get = get_customLevels)) SongLoader::Internal::SongDict* CustomLevels;
 
         /// @brief Returns the custom wip level dictionary
-        SongDict* get_customWIPLevels() const { return _customWIPLevels; };
-        __declspec(property(get = get_customWIPLevels)) SongLoader::SongDict* CustomWIPLevels;
+        [[deprecated("A copy, and changing it does nothing. Use SongCore::API::Loading::GetCustomWIPLevels instead")]]
+        Internal::SongDict* get_customWIPLevels() const { return _customWIPLevels; };
+        __declspec(property(get = get_customWIPLevels)) SongLoader::Internal::SongDict* CustomWIPLevels;
 
         /// @brief returns the levelpack songcore makes
         CustomLevelPack* get_CustomLevelPack() const { return _customLevelPack; }
@@ -128,6 +137,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         __declspec(property(get=get_LoadedSongs)) size_t LoadedSongs;
 
         /// @brief provides access into a span of all loaded levels
+        [[deprecated("A copy that the next refresh frees. Use SongCore::API::Loading::GetLevels instead")]]
         std::span<CustomBeatmapLevel* const> get_AllLevels() const { return _allLoadedLevels; };
         __declspec(property(get=get_AllLevels)) std::span<CustomBeatmapLevel* const> AllLevels;
 
@@ -184,49 +194,24 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         /// @return string view to the hash, or the entire levelid if not a custom level
         static std::u16string_view GetHashFromLevelID(std::u16string_view levelid);
     private:
-        /// @brief internal struct to keep track of levelpath and wip status of a song before it got loaded
-        struct LevelPathAndWip {
-            std::filesystem::path levelPath;
-            bool isWip;
-
-            auto operator<=>(LevelPathAndWip const& other) const {
-                return levelPath <=> other.levelPath;
-            }
-        };
+        // Rust finds, loads and deletes the levels, see rust/songcore_qmod/src/songs.rs.
+        // The functions above read these fields inline, in mods that are already built,
+        // so the fields up to _allLoadedLevels must keep their order and types.
+        friend struct RuntimeSongLoaderBridge;
 
         /// @brief constructs the color schemes from the savedata
         /// @param colorSchemeDatas the save data color schemes
         /// @return constructed color schemes
         ArrayW<GlobalNamespace::ColorScheme*> GetColorSchemes(std::span<GlobalNamespace::BeatmapLevelColorSchemeSaveData* const> colorSchemeDatas);
 
-        /// @brief collects levels from the root into the given set, and keeps the wip status
-        static void CollectLevels(std::filesystem::path const& root, bool isWip, std::set<LevelPathAndWip>& out);
-
-        /// @brief collects levels from the roots into the given set, and keeps the wip status
-        static void CollectLevels(std::span<const std::filesystem::path> roots, bool isWip, std::set<LevelPathAndWip>& out);
-
-        /// @brief method used when a double (or triple, quadruple...) refresh is requested
-        void RefreshRequestedWhileRefreshing();
-
-        /// @brief method kicked of by RefreshSongs on an il2cpp async
-        void RefreshSongs_internal(bool fullRefresh);
-
-        /// @brief worker thread for loading songs from a set
-        void RefreshSongWorkerThread(std::mutex* levelsItrMutex, std::set<LevelPathAndWip>::const_iterator* levelsItr, std::set<LevelPathAndWip>::const_iterator* levelsEnd);
-
-        /// @brief internal method for deleting a song, ran through il2cpp async
-        void DeleteSong_internal(std::filesystem::path levelPath);
-
         /// @brief mutex for accesing the current refresh
         std::shared_mutex _currentRefreshMutex;
-        /// @brief while songs are refreshing this future holds what is currently happening
+        /// @brief the newest refresh that was requested
         std::shared_future<void> _currentlyLoadingFuture;
 
-        /// @brief mutex for accesing the double refresh
+        // Unused, they only keep the fields after them in place.
         std::shared_mutex _doubleRefreshMutex;
-        /// @brief if a request is sent for a double refresh (while refreshing) this stores the future of that request
         std::shared_future<void> _doubleRefreshRequestedFuture;
-        /// @brief whether the double refresh should be a full refresh
         bool _doubleRefreshIsFull;
 
         /// @brief how many songs have already been loaded
@@ -235,25 +220,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         std::atomic<size_t> _totalSongs;
         /// @brief are songs done loading
         std::atomic<bool> _areSongsLoaded;
-        /// @brief all loaded levels
+        /// @brief copy of all loaded levels
         std::vector<CustomBeatmapLevel*> _allLoadedLevels;
-        /// @brief collection holding the level ids to levels
-        std::unordered_map<std::string, CustomBeatmapLevel*> _levelIdsToLevels;
-        /// @brief collection holding the hashes to levels
-        std::unordered_map<std::string, CustomBeatmapLevel*> _hashesToLevels;
-
         static RuntimeSongLoader* _instance;
-
-        /// @brief invoker method for SongsWillRefresh event
-        void InvokeSongsWillRefresh() const;
-        /// @brief invoker method for SongsLoaded event
-        void InvokeSongsLoaded(std::span<CustomBeatmapLevel* const> levels) const;
-        /// @brief invoker method for CustomLevelPacksWillRefresh event
-        void InvokeCustomLevelPacksWillRefresh(SongCore::SongLoader::CustomBeatmapLevelsRepository* beatmapLevelsRepository) const;
-        /// @brief invoker method for CustomLevelPacksRefreshed event
-        void InvokeCustomLevelPacksRefreshed(SongCore::SongLoader::CustomBeatmapLevelsRepository* beatmapLevelsRepository) const;
-        /// @brief invoker method for SongWillBeDeleted event
-        void InvokeSongWillBeDeleted(CustomBeatmapLevel* level) const;
-        /// @brief invoker method for SongDeleted event
-        void InvokeSongDeleted() const;
 };

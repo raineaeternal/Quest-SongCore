@@ -190,13 +190,19 @@ namespace SongCore::API {
         /// @brief returns the path where levels should be stored
         SONGCORE_EXPORT std::filesystem::path GetPreferredCustomLevelPath();
 
+        /// @brief gets the folders songs are loaded from
+        /// @param wipPaths whether to get the folders of WIP songs instead
+        SONGCORE_EXPORT std::vector<std::filesystem::path> GetLevelPaths(bool wipPaths = false);
+
         /// @brief returns a span of the custom level paths songloader loads levels from
+        [[deprecated("A copy that changing the paths frees. Use GetLevelPaths instead")]]
         SONGCORE_EXPORT std::span<std::filesystem::path const> GetRootCustomLevelPaths();
 
         /// @brief returns the path where WIP levels should be stored
         SONGCORE_EXPORT std::filesystem::path GetPreferredCustomWIPLevelPath();
 
         /// @brief returns a span of the custom WIP level paths songloader loads levels from
+        [[deprecated("A copy that changing the paths frees. Use GetLevelPaths instead")]]
         SONGCORE_EXPORT std::span<std::filesystem::path const> GetRootCustomWIPLevelPaths();
 
         /// @brief adds a path to the songcore config to load songs from
@@ -218,8 +224,19 @@ namespace SongCore::API {
         /// @brief current loading progress
         SONGCORE_EXPORT float LoadProgress();
 
+        /// @brief gets all loaded levels, with the WIP ones last
+        /// @return empty if no songs are loaded. The game may free a level after a refresh, so don't keep them
+        SONGCORE_EXPORT std::vector<::SongCore::SongLoader::CustomBeatmapLevel*> GetLevels();
+
+        /// @brief gets the loaded levels that are not WIP, see `GetLevels`
+        SONGCORE_EXPORT std::vector<::SongCore::SongLoader::CustomBeatmapLevel*> GetCustomLevels();
+
+        /// @brief gets the loaded WIP levels, see `GetLevels`
+        SONGCORE_EXPORT std::vector<::SongCore::SongLoader::CustomBeatmapLevel*> GetCustomWIPLevels();
+
         /// @brief provides a span of all levels the songloader currently knows about
         /// @return if songloader not setup returns an empty span
+        [[deprecated("A copy that the next refresh frees. Use GetLevels instead")]]
         SONGCORE_EXPORT std::span<::SongCore::SongLoader::CustomBeatmapLevel* const> GetAllLevels();
 
         /// @brief Getter for the custom level pack songcore creates

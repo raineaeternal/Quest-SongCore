@@ -1,23 +1,23 @@
-//! SongCore's settings. C++ gets and changes them through `ffi`.
+//! SongCore's settings. C++ has no copy, it gets and changes them through `ffi`.
 
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
+use log::error;
 use serde::{Deserialize, Serialize};
 
-use crate::bridge::log_error;
-
 const CONFIG_FILE: &str = "/sdcard/ModData/com.beatgames.beatsaber/Configs/SongCore.json";
+
+const LEVEL_PATH: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
+const WIP_LEVEL_PATH: &str =
+    "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels";
 
 /// Read from the file on first use.
 pub static CONFIG: LazyLock<RwLock<Config>> =
     LazyLock::new(|| RwLock::new(Config::load(Path::new(CONFIG_FILE))));
 
-// TODO: Use these settings from Rust. Apart from `temporary_folder`, only C++
-// code does, through its own copy in `config.hpp`. Remove that copy once the
-// code using it is ported.
 /// The keys are those the C++ config used, so existing files still load.
 #[derive(Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -49,11 +49,11 @@ impl Default for Config {
             disable_one_saber_override: false,
             dont_show_songloader_warning_again: false,
             root_custom_level_paths: vec![
-                "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels".into(),
+                LEVEL_PATH.into(),
                 "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongLoader/CustomLevels".into(),
             ],
             root_custom_wip_level_paths: vec![
-                "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels".into(),
+                WIP_LEVEL_PATH.into(),
                 "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongLoader/CustomWIPLevels".into(),
             ],
             // The game's own cache folder. `std::env::temp_dir` can be
@@ -78,10 +78,10 @@ impl Config {
                 config
             }
             Err(error) => {
-                log_error(&format!(
+                error!(
                     "Cannot load {}, using the defaults: {error}",
                     file.display()
-                ));
+                );
                 Self::default()
             }
         }
@@ -97,8 +97,50 @@ impl Config {
             .map_err(io::Error::from)
             .and_then(|text| fs::write(file, text));
         if let Err(error) = saved {
-            log_error(&format!("Cannot save {}: {error}", file.display()));
+            error!("Cannot save {}: {error}", file.display());
         }
+    }
+
+    /// The folders to load levels from, either the WIP ones or the others.
+    pub fn level_paths(&self, wip: bool) -> &[PathBuf] {
+        if wip {
+            &self.root_custom_wip_level_paths
+        } else {
+            &self.root_custom_level_paths
+        }
+    }
+
+    fn level_paths_mut(&mut self, wip: bool) -> &mut Vec<PathBuf> {
+        if wip {
+            &mut self.root_custom_wip_level_paths
+        } else {
+            &mut self.root_custom_level_paths
+        }
+    }
+
+    /// Returns false if the folder is already there. Does not save.
+    pub fn add_level_path(&mut self, path: &Path, wip: bool) -> bool {
+        let paths = self.level_paths_mut(wip);
+        let is_new = !paths.iter().any(|other| other == path);
+        if is_new {
+            paths.push(path.to_owned());
+        }
+        is_new
+    }
+
+    /// Returns false if the folder is not there. Does not save.
+    pub fn remove_level_path(&mut self, path: &Path, wip: bool) -> bool {
+        let paths = self.level_paths_mut(wip);
+        let index = paths.iter().position(|other| other == path);
+        index.map(|index| paths.remove(index)).is_some()
+    }
+
+    /// Where new levels go.
+    pub fn preferred_level_path(&self, wip: bool) -> &Path {
+        let default = if wip { WIP_LEVEL_PATH } else { LEVEL_PATH };
+        self.level_paths(wip)
+            .first()
+            .map_or(Path::new(default), PathBuf::as_path)
     }
 
     /// Temporary copies of zipped levels. All of it is deleted at startup, so it

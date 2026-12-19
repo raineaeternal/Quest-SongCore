@@ -49,22 +49,26 @@ struct Toolchain {
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    // The C++ needs the game's headers, which only compile for Android.
-    if env::var("CARGO_CFG_TARGET_OS").unwrap() != "android" {
-        return;
-    }
-
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest_dir
         .ancestors()
         .nth(2)
         .expect("this crate is in rust/songcore_qmod");
+    println!("cargo::rerun-if-changed={}", root.join(QPM_JSON).display());
+    let package: PackageConfig = read_json(&root.join(QPM_JSON));
+    println!("cargo::rustc-env=SONGCORE_MOD_ID={MOD_ID}");
+    println!("cargo::rustc-env=SONGCORE_VERSION={}", package.version);
+
+    // The C++ needs the game's headers, which only compile for Android.
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() != "android" {
+        return;
+    }
+
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for input in ["cpp", "shared", "assets", TOOLCHAIN_JSON, QPM_JSON] {
+    for input in ["cpp", "shared", "assets", TOOLCHAIN_JSON] {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
     let toolchain: Toolchain = read_json(&root.join(TOOLCHAIN_JSON));
-    let package: PackageConfig = read_json(&root.join(QPM_JSON));
 
     compile(root, &toolchain, &package);
     link_dependencies(root, &toolchain, &package);
@@ -125,7 +129,7 @@ fn compile(root: &Path, toolchain: &Toolchain, package: &PackageConfig) {
         .flag("-march=armv8-a+crypto")
         .warnings(false)
         // Nothing refers to the hooks, which constructors install, or to the
-        // exported functions, so the linker would leave them out.
+        // exported API, so the linker would leave them out.
         .link_lib_modifier("+whole-archive")
         .cpp_link_stdlib("c++_static")
         .message_logger(Some(Arc::new(collector)));
@@ -252,8 +256,7 @@ fn export_symbols(out_dir: &Path) {
         ));
     }
 
-    // The modloader calls these two.
-    let mut script = String::from("{\nglobal:\n  setup;\n  late_load;\n");
+    let mut script = String::from("{\nglobal:\n");
     for scope in scopes {
         // Members, const members, vtables and type info, and guard variables.
         for prefix in ["_ZN", "_ZNK", "_ZT?N", "_ZGVN"] {

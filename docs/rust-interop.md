@@ -6,8 +6,8 @@
 | --- | --- |
 | `cpp` | The C++ mod: sources and private headers. |
 | `shared` | The public C++ API. Its path is part of the published package. |
-| `rust/song_load_rs` | Beatmap sources, hashing, audio length, level files, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
-| `rust/songcore_qmod` | The mod, `libsongcore.so`: level loading, hooks, il2cpp and the C ABI. |
+| `rust/song_load_rs` | Beatmap sources, hashing, audio length, level files, finding and looking up levels, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
+| `rust/songcore_qmod` | The mod, `libsongcore.so`: startup, the song list, level loading, hooks, il2cpp and the C ABI. |
 | `rust/songcore_qmod/build.rs` | Compiles `cpp` and links it into the mod. |
 | `cpp/src/RustBridge.cpp` | Most of the few C++ functions Rust calls. |
 | `cpp/src/Compat.cpp` | The C++ API over state that Rust owns. |
@@ -32,8 +32,8 @@ must change whenever the files do, because it decides whether a cached hash is s
 The game opens songs, covers and maps by path, so `Loader::load` unpacks zips to
 `SongCore/Unpacked` in the temporary folder, which is emptied at startup. Only the
 game reads those copies. Hashing and the cache still use the zip. A zipped
-level's `customLevelPath` is its folder there, while `RuntimeSongLoader` stores and deletes it by
-the zip's path. It ignores zips inside a level's folder, which map editors leave there.
+level's `customLevelPath` is its folder there, while the library stores and deletes it by
+the zip's path. `find_levels` ignores zips inside a level's folder, which map editors leave there.
 
 The temporary folder is the `temporaryFolder` setting, by default the game's cache folder,
 `/data/data/com.beatgames.beatsaber/cache`.
@@ -44,14 +44,35 @@ TODO: write C++ custom types for `IBeatmapLevelData` and `IPreviewMediaData` tha
 The Info.dat version is separate from the source. The game's parser reads the file, and `Names`
 in `loader.rs` turns V2, V3 and V4 save data into the same `LevelFiles`.
 
+## Startup
+
+The modloader calls `setup` and `late_load` in `rust/songcore_qmod/src/startup.rs`. They call
+`sc_install` and `sc_install_ui` in `cpp/src/main.cpp` for what needs a C++ library: custom types,
+C++ hooks, Zenject, BSML and the default characteristics.
+
+## Logging
+
+Rust uses the `log` macros. `logging.rs` sends them to paper2 through `paper2_log`, with the same
+`SongCore` tag as the macros in `cpp/include/logging.hpp`, and logs panics. `setup` calls it first,
+because earlier messages are lost. `song_load_rs` does not log.
+
+## Song list
+
+`rust/songcore_qmod/src/songs.rs` finds, loads, deletes and looks up levels. Its `Library`, from
+`song_load_rs`, is the only list that counts. It holds each level in a `SafePtr`, because the
+garbage collector does not see Rust's heap. `RefreshQueue` runs one refresh at a time and merges
+those requested meanwhile.
+
+`RuntimeSongLoader` stays a C++ custom type, because Zenject creates it and mods use it. It has the
+level packs and the events, and Rust calls it at each step through the `sc_song*` functions. Its
+inline getters are compiled into other mods, so the order and types of its fields must not change.
+
 ## Config
 
 `rust/songcore_qmod/src/config.rs` owns `ModData/com.beatgames.beatsaber/Configs/SongCore.json` and
 the defaults. Missing settings are added to the file when it loads, and unknown ones are dropped.
-C++ has a copy of the settings it uses in `cpp/include/config.hpp`: `LoadConfig` fills it and
-`SaveConfig` passes it back, both through `songcore_rs.h`.
-
-TODO: use the settings from Rust, and remove the C++ copy once the code using it is ported.
+C++ has no copy. It reads and changes settings through the `songcore_rs_setting_*` and
+`songcore_rs_level_path*` functions in `songcore_rs.h`.
 
 ## Game access
 
@@ -100,22 +121,34 @@ Where Rust owns the state, the C++ API only forwards to it, and Rust code uses t
 | --- | --- |
 | `API::Capabilities` | `api::capabilities` |
 | `API::PlayButton` | `api::play_button` |
+| `API::Loading`: refreshing, deleting and getting levels | `songs` |
+| `API::Loading`: level paths | `config` |
 
-`cpp/src/Compat.cpp` holds these shims. The API returns spans of `std::string` and runs C++ events,
+`cpp/src/Compat.cpp` holds these shims. `API::Loading` is in `SongCore.cpp` and `RuntimeSongLoader.cpp`.
+The API returns spans of `std::string` and runs C++ events,
 so the file also keeps copies of the lists. Rust updates them through `sc_capability_changed` and
 `sc_play_button_changed`, whichever side made the change. Move further parts of `API` the same way.
 Copy an implementation into C++ only if its types cannot cross, as in the next section.
 
-Only the C++ symbols that the headers in `shared` declare are exported, besides `setup` and
-`late_load` for the modloader. A new namespace or custom type there has to be added to the lists
-in `build.rs`. The `songcore_rs_*` functions are visible too, because rustc exports every
-`no_mangle` function, but they are internal and may change.
+Only the C++ symbols that the headers in `shared` declare are exported. A new namespace or custom type there has to be added to the lists
+in `build.rs`. `setup`, `late_load` and the `songcore_rs_*` functions are visible too, because rustc exports every
+`no_mangle` function, but the `songcore_rs_*` ones are internal and may change.
 
 ## Deprecated C++
 
 `RuntimeSongLoader` loads levels through Rust. The C++ functions of `LevelLoader` that take a
 `std::filesystem::path` are a frozen copy marked `[[deprecated]]`, kept for mods built against
 them. Do not change them. When they go, so does the part of `songcore_rs.h` marked for them.
+
+These hand out C++ copies of what Rust owns. Changing a copy does nothing.
+
+| Deprecated | Instead |
+| --- | --- |
+| `RuntimeSongLoader::CustomLevels` | `API::Loading::GetCustomLevels()` |
+| `RuntimeSongLoader::CustomWIPLevels` | `API::Loading::GetCustomWIPLevels()` |
+| `RuntimeSongLoader::AllLevels`, `API::Loading::GetAllLevels()` | `API::Loading::GetLevels()` |
+| `API::Loading::GetRootCustomLevelPaths()`, `GetRootCustomWIPLevelPaths()` | `API::Loading::GetLevelPaths(wip)` |
+| `SongLoader::SongDict` | A `std::vector` from the functions above, or `API::Loading::GetLevelByPath` |
 
 APIs Rust mods cannot call because of their C++ types have versions taking only il2cpp types,
 registered with il2cpp:
@@ -133,14 +166,14 @@ other side needs one.
 
 `SaveDataFactory` stays C++, because the custom save data types hold rapidjson values.
 
-Never keep an il2cpp object outside a managed field. The garbage collector cannot see
-Rust's heap.
+Never keep an il2cpp object outside a managed field or a `SafePtr`. The garbage collector cannot
+see Rust's heap.
 
 ## Port status
 
 | Ported | Not ported |
 | --- | --- |
-| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects, config, capabilities, play button | Song list and refreshing |
+| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects, song list and refreshing, startup, config, capabilities, play button | The contents of the level packs |
 | Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines, negative NJS, one saber hooks | Other hooks |
 
 Custom types, UI and the public API stay in C++ for good.

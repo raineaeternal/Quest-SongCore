@@ -16,8 +16,10 @@ serde_json = "1"
 
 [dependencies]
 anyhow = "1"
+log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+smallvec = "1.16.7"
 song_load_rs = { path = "../song_load_rs" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be
 # written the way bs_cordl writes it. Cargo.lock pins the commit.
@@ -28,6 +30,12 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
+# Only for its types. build.rs links the modloader.
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
+
+# Sends `log` to paper2, which build.rs links.
+[target.'cfg(target_os = "android")'.dependencies]
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
 
 # Every class the Rust code names needs its feature here.
 [dependencies.bs_cordl]

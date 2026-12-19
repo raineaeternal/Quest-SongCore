@@ -1,5 +1,5 @@
 #include "UI/ColorsOptions.hpp"
-#include "config.hpp"
+#include "songcore_rs.h"
 #include "assets.hpp"
 #include "logging.hpp"
 
@@ -50,22 +50,19 @@ namespace SongCore::UI {
         _colorsOptionsModal->HMUI::ModalView::Hide(false, _modalHideAction);
     }
 
-    bool ColorsOptions::get_customSongNoteColors() { return config.customSongNoteColors; }
+    bool ColorsOptions::get_customSongNoteColors() { return songcore_rs_setting_get(SONGCORE_RS_NOTE_COLORS); }
     void ColorsOptions::set_customSongNoteColors(bool value) {
-        config.customSongNoteColors = value;
-        SaveConfig();
+        songcore_rs_setting_set(SONGCORE_RS_NOTE_COLORS, value);
     }
 
-    bool ColorsOptions::get_customSongObstacleColors() { return config.customSongObstacleColors; }
+    bool ColorsOptions::get_customSongObstacleColors() { return songcore_rs_setting_get(SONGCORE_RS_OBSTACLE_COLORS); }
     void ColorsOptions::set_customSongObstacleColors(bool value) {
-        config.customSongObstacleColors = value;
-        SaveConfig();
+        songcore_rs_setting_set(SONGCORE_RS_OBSTACLE_COLORS, value);
     }
 
-    bool ColorsOptions::get_customSongEnvironmentColors() { return config.customSongEnvironmentColors; }
+    bool ColorsOptions::get_customSongEnvironmentColors() { return songcore_rs_setting_get(SONGCORE_RS_ENVIRONMENT_COLORS); }
     void ColorsOptions::set_customSongEnvironmentColors(bool value) {
-        config.customSongEnvironmentColors = value;
-        SaveConfig();
+        songcore_rs_setting_set(SONGCORE_RS_ENVIRONMENT_COLORS, value);
     }
 
     void ColorsOptions::SetColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails::CustomColors const& colors) {

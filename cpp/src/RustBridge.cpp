@@ -20,13 +20,6 @@ using namespace SongCore::CustomJSONData;
 using SongCore::SongLoader::CustomBeatmapLevel;
 
 extern "C" {
-void sc_log(int32_t level, char const* message, size_t length) {
-    std::string_view text(message, length);
-    if (level >= 2) ERROR("{}", text);
-    else if (level == 1) WARNING("{}", text);
-    else INFO("{}", text);
-}
-
 bool sc_is_custom_level_pack(Il2CppObject* object) {
     auto klass = i2c::class_of<SongCore::SongLoader::CustomLevelPack*>();
     return object && klass && i2c::functions::class_is_assignable_from(klass, object->klass);

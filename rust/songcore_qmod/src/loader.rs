@@ -4,6 +4,8 @@
 //! loading here.
 
 use std::ffi::CString;
+use std::io::ErrorKind;
+use std::iter::repeat_n;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -27,19 +29,20 @@ use bs_cordl::Newtonsoft::Json::JsonConvert;
 use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
 use bs_cordl::UnityEngine::{Color, JsonUtility};
+use log::{error, warn};
 use quest_hook::libil2cpp::{
     Argument, ByRefMut, Gc, Il2CppArray, Il2CppObject, Il2CppString, Returned,
     unsafe_impl_value_type, write_barrier,
 };
+use smallvec::{SmallVec, smallvec};
 use song_load_rs::beatmap::BeatmapSource;
-use song_load_rs::cache::FileCache;
+use song_load_rs::cache::{FileCache, SongCache};
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 use song_load_rs::{color, level::set_length};
 
 use crate::bridge::{
-    LevelArgs, log_error, log_warning, sc_characteristic, sc_custom_save_data_v3,
-    sc_custom_save_data_v4, sc_new_level,
+    LevelArgs, sc_characteristic, sc_custom_save_data_v3, sc_custom_save_data_v4, sc_new_level,
 };
 use crate::config::CONFIG;
 use crate::utils::{Class, ExceptionText, Strings};
@@ -50,8 +53,41 @@ const CACHE_FILE: &str =
 pub static CACHE: LazyLock<RwLock<FileCache>> =
     LazyLock::new(|| RwLock::new(FileCache::new(CACHE_FILE)));
 
+/// Reads the song info cache, or starts a new file if it is missing or damaged.
+pub fn load_cache() {
+    let loaded = CACHE
+        .write()
+        .expect("the cache lock is never poisoned")
+        .reload_cache();
+    if let Err(error) = &loaded
+        && error.kind() != ErrorKind::NotFound
+    {
+        error!("Failed to load the song info cache: {error}");
+    }
+    if !loaded.unwrap_or(false) {
+        save_cache();
+    }
+}
+
+pub fn save_cache() {
+    let cache = CACHE.read().expect("the cache lock is never poisoned");
+    if let Err(error) = cache.save_cache() {
+        error!("Failed to save the song info cache: {error}");
+    }
+}
+
+/// A level that was just created. Root `object` before keeping it.
+pub struct LoadedLevel {
+    pub id: String,
+    /// Has the level's files, for the game to open by path.
+    pub folder: PathBuf,
+    /// A `CustomBeatmapLevel`.
+    pub object: Gc<Il2CppObject>,
+}
+
 /// `songcore_rs_loader`: the game objects loading needs.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Loader {
     sprites: Gc<SpriteAsyncLoader>,
     clips: Gc<AudioClipAsyncLoader>,
@@ -173,12 +209,12 @@ pub fn level_hash(files: &LevelFiles) -> Option<String> {
     let location = files.source.get_real_path();
     let missing = |name: &Path| {
         let file = location.join(name);
-        log_error(&format!("Cannot hash missing file {}", file.display()));
+        error!("Cannot hash missing file {}", file.display());
     };
     let hash = files.hash(&CACHE, missing)?;
     // A cached hash comes from a file on disk, so do not trust its length.
     if hash.len() != 40 {
-        log_error(&format!("Invalid cached hash for {}", location.display()));
+        error!("Invalid cached hash for {}", location.display());
         return None;
     }
     Some(hash)
@@ -198,10 +234,10 @@ fn level_id(files: &LevelFiles, wip: bool) -> Result<String> {
 fn song_length(files: &LevelFiles, from_map: impl FnOnce() -> Result<f32>) -> f32 {
     files.length(&CACHE).unwrap_or_else(|| {
         let length = from_map().unwrap_or_else(|error| {
-            log_warning(&format!(
+            warn!(
                 "No length for {}, so it will be 0: {error:#}",
                 files.source.get_real_path().display()
-            ));
+            );
             0.0
         });
         set_length(&CACHE, files.source, length);
@@ -404,12 +440,12 @@ fn color_scheme_v4(
     ).exception_text()
 }
 
-/// Collects into a managed array, because the GC does not see a `Vec`.
+/// Collects into a managed array, because the GC does not see Rust's heap.
 fn color_schemes<T>(
-    sources: Vec<T>,
+    sources: SmallVec<[T; 4]>,
     create: impl Fn(T) -> Result<Gc<ColorScheme>>,
 ) -> Result<Gc<Il2CppArray<Gc<ColorScheme>>>> {
-    let mut schemes = Il2CppArray::new(vec![Gc::null(); sources.len()]);
+    let mut schemes = Il2CppArray::new(repeat_n(Gc::null(), sources.len()));
     for (index, source) in sources.into_iter().enumerate() {
         let scheme = create(source)?;
         if let Some(schemes) = schemes.as_mut() {
@@ -472,6 +508,9 @@ impl Difficulty {
     }
 }
 
+/// Serialized environment names.
+type Environments = SmallVec<[Gc<Il2CppString>; 4]>;
+
 /// The difficulties added so far.
 struct Difficulties<'a> {
     loader: &'a Loader,
@@ -488,10 +527,10 @@ impl Difficulties<'_> {
     /// level is unusable.
     fn add(&mut self, map: Difficulty) -> Result<()> {
         let skip = |reason: String| {
-            log_warning(&format!(
+            warn!(
                 "Skipping a difficulty of {}: {reason}",
                 self.folder.display()
-            ));
+            );
             Ok(())
         };
 
@@ -677,7 +716,7 @@ impl Loader {
     }
 
     /// Loads the level at `path`, a folder or a zip.
-    pub fn load(&self, path: &Path, wip: bool) -> Result<Gc<Il2CppObject>> {
+    pub fn load(&self, path: &Path, wip: bool) -> Result<LoadedLevel> {
         let source = BeatmapSource::from_path(path)?;
         // Do not unpack a zip that is something else.
         source.get_info_dat_name().context("no info.dat")?;
@@ -707,7 +746,7 @@ impl Loader {
         folder: &Path,
         wip: bool,
         save_data: Gc<StandardLevelInfoSaveData>,
-    ) -> Result<Gc<Il2CppObject>> {
+    ) -> Result<LoadedLevel> {
         ensure!(!save_data.is_null(), "save data is null");
         let mut data = save_data;
 
@@ -742,14 +781,14 @@ impl Loader {
 
         // These names belong to the game's environment assets, which stay loaded.
         let has_environments = !data._environmentNames.is_empty();
-        let environments = if has_environments {
+        let environments: Environments = if has_environments {
             data._environmentNames
                 .as_slice()
                 .iter()
                 .map(|name| self.environment(*name, EnvironmentType::Normal))
-                .collect::<Result<Vec<_>>>()?
+                .collect::<Result<_>>()?
         } else {
-            vec![
+            smallvec![
                 self.environment(data._environmentName, EnvironmentType::Normal)?,
                 self.environment(data._allDirectionsEnvironmentName, EnvironmentType::Circle)?,
             ]
@@ -783,7 +822,7 @@ impl Loader {
             author = Il2CppString::new("");
         }
 
-        new_level(LevelArgs {
+        let object = new_level(LevelArgs {
             folder: c_folder.as_ptr(),
             save_data_v2: data,
             save_data_v4: Gc::null(),
@@ -802,6 +841,11 @@ impl Loader {
             duration,
             preview: self.preview(folder, data._coverImageFilename, data._songFilename)?,
             basic_data: Gc::new(difficulties.basic_data.get_pointer_mut().cast()),
+        })?;
+        Ok(LoadedLevel {
+            id,
+            folder: folder.to_owned(),
+            object,
         })
     }
 
@@ -813,7 +857,7 @@ impl Loader {
         folder: &Path,
         wip: bool,
         save_data: Gc<BeatmapLevelSaveData>,
-    ) -> Result<Gc<Il2CppObject>> {
+    ) -> Result<LoadedLevel> {
         ensure!(!save_data.is_null(), "save data is null");
         let data = save_data;
         let maps = data
@@ -829,7 +873,7 @@ impl Loader {
         let duration = song_length(&files, || length_v4(&files));
 
         // These names belong to the game's environment assets, which stay loaded.
-        let environments = data
+        let environments: Environments = data
             .environmentNames
             .as_ref()
             .filter(|names| !names.is_empty())
@@ -837,7 +881,7 @@ impl Loader {
             .as_slice()
             .iter()
             .map(|name| self.environment(*name, EnvironmentType::Normal))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<_>>()?;
         let version = data.version.as_ref().map(Il2CppString::to_string_lossy);
         let overrides = level::has_legacy_color_overrides(&version.unwrap_or_default());
         let schemes = data.colorSchemes.as_ref().map(Il2CppArray::as_slice);
@@ -850,8 +894,8 @@ impl Loader {
 
         let mut difficulties = self.difficulties(folder, &environments, schemes)?;
         // The save data keeps these names reachable.
-        let mut mappers = Vec::new();
-        let mut lighters = Vec::new();
+        let mut mappers = SmallVec::<[_; 8]>::new();
+        let mut lighters = SmallVec::<[_; 8]>::new();
         for map in maps.iter().filter_map(Gc::as_ref) {
             difficulties.add(Difficulty::v4(map))?;
             if let Some(names) = map.beatmapAuthors.mappers.as_ref() {
@@ -870,7 +914,7 @@ impl Loader {
         } else {
             data.audio.songFilename
         };
-        new_level(LevelArgs {
+        let object = new_level(LevelArgs {
             folder: c_folder.as_ptr(),
             save_data_v2: Gc::null(),
             save_data_v4: data,
@@ -893,6 +937,11 @@ impl Loader {
             duration,
             preview: self.preview(folder, data.coverImageFilename, preview_song)?,
             basic_data: Gc::new(difficulties.basic_data.get_pointer_mut().cast()),
+        })?;
+        Ok(LoadedLevel {
+            id,
+            folder: folder.to_owned(),
+            object,
         })
     }
 }
@@ -918,7 +967,7 @@ pub fn or_log<T>(folder: &Path, result: Result<Gc<T>>) -> *mut T {
     match result {
         Ok(mut object) => object.get_pointer_mut(),
         Err(error) => {
-            log_warning(&format!("Cannot load {}: {error:#}", folder.display()));
+            warn!("Cannot load {}: {error:#}", folder.display());
             null_mut()
         }
     }

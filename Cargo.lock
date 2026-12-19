@@ -385,7 +385,7 @@ dependencies = [
  "bindgen",
  "libloading 0.9.1",
  "paste",
- "quest_build_helper",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
  "quest_hook_proc_macros",
  "thiserror 2.0.21",
 ]
@@ -505,6 +505,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "paper2_ffi"
+version = "0.1.0"
+source = "git+https://github.com/Fernthedev/paperlog.git#a6bb6cb761372bfee0520b8c412373cc994b01b8"
+dependencies = [
+ "bindgen",
+]
+
+[[package]]
+name = "paper2_log"
+version = "0.1.0"
+source = "git+https://github.com/Fernthedev/paperlog.git#a6bb6cb761372bfee0520b8c412373cc994b01b8"
+dependencies = [
+ "log",
+ "paper2_ffi",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -539,6 +556,14 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quest_build_helper"
+version = "0.1.0"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#d00b909c00307c4ffdc974fe8402e9355a1b1559"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -701,6 +726,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scotland2_rs"
+version = "0.1.0"
+source = "git+https://github.com/QuestPackageManager/scotland2_rs.git#6a5ab5cdc1b7cdca1a11b9f0ba46d85523efec59"
+dependencies = [
+ "bindgen",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -819,10 +853,14 @@ dependencies = [
  "bs_cordl",
  "cc",
  "flamingo_rs",
+ "log",
+ "paper2_log",
  "qpm_package",
  "quest_hook",
+ "scotland2_rs",
  "serde",
  "serde_json",
+ "smallvec",
  "song_load_rs",
 ]
 

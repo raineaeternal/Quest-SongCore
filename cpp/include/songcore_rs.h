@@ -8,34 +8,24 @@
 
 extern "C" {
 
-void songcore_rs_install_hooks(void);
+// The settings C++ uses. Setting one saves the file.
+typedef enum {
+    SONGCORE_RS_NOTE_COLORS,
+    SONGCORE_RS_OBSTACLE_COLORS,
+    SONGCORE_RS_ENVIRONMENT_COLORS,
+    SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE,
+} songcore_rs_setting;
+bool songcore_rs_setting_get(songcore_rs_setting setting);
+void songcore_rs_setting_set(songcore_rs_setting setting, bool value);
 
-// The settings C++ uses. Strings are UTF-8.
-typedef struct {
-    bool custom_song_note_colors;
-    bool custom_song_obstacle_colors;
-    bool custom_song_environment_colors;
-    bool disable_one_saber_override;
-    bool dont_show_songloader_warning_again;
-    char const* const* level_paths;
-    size_t level_path_count;
-    char const* const* wip_level_paths;
-    size_t wip_level_path_count;
-} songcore_rs_config;
-
-// Passes the settings to `sink`, which must copy what it keeps and must not
-// call songcore_rs_config_set. The first call reads the file.
-typedef void (*songcore_rs_config_sink)(void* context, songcore_rs_config const* config);
-void songcore_rs_config_get(songcore_rs_config_sink sink, void* context);
-// Changes the settings and saves the file. Settings not listed above are kept.
-void songcore_rs_config_set(songcore_rs_config const* config);
-
-// The song info cache. Loading returns false if it is missing or damaged.
-bool songcore_rs_cache_load(void);
-void songcore_rs_cache_save(void);
-
-// Deletes the temporary copies of zipped levels. Call before loading levels.
-void songcore_rs_clear_unpacked(void);
+// The folders levels are loaded from, either the WIP ones or the others. `sink`
+// is called for each, and must not change the settings.
+typedef void (*songcore_rs_path_sink)(void* context, char const* path);
+void songcore_rs_level_paths_get(bool wip, songcore_rs_path_sink sink, void* context);
+// The one where new levels go. Calls `sink` once.
+void songcore_rs_level_path_preferred(bool wip, songcore_rs_path_sink sink, void* context);
+void songcore_rs_level_path_add(char const* path, bool wip);
+void songcore_rs_level_path_remove(char const* path, bool wip);
 
 // What the mods support. Case and whitespace are ignored. Text is not
 // NUL-terminated, here and for the play button.
@@ -64,6 +54,25 @@ void* songcore_rs_save_data_v4(char const* folder);
 void* songcore_rs_load_level(songcore_rs_loader const* loader, char const* level, bool wip);
 void* songcore_rs_load_level_v3(songcore_rs_loader const* loader, char const* folder, bool wip, void* save_data);
 void* songcore_rs_load_level_v4(songcore_rs_loader const* loader, char const* folder, bool wip, void* save_data);
+
+// The loaded levels, all of them CustomBeatmapLevel. `owner` is the
+// RuntimeSongLoader. `done` is called once with `context`, from another thread.
+typedef void (*songcore_rs_done)(void* context);
+// Loads new levels, or all of them again if `full`. Runs after a refresh that is
+// already running, together with others requested meanwhile. `owner` must keep
+// what is in `loader` alive.
+void songcore_rs_songs_refresh(void* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
+// Deletes the level loaded from `path`, or whose folder it is, and its files.
+void songcore_rs_song_delete(void* owner, char const* path, songcore_rs_done done, void* context);
+// Forgets every level, without deleting any files.
+void songcore_rs_songs_clear(void);
+// Passes every level to `sink`, with the WIP ones last.
+typedef void (*songcore_rs_song_sink)(void* context, void* level, bool wip);
+void songcore_rs_songs_get(songcore_rs_song_sink sink, void* context);
+// These return null if there is no such level. Case is ignored in IDs and hashes.
+void* songcore_rs_song_by_path(char const* path);
+void* songcore_rs_song_by_id(char const* id, size_t length);
+void* songcore_rs_song_by_hash(char const* hash, size_t length);
 
 // The rest is only for the deprecated LevelLoader functions, and goes when they do.
 

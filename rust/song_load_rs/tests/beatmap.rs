@@ -5,6 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::sync::RwLock;
 
+use smallvec::smallvec;
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::{MemCache, SongCache};
 use song_load_rs::hash::DifficultyFiles;
@@ -32,7 +33,7 @@ fn v4_files(source: &BeatmapSource) -> LevelFiles<'_> {
         song: Path::new("song"),
         cover: Path::new("cover"),
         audio_data: Some(Path::new("audio")),
-        difficulties: vec![DifficultyFiles {
+        difficulties: smallvec![DifficultyFiles {
             beatmap: Path::new("a"),
             lightshow: Path::new("light"),
         }],
@@ -132,4 +133,18 @@ fn rejects_files_that_are_not_zips() {
     fs::write(&path, "not a zip").unwrap();
     assert!(BeatmapSource::from_path(path).is_err());
     assert!(BeatmapSource::from_path(temp.path().join("missing")).is_err());
+}
+
+#[test]
+fn fingerprint_follows_symlinks() {
+    let temp = tempdir().unwrap();
+    let [real, linked] = ["real", "linked"].map(|name| temp.path().join(name));
+    fs::create_dir(&real).unwrap();
+    fs::create_dir(&linked).unwrap();
+    fs::write(real.join("a"), "content").unwrap();
+    std::os::unix::fs::symlink(real.join("a"), linked.join("a")).unwrap();
+    let [real, linked] =
+        [real, linked].map(|path| BeatmapSource::Directory(path).get_fingerprint());
+    assert!(real.is_some());
+    assert_eq!(real, linked);
 }

@@ -3,7 +3,6 @@
 #include "Characteristics.hpp"
 #include "hooking.hpp"
 #include "logging.hpp"
-#include "config.hpp"
 
 #include "CustomJSONData.hpp"
 #include "GlobalNamespace/BeatmapBasicData.hpp"

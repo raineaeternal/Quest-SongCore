@@ -4,20 +4,20 @@ use std::ffi::{CStr, CString, OsStr, c_char, c_void};
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
 use bs_cordl::GlobalNamespace::StandardLevelInfoSaveData;
-use quest_hook::libil2cpp::{Gc, Il2CppObject};
+use log::{error, info, warn};
+use quest_hook::libil2cpp::{Gc, Il2CppObject, SafePtr};
 use song_load_rs::beatmap::BeatmapSource;
-use song_load_rs::cache::SongCache;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 
 use crate::api::{capabilities, play_button};
-use crate::bridge::{log_error, log_warning};
-use crate::config::CONFIG;
+use crate::config::{CONFIG, Config};
 use crate::loader::{self, CACHE, Loader};
+use crate::songs::{self, Done, Host, Level};
 
 type TextSink = extern "C" fn(context: *mut c_void, text: *const u16, length: usize);
 
@@ -72,119 +72,89 @@ unsafe fn level_files<'a>(files: *const CLevelFiles, source: &'a BeatmapSource) 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_install_hooks() {
-    crate::hooks::install();
-}
-
+/// `songcore_rs_setting`, which only C++ constructs.
+#[allow(dead_code)]
 #[repr(C)]
-pub struct CConfig {
-    custom_song_note_colors: bool,
-    custom_song_obstacle_colors: bool,
-    custom_song_environment_colors: bool,
-    disable_one_saber_override: bool,
-    dont_show_songloader_warning_again: bool,
-    level_paths: *const *const c_char,
-    level_path_count: usize,
-    wip_level_paths: *const *const c_char,
-    wip_level_path_count: usize,
+pub enum Setting {
+    NoteColors,
+    ObstacleColors,
+    EnvironmentColors,
+    DisableOneSaberOverride,
 }
 
-type ConfigSink = extern "C" fn(context: *mut c_void, config: *const CConfig);
-
-/// Leaves out paths with a NUL, which no file can have.
-fn c_paths(paths: &[PathBuf]) -> Vec<CString> {
-    paths
-        .iter()
-        .filter_map(|path| CString::new(path.as_os_str().as_bytes()).ok())
-        .collect()
-}
-
-/// # Safety
-/// `paths` must point to `count` NUL-terminated strings, or `count` be 0.
-unsafe fn owned_paths(paths: *const *const c_char, count: usize) -> Vec<PathBuf> {
-    (0..count)
-        .map(|index| unsafe { path(*paths.add(index)) }.to_owned())
-        .collect()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_config_get(sink: ConfigSink, context: *mut c_void) {
-    let config = CONFIG.read().expect("the config lock is never poisoned");
-    let level_paths = c_paths(&config.root_custom_level_paths);
-    let level_paths: Vec<_> = level_paths.iter().map(|path| path.as_ptr()).collect();
-    let wip_level_paths = c_paths(&config.root_custom_wip_level_paths);
-    let wip_level_paths: Vec<_> = wip_level_paths.iter().map(|path| path.as_ptr()).collect();
-    let values = CConfig {
-        custom_song_note_colors: config.custom_song_note_colors,
-        custom_song_obstacle_colors: config.custom_song_obstacle_colors,
-        custom_song_environment_colors: config.custom_song_environment_colors,
-        disable_one_saber_override: config.disable_one_saber_override,
-        dont_show_songloader_warning_again: config.dont_show_songloader_warning_again,
-        level_paths: level_paths.as_ptr(),
-        level_path_count: level_paths.len(),
-        wip_level_paths: wip_level_paths.as_ptr(),
-        wip_level_path_count: wip_level_paths.len(),
-    };
-    sink(context, &values);
-}
-
-/// # Safety
-/// `values` must be a valid `songcore_rs_config`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_config_set(values: *const CConfig) {
-    let values = unsafe { &*values };
-    let mut config = CONFIG.write().expect("the config lock is never poisoned");
-    config.custom_song_note_colors = values.custom_song_note_colors;
-    config.custom_song_obstacle_colors = values.custom_song_obstacle_colors;
-    config.custom_song_environment_colors = values.custom_song_environment_colors;
-    config.disable_one_saber_override = values.disable_one_saber_override;
-    config.dont_show_songloader_warning_again = values.dont_show_songloader_warning_again;
-    config.root_custom_level_paths =
-        unsafe { owned_paths(values.level_paths, values.level_path_count) };
-    config.root_custom_wip_level_paths =
-        unsafe { owned_paths(values.wip_level_paths, values.wip_level_path_count) };
-    config.save();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_cache_load() -> bool {
-    match CACHE
-        .write()
-        .expect("the cache lock is never poisoned")
-        .reload_cache()
-    {
-        Ok(complete) => complete,
-        Err(error) => {
-            if error.kind() != ErrorKind::NotFound {
-                log_error(&format!("Failed to load the song info cache: {error}"));
-            }
-            false
+impl Setting {
+    fn of(self, config: &mut Config) -> &mut bool {
+        match self {
+            Setting::NoteColors => &mut config.custom_song_note_colors,
+            Setting::ObstacleColors => &mut config.custom_song_obstacle_colors,
+            Setting::EnvironmentColors => &mut config.custom_song_environment_colors,
+            Setting::DisableOneSaberOverride => &mut config.disable_one_saber_override,
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_clear_unpacked() {
-    let folder = CONFIG
-        .read()
-        .expect("the config lock is never poisoned")
-        .unpack_folder();
-    if let Err(error) = fs::remove_dir_all(&folder)
-        && error.kind() != ErrorKind::NotFound
-    {
-        log_warning(&format!("Cannot clear {}: {error}", folder.display()));
+pub extern "C" fn songcore_rs_setting_get(setting: Setting) -> bool {
+    *setting.of(&mut CONFIG.write().expect("the config lock is never poisoned"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_setting_set(setting: Setting, value: bool) {
+    let mut config = CONFIG.write().expect("the config lock is never poisoned");
+    *setting.of(&mut config) = value;
+    config.save();
+}
+
+type PathSink = extern "C" fn(context: *mut c_void, path: *const c_char);
+
+/// Leaves out a path with a NUL, which no file can have.
+fn send_path(path: &Path, sink: PathSink, context: *mut c_void) {
+    if let Ok(path) = CString::new(path.as_os_str().as_bytes()) {
+        sink(context, path.as_ptr());
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_cache_save() {
-    if let Err(error) = CACHE
-        .read()
-        .expect("the cache lock is never poisoned")
-        .save_cache()
-    {
-        log_error(&format!("Failed to save the song info cache: {error}"));
+pub extern "C" fn songcore_rs_level_paths_get(wip: bool, sink: PathSink, context: *mut c_void) {
+    let config = CONFIG.read().expect("the config lock is never poisoned");
+    for path in config.level_paths(wip) {
+        send_path(path, sink, context);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_level_path_preferred(
+    wip: bool,
+    sink: PathSink,
+    context: *mut c_void,
+) {
+    let config = CONFIG.read().expect("the config lock is never poisoned");
+    send_path(config.preferred_level_path(wip), sink, context);
+}
+
+/// # Safety
+/// `path` must be NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_level_path_add(path: *const c_char, wip: bool) {
+    let path = unsafe { self::path(path) };
+    let mut config = CONFIG.write().expect("the config lock is never poisoned");
+    if config.add_level_path(path, wip) {
+        config.save();
+    } else {
+        info!("Already loading levels from {}", path.display());
+    }
+}
+
+/// # Safety
+/// `path` must be NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_level_path_remove(path: *const c_char, wip: bool) {
+    let path = unsafe { self::path(path) };
+    let mut config = CONFIG.write().expect("the config lock is never poisoned");
+    if config.remove_level_path(path, wip) {
+        config.save();
+    } else {
+        info!("Not loading levels from {}", path.display());
     }
 }
 
@@ -223,7 +193,12 @@ pub unsafe extern "C" fn songcore_rs_load_level(
     wip: bool,
 ) -> *mut Il2CppObject {
     let level = unsafe { path(level) };
-    loader::or_log(level, unsafe { &*loader }.load(level, wip))
+    loader::or_log(
+        level,
+        unsafe { &*loader }
+            .load(level, wip)
+            .map(|level| level.object),
+    )
 }
 
 /// # Safety
@@ -238,12 +213,14 @@ pub unsafe extern "C" fn songcore_rs_load_level_v3(
     let folder = unsafe { path(folder) };
     loader::or_log(
         folder,
-        unsafe { &*loader }.load_v3(
-            &BeatmapSource::Directory(folder.to_owned()),
-            folder,
-            wip,
-            save_data,
-        ),
+        unsafe { &*loader }
+            .load_v3(
+                &BeatmapSource::Directory(folder.to_owned()),
+                folder,
+                wip,
+                save_data,
+            )
+            .map(|level| level.object),
     )
 }
 
@@ -259,12 +236,14 @@ pub unsafe extern "C" fn songcore_rs_load_level_v4(
     let folder = unsafe { path(folder) };
     loader::or_log(
         folder,
-        unsafe { &*loader }.load_v4(
-            &BeatmapSource::Directory(folder.to_owned()),
-            folder,
-            wip,
-            save_data,
-        ),
+        unsafe { &*loader }
+            .load_v4(
+                &BeatmapSource::Directory(folder.to_owned()),
+                folder,
+                wip,
+                save_data,
+            )
+            .map(|level| level.object),
     )
 }
 
@@ -322,6 +301,99 @@ pub unsafe extern "C" fn songcore_rs_play_button_enable(mod_id: *const u8, mod_i
     play_button::enable(unsafe { bytes(mod_id, mod_id_length) });
 }
 
+/// Called with `context` once, from another thread, when the work is done.
+type DoneCallback = extern "C" fn(context: *mut c_void);
+
+/// # Safety
+/// `callback` must be callable once with `context`, from any thread.
+unsafe fn on_done(callback: DoneCallback, context: *mut c_void) -> Done {
+    struct Context(*mut c_void);
+    // SAFETY: the caller allows any thread.
+    unsafe impl Send for Context {}
+    impl Context {
+        fn finish(self, callback: DoneCallback) {
+            callback(self.0);
+        }
+    }
+    let context = Context(context);
+    Box::new(move || context.finish(callback))
+}
+
+/// # Safety
+/// `owner` must be a live `RuntimeSongLoader` that keeps the objects in
+/// `loader` alive, and `done` callable once with `context` from any thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_songs_refresh(
+    owner: Gc<Il2CppObject>,
+    loader: *const Loader,
+    full: bool,
+    done: DoneCallback,
+    context: *mut c_void,
+) {
+    let host = Host {
+        owner: SafePtr::new(owner),
+        loader: unsafe { *loader },
+    };
+    songs::refresh(host, full, unsafe { on_done(done, context) });
+}
+
+/// # Safety
+/// `path` must be NUL-terminated, the rest is as `songcore_rs_songs_refresh`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_song_delete(
+    owner: Gc<Il2CppObject>,
+    path: *const c_char,
+    done: DoneCallback,
+    context: *mut c_void,
+) {
+    let path = unsafe { self::path(path) }.to_owned();
+    songs::delete(SafePtr::new(owner), path, unsafe { on_done(done, context) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_songs_clear() {
+    songs::clear();
+}
+
+type SongSink = extern "C" fn(context: *mut c_void, level: Gc<Il2CppObject>, wip: bool);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
+    for level in songs::all() {
+        sink(context, level.object.as_weak(), level.wip);
+    }
+}
+
+fn object(level: Option<Level>) -> Gc<Il2CppObject> {
+    level.map_or(Gc::null(), |level| level.object.as_weak())
+}
+
+/// # Safety
+/// `path` must be NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_song_by_path(path: *const c_char) -> Gc<Il2CppObject> {
+    object(songs::by_path(unsafe { self::path(path) }))
+}
+
+/// # Safety
+/// `id` must point to `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_song_by_id(id: *const u8, length: usize) -> Gc<Il2CppObject> {
+    let id = str::from_utf8(unsafe { bytes(id, length) });
+    object(id.ok().and_then(songs::by_id))
+}
+
+/// # Safety
+/// `hash` must point to `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_song_by_hash(
+    hash: *const u8,
+    length: usize,
+) -> Gc<Il2CppObject> {
+    let hash = str::from_utf8(unsafe { bytes(hash, length) });
+    object(hash.ok().and_then(songs::by_hash))
+}
+
 // The rest is only for the deprecated C++ `LevelLoader` functions, and goes
 // when they do.
 
@@ -341,7 +413,7 @@ pub unsafe extern "C" fn songcore_rs_read_text(
             true
         }
         Err(error) => {
-            log_error(&format!("Failed to read {}: {error}", file.display()));
+            error!("Failed to read {}: {error}", file.display());
             false
         }
     }
@@ -364,10 +436,7 @@ pub unsafe extern "C" fn songcore_rs_read_info(
     let text = match text {
         Ok(text) => text,
         Err(error) => {
-            log_error(&format!(
-                "No readable info.dat in '{}': {error}",
-                folder.display()
-            ));
+            error!("No readable info.dat in '{}': {error}", folder.display());
             return false;
         }
     };
@@ -383,7 +452,7 @@ pub unsafe extern "C" fn songcore_rs_level_verify(files: *const CLevelFiles) -> 
     let source = BeatmapSource::Directory(unsafe { path((*files).folder) }.to_owned());
     match unsafe { level_files(files, &source) }.missing_file() {
         Some(file) => {
-            log_warning(&format!("Missing level file '{}'", file.display()));
+            warn!("Missing level file '{}'", file.display());
             false
         }
         None => true,

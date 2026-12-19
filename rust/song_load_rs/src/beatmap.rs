@@ -16,6 +16,9 @@ use zip::ZipArchive;
 
 use crate::utils::hex;
 
+/// The most memory to reserve for a zipped file before reading it.
+const MAX_RESERVED: u64 = 16 * 1024 * 1024;
+
 type Archive = ZipArchive<BufReader<File>>;
 
 /// An open beatmap file. Finding an Ogg file's length needs to seek.
@@ -64,7 +67,13 @@ impl BeatmapSource {
             BeatmapSource::Directory(path) => {
                 let mut hash = None;
                 for entry in fs::read_dir(path).ok()? {
-                    let file = fs::metadata(entry.ok()?.path()).ok()?;
+                    let entry = entry.ok()?;
+                    // Cheaper than looking up the whole path, but does not
+                    // follow symlinks.
+                    let mut file = entry.metadata().ok()?;
+                    if file.is_symlink() {
+                        file = fs::metadata(entry.path()).ok()?;
+                    }
                     if !file.is_dir() {
                         let value = file.size() as i32 ^ file.mtime() as i32;
                         hash = Some(hash.unwrap_or(0) ^ value);
@@ -98,12 +107,11 @@ impl BeatmapSource {
             BeatmapSource::Directory(directory) => Ok(Box::new(File::open(directory.join(name))?)),
             BeatmapSource::Zip { archive, .. } => {
                 let name = name.to_str().ok_or(ErrorKind::InvalidFilename)?;
-                let mut bytes = Vec::new();
-                archive
-                    .lock()
-                    .expect("the zip lock is never poisoned")
-                    .by_name(name)?
-                    .read_to_end(&mut bytes)?;
+                let mut archive = archive.lock().expect("the zip lock is never poisoned");
+                let mut file = archive.by_name(name)?;
+                // The size is only what the zip claims, so do not trust a huge one.
+                let mut bytes = Vec::with_capacity(file.size().min(MAX_RESERVED) as usize);
+                file.read_to_end(&mut bytes)?;
                 Ok(Box::new(Cursor::new(bytes)))
             }
         }

@@ -8,7 +8,7 @@ use sha1::{Digest, Sha1};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::{MemCache, get_metadata, update_metadata};
 use song_load_rs::hash::{DifficultyFiles, hash_v2, hash_v4};
-use song_load_rs::level::{LevelFiles, set_length};
+use song_load_rs::level::{DifficultyList, LevelFiles, set_length};
 use tempfile::{TempDir, tempdir};
 
 /// A level folder of files whose content is their own name, so that a hash
@@ -29,7 +29,7 @@ fn sha(content: &str) -> Option<String> {
 }
 
 /// Beatmap and lightshow names.
-fn difficulties<'a>(maps: &[(&'a str, &'a str)]) -> Vec<DifficultyFiles<'a>> {
+fn difficulties<'a>(maps: &[(&'a str, &'a str)]) -> DifficultyList<'a> {
     maps.iter()
         .map(|&(beatmap, lightshow)| DifficultyFiles {
             beatmap: Path::new(beatmap),

@@ -1,5 +1,7 @@
 //! The hex colors in V4 color schemes.
 
+use smallvec::SmallVec;
+
 pub type Rgba = [f32; 4];
 
 const BLACK: Rgba = [0.0, 0.0, 0.0, 1.0];
@@ -8,8 +10,8 @@ const BLACK: Rgba = [0.0, 0.0, 0.0, 1.0];
 /// Anything else is black, as in the game.
 pub fn parse(text: &str) -> Rgba {
     let hex = text.strip_prefix('#').unwrap_or(text).trim_end_matches(' ');
-    let digits: Option<Vec<u32>> = hex.chars().map(|c| c.to_digit(16)).collect();
-    let channels: Vec<u32> = match digits {
+    let digits: Option<SmallVec<[u32; 8]>> = hex.chars().map(|c| c.to_digit(16)).collect();
+    let channels: SmallVec<[u32; 4]> = match digits {
         Some(digits) if matches!(digits.len(), 3 | 4) => digits.iter().map(|d| d * 17).collect(),
         Some(digits) if matches!(digits.len(), 6 | 8) => digits
             .chunks(2)

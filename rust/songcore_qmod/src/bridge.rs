@@ -2,6 +2,8 @@
 //! in sync.
 
 use std::ffi::c_char;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
 use bs_cordl::GlobalNamespace::{
@@ -43,9 +45,29 @@ pub struct CDisablingMod {
     pub reason_length: usize,
 }
 
-unsafe extern "C" {
-    fn sc_log(level: i32, message: *const u8, length: usize);
+/// `sc_song`: a loaded level. Only valid while its path and level are.
+#[repr(C)]
+pub struct CSong {
+    path: *const u8,
+    path_length: usize,
+    wip: bool,
+    /// A `CustomBeatmapLevel`.
+    level: Gc<Il2CppObject>,
+}
 
+impl CSong {
+    pub fn new(path: &Path, wip: bool, level: Gc<Il2CppObject>) -> Self {
+        let path = path.as_os_str().as_bytes();
+        CSong {
+            path: path.as_ptr(),
+            path_length: path.len(),
+            wip,
+            level,
+        }
+    }
+}
+
+unsafe extern "C" {
     /// `object` must be null or a live il2cpp object.
     pub fn sc_is_custom_level_pack(object: *mut Il2CppObject) -> bool;
     /// Returns whether the override is active and sets `one_saber` if so.
@@ -80,16 +102,17 @@ unsafe extern "C" {
         registered: bool,
     );
     pub fn sc_play_button_changed(mods: *const CDisablingMod, count: usize);
-}
 
-pub fn log_info(message: &str) {
-    unsafe { sc_log(0, message.as_ptr(), message.len()) }
-}
+    // Startup, in this order.
+    pub fn sc_install();
+    pub fn sc_install_ui();
 
-pub fn log_warning(message: &str) {
-    unsafe { sc_log(1, message.as_ptr(), message.len()) }
-}
-
-pub fn log_error(message: &str) {
-    unsafe { sc_log(2, message.as_ptr(), message.len()) }
+    // What `owner`, a `RuntimeSongLoader`, has to do at each step. Those that
+    // run events wait for the main thread to have run them.
+    pub fn sc_songs_will_refresh(owner: Gc<Il2CppObject>);
+    pub fn sc_songs_found(owner: Gc<Il2CppObject>, loaded: usize, total: usize);
+    pub fn sc_song_loaded(owner: Gc<Il2CppObject>);
+    pub fn sc_songs_loaded(owner: Gc<Il2CppObject>, songs: *const CSong, count: usize);
+    pub fn sc_song_will_be_deleted(owner: Gc<Il2CppObject>, song: *const CSong);
+    pub fn sc_song_deleted(owner: Gc<Il2CppObject>, song: *const CSong);
 }

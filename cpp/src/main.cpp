@@ -5,10 +5,8 @@
 #include "UI/Register.hpp"
 #include "Overrides/RotationSpawnLinesOverride.hpp"
 #include "Overrides/OneSaberOverride.hpp"
-#include "songcore_rs.h"
+#include "songcore_bridge.h"
 
-#include "_config.h"
-#include "config.hpp"
 #include "lapiz/zenject/Zenjector.hpp"
 #include "bsml/BSML.hpp"
 #include "beatsaber-hook/safeptr.hpp"
@@ -24,25 +22,13 @@
 #include "Capabilities.hpp"
 #include "Characteristics.hpp"
 #include "PlayButtonInteractable.hpp"
-#include "config.hpp"
-#include <filesystem>
-#include <fstream>
 
 void RegisterDefaultCharacteristics();
-void EnsureNoMedia();
-void SongLoaderInstalled();
 
-static modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
-
-// Called at the early stages of game loading
-SONGCORE_EXPORT_FUNC void setup(CModInfo* info) {
-    *info = modInfo.to_c();
-    LoadConfig();
-    INFO("Completed setup!");
-}
-
-// Called later on in the game loading - a good time to install function hooks
-SONGCORE_EXPORT_FUNC void late_load() {
+// The C++ parts of startup. rust/songcore_qmod/src/startup.rs has the entry points and
+// calls these. An exception here ends the game, as nothing would work after it.
+extern "C" {
+void sc_install() noexcept {
     i2c::functions::initialize();
 
     srand(time(nullptr));
@@ -50,19 +36,10 @@ SONGCORE_EXPORT_FUNC void late_load() {
     BSML::Init();
 
     Hooks::InstallHooks();
-    songcore_rs_install_hooks();
+}
+
+void sc_install_ui() noexcept {
     auto z = Lapiz::Zenject::Zenjector::Get();
-
-    // load cached hashes n stuff
-    if (!songcore_rs_cache_load()) songcore_rs_cache_save();
-    songcore_rs_clear_unpacked();
-
-    EnsureNoMedia();
-
-    auto preferredCustomLevelPath = SongCore::API::Loading::GetPreferredCustomLevelPath();
-    auto preferredCustomWIPLevelPath = SongCore::API::Loading::GetPreferredCustomWIPLevelPath();
-    if (!preferredCustomLevelPath.empty() && !std::filesystem::exists(preferredCustomLevelPath)) std::filesystem::create_directories(preferredCustomLevelPath);
-    if (!preferredCustomWIPLevelPath.empty() && !std::filesystem::exists(preferredCustomWIPLevelPath)) std::filesystem::create_directory(preferredCustomWIPLevelPath);
 
     z->Install(Lapiz::Zenject::Location::App, [](::Zenject::DiContainer* container){
         INFO("Installing RSL to location App from SongCore");
@@ -81,10 +58,8 @@ SONGCORE_EXPORT_FUNC void late_load() {
         container->BindInterfacesAndSelfTo<SongCore::Overrides::OneSaberOverride*>()->AsSingle()->NonLazy();
     });
 
-
     RegisterDefaultCharacteristics();
-
-    INFO("SongCore loaded and initialized.");
+}
 }
 
 void RegisterDefaultCharacteristics() {
@@ -124,14 +99,4 @@ void RegisterDefaultCharacteristics() {
     SongCore::API::Characteristics::RegisterCustomCharacteristic(missingCharacteristic);
     SongCore::API::Characteristics::RegisterCustomCharacteristic(lightshow);
     SongCore::API::Characteristics::RegisterCustomCharacteristic(lawless);
-}
-
-void EnsureNoMedia() {
-    // make sure songcore folder contains a .nomedia file to prevent icons and images absolutely decimating the images apps
-    auto noMediaFilePath = std::filesystem::path("/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/.nomedia");
-    if (!std::filesystem::exists(noMediaFilePath)) {
-        std::filesystem::create_directories(noMediaFilePath.parent_path());
-        std::ofstream file(noMediaFilePath);
-        file << '\0';
-    }
 }
