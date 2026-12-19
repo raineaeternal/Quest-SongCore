@@ -1,84 +1,78 @@
-//! `config.cpp` and `Cache.cpp`: the global config and song info cache.
+//! The settings and the song info cache, `config.cpp` and `Cache.cpp` on `main`.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::{LazyLock, RwLock};
 
-use song_load_rs::cache::{CACHE_PATH, CachedSongData, SongInfoCache};
-use song_load_rs::config::{Config, ConfigFile};
-use songcore_il2cpp::{log_error, log_info};
+use log::{error, info};
+use song_load_rs::cache::{FileCache, SongCache};
+use song_load_rs::config::Config;
 
-static CONFIG: OnceLock<Mutex<ConfigFile>> = OnceLock::new();
-static CACHE: OnceLock<SongInfoCache> = OnceLock::new();
+/// beatsaber-hook's `get_config_path(MOD_ID)`.
+const CONFIG_FILE: &str = "/sdcard/ModData/com.beatgames.beatsaber/Configs/SongCore.json";
+const CACHE_FILE: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
 
-fn config_file() -> MutexGuard<'static, ConfigFile> {
-    CONFIG
-        .get_or_init(|| Mutex::new(ConfigFile::new(PathBuf::new())))
-        .lock()
-        .unwrap()
-}
+/// Read from the file on first use.
+static CONFIG: LazyLock<RwLock<Config>> = LazyLock::new(|| RwLock::new(load_config_file()));
 
-/// Sets the config path. Called once from `setup`, before anything reads it.
-pub fn init_config(path: impl Into<PathBuf>) {
-    let _ = CONFIG.set(Mutex::new(ConfigFile::new(path)));
-}
+pub static CACHE: LazyLock<RwLock<FileCache>> = LazyLock::new(|| RwLock::new(FileCache::new(CACHE_FILE)));
 
-/// `LoadConfig`.
-pub fn load_config() -> bool {
-    config_file().load(|| log_error("Config json was invalid, overwriting with defaults"))
-}
-
-/// `SaveConfig`.
-pub fn save_config() {
-    let mut file = config_file();
-    if let Err(error) = file.save() {
-        log_error(&format!("Failed to save config: {error}"));
+/// Uses the defaults for missing settings, and adds them to the file. A file
+/// that cannot be read is left as it is until the next save.
+fn load_config_file() -> Config {
+    info!("Loading Config...");
+    let file = Path::new(CONFIG_FILE);
+    match Config::load(file) {
+        Ok(config) => {
+            if let Err(error) = config.save(file) {
+                error!("Cannot save {}: {error}", file.display());
+            }
+            config
+        }
+        Err(error) => {
+            error!("Cannot load {}, using the defaults: {error}", file.display());
+            Config::default()
+        }
     }
 }
 
+/// Reads the settings now, rather than on first use.
+pub fn load_config() {
+    LazyLock::force(&CONFIG);
+}
+
+/// A copy, so that no lock is held while it is used.
 pub fn config() -> Config {
-    config_file().config.clone()
+    CONFIG.read().expect("the config lock is never poisoned").clone()
 }
 
-/// Changes the config, then saves it if `change` returns true.
+/// Changes the settings, then saves them if `change` returns true.
 pub fn update_config(change: impl FnOnce(&mut Config) -> bool) {
-    let mut file = config_file();
-    if change(&mut file.config) && let Err(error) = file.save() {
-        log_error(&format!("Failed to save config: {error}"));
+    let mut config = CONFIG.write().expect("the config lock is never poisoned");
+    if change(&mut config) && let Err(error) = config.save(Path::new(CONFIG_FILE)) {
+        error!("Failed to save config: {error}");
     }
 }
 
-pub fn cache() -> &'static SongInfoCache {
-    CACHE.get_or_init(|| SongInfoCache::new(CACHE_PATH))
+/// Reads the song info cache, or starts a new file if it is missing or damaged.
+pub fn load_cache() {
+    let loaded = CACHE
+        .write()
+        .expect("the cache lock is never poisoned")
+        .reload_cache();
+    match &loaded {
+        Ok(_) => info!("Loaded song info cache"),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => error!("Failed to parse song info cache: {error}"),
+    }
+    if !loaded.unwrap_or(false) {
+        save_cache();
+    }
 }
 
-/// `GetCachedInfo`.
-pub fn cached_info(level: &Path) -> Option<CachedSongData> {
-    cache().get(level)
-}
-
-/// `SetCachedInfo`.
-pub fn set_cached_info(level: &Path, data: CachedSongData) {
-    cache().set(level, data);
-}
-
-/// `SaveSongInfoCache`.
 pub fn save_cache() {
-    if let Err(error) = cache().save() {
-        log_error(&format!("Failed to save song info cache: {error}"));
-    }
-}
-
-/// `LoadSongInfoCache`.
-pub fn load_cache() -> bool {
-    match cache().load() {
-        Ok(found_everything) => {
-            log_info("Loaded song info cache");
-            found_everything
-        }
-        Err(Some(error)) => {
-            log_error(&format!("Failed to parse song info cache: {error}"));
-            false
-        }
-        Err(None) => false,
+    let cache = CACHE.read().expect("the cache lock is never poisoned");
+    if let Err(error) = cache.save_cache() {
+        error!("Failed to save song info cache: {error}");
     }
 }

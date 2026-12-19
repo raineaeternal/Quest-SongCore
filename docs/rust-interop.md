@@ -7,7 +7,7 @@
 | `Cargo.toml` | The workspace, the shared dependencies and the build profiles. |
 | `cpp` | The C++ bridge and its headers. `rust/songcore/build.rs` compiles it into the mod. |
 | `shared` | The public C ABI, one header per area. Its path is part of the published package. |
-| `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
+| `rust/song_load_rs` | Level files through `BeatmapSource`, hashing, audio length, the cache, finding levels, the refresh queue, config and `Info.dat` details. No il2cpp, so it is tested on a PC. |
 | `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
 | `rust/songcore_core` | Level loader, song loader, characteristics, capabilities, play button and level select. |
 | `rust/songcore_ui` | The UI: buttons, modals, progress bar, icons and pack navigation. |
@@ -158,6 +158,22 @@ Known differences from the C++ in hashing and audio:
 - If `is_regular_file` fails on an OS error such as denied permission, C++ throws.
   Rust treats the file as missing.
 - Log messages are not all identical.
+
+These differ from the C++ on purpose, as on `dev/rust-interop-fern`:
+
+- If the config file is not valid JSON, or one setting has the wrong type, every setting is
+  the default. The C++ kept the settings it could read. The file stays as it is until the
+  next save.
+- The cache accepts a whole-number `songDuration`. The C++ ignored it.
+- A level folder with a file that cannot be read has no fingerprint, so it is not cached.
+  The C++ skipped the file.
+
+## Zipped levels
+
+`BeatmapSource` reads a level from a folder or a zip, and hashing, lengths and file checks
+go through it. Finding levels does not return zips while `FIND_ZIPS` in
+`rust/song_load_rs/src/library.rs` is false, so no zip reaches the loader. Zips need a
+headset test before that changes.
 
 ## Hash parity with PC
 

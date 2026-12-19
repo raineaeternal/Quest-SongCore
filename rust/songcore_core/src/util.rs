@@ -59,19 +59,6 @@ pub fn custom_level_utf16(level_id: Gc<Il2CppString>) -> bool {
         .is_some_and(|id| id.as_utf16().starts_with(PREFIX))
 }
 
-/// `GetHashFromLevelID`.
-pub fn hash_from_level_id(level_id: &str) -> &str {
-    let Some(rest) = level_id.strip_prefix(crate::CUSTOM_LEVEL_PREFIX) else {
-        return level_id;
-    };
-    rest.split(' ').next().unwrap_or(rest)
-}
-
-/// `lowerString`: ASCII only, as `tolower` in the C locale.
-pub fn lower(text: &str) -> String {
-    text.to_ascii_lowercase()
-}
-
 /// Any managed object as its `Il2CppObject` header, for calls by name.
 pub fn object<T>(managed: &mut T) -> &mut Il2CppObject {
     // SAFETY: every il2cpp object starts with the header.

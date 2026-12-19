@@ -1,10 +1,13 @@
 //! C ABI declared in `cpp/include/songcore_rs.h`. Keep the two in sync.
 
 use std::ffi::{CStr, OsStr, c_char};
+use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use crate::{audio, hash};
+use crate::audio::{self, ScanError};
+use crate::beatmap::BeatmapSource;
+use crate::hash;
 
 type MissingFile = extern "C" fn(path: *const u8, len: usize);
 
@@ -64,8 +67,9 @@ pub unsafe extern "C" fn songcore_rs_hash_v2(
     out: *mut c_char,
 ) -> bool {
     unsafe {
+        let level = BeatmapSource::Directory(path(level).to_owned());
         let beatmaps = slice(beatmaps, count).iter().map(|&name| path(name));
-        write_hash(hash::hash_v2(path(level), beatmaps, report(missing)), out)
+        write_hash(hash::hash_v2(&level, beatmaps, report(missing)), out)
     }
 }
 
@@ -81,6 +85,7 @@ pub unsafe extern "C" fn songcore_rs_hash_v4(
     out: *mut c_char,
 ) -> bool {
     unsafe {
+        let level = BeatmapSource::Directory(path(level).to_owned());
         let difficulties = slice(difficulties, count)
             .iter()
             .map(|d| hash::DifficultyFiles {
@@ -88,7 +93,7 @@ pub unsafe extern "C" fn songcore_rs_hash_v4(
                 lightshow: path(d.lightshow),
             });
         write_hash(
-            hash::hash_v4(path(level), path(audio), difficulties, report(missing)),
+            hash::hash_v4(&level, path(audio), difficulties, report(missing)),
             out,
         )
     }
@@ -100,7 +105,10 @@ pub unsafe extern "C" fn songcore_rs_hash_v4(
 /// `file` must be NUL-terminated and `seconds` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_ogg_length(file: *const c_char, seconds: *mut f32) -> i32 {
-    match audio::ogg_vorbis_length(unsafe { path(file) }) {
+    let length = File::open(unsafe { path(file) })
+        .map_err(|_| ScanError::FileNotFound)
+        .and_then(|mut file| audio::ogg_vorbis_length(&mut file));
+    match length {
         Ok(length) => {
             unsafe { *seconds = length };
             0
@@ -113,5 +121,9 @@ pub unsafe extern "C" fn songcore_rs_ogg_length(file: *const c_char, seconds: *m
 /// `file` must be NUL-terminated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_wav_length(file: *const c_char) -> f32 {
-    audio::wav_riff_length(unsafe { path(file) })
+    match File::open(unsafe { path(file) }) {
+        Ok(mut file) => audio::wav_riff_length(&mut file),
+        // The C++ reads a zeroed header, which is not RIFF.
+        Err(_) => -1.0,
+    }
 }

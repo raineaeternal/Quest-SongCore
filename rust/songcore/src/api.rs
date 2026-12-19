@@ -535,12 +535,12 @@ pub extern "C" fn songcore_off_song_will_be_deleted(subscription: u64) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_preferred_level_path(visit: extern "C" fn(*mut c_void, Str), user: *mut c_void) {
-    visit(user, Str::path(&songs::preferred_level_path()));
+    visit(user, Str::path(&songs::preferred_level_path(false)));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_preferred_wip_level_path(visit: extern "C" fn(*mut c_void, Str), user: *mut c_void) {
-    visit(user, Str::path(&songs::preferred_wip_level_path()));
+    visit(user, Str::path(&songs::preferred_level_path(true)));
 }
 
 #[unsafe(no_mangle)]

@@ -13,8 +13,6 @@ use songcore_il2cpp::{bsml, ffi::sc_install};
 
 use crate::{hooks, logging, services};
 
-/// beatsaber-hook's `get_config_path(MOD_ID)`.
-const CONFIG_FILE: &str = "/sdcard/ModData/com.beatgames.beatsaber/Configs/SongCore.json";
 /// Keeps Android's gallery from showing covers.
 const NO_MEDIA: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/.nomedia";
 
@@ -25,8 +23,7 @@ pub extern "C" fn setup(info: &mut CModInfo) {
     let (id, version) = (env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
     *info = ModInfo::new(id.to_owned(), version.to_owned(), 0).into_c();
     logging::init(id);
-    state::init_config(CONFIG_FILE);
-    load_config();
+    state::load_config();
     info!("Completed setup!");
 }
 
@@ -35,27 +32,12 @@ pub extern "C" fn setup(info: &mut CModInfo) {
 pub extern "C" fn late_load() {
     // SAFETY: the modloader calls this once, after il2cpp has loaded.
     unsafe { sc_install() };
-
-    if !load_config() {
-        state::save_config();
-    }
-
     hooks::install();
-
-    if !state::load_cache() {
-        state::save_cache();
-    }
-
+    state::load_cache();
     prepare_folders();
     services::install();
     register_default_characteristics();
-
     info!("SongCore loaded and initialized.");
-}
-
-fn load_config() -> bool {
-    info!("Loading Config...");
-    state::load_config()
 }
 
 /// Logs what fails, because the mod can do without any of it.
@@ -73,12 +55,12 @@ fn prepare_folders() {
         warn("create", no_media, created);
     }
 
-    let levels = songs::preferred_level_path();
+    let levels = songs::preferred_level_path(false);
     if !levels.as_os_str().is_empty() && !levels.exists() {
         warn("create", &levels, fs::create_dir_all(&levels));
     }
     // Not recursive, as the C++ did.
-    let wip = songs::preferred_wip_level_path();
+    let wip = songs::preferred_level_path(true);
     if !wip.as_os_str().is_empty() && !wip.exists() {
         warn("create", &wip, fs::create_dir(&wip));
     }

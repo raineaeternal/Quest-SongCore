@@ -1,6 +1,8 @@
 //! `RuntimeSongLoader.cpp`: finds, loads and publishes custom levels.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -9,13 +11,13 @@ use std::time::Instant;
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack, BeatmapLevelsModel, BeatmapLevelsRepository};
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, SafePtr, thread};
-use song_load_rs::collect::{self, Levels, Warning};
+use song_load_rs::library::{self, Library, Skipped, find_levels};
+use song_load_rs::refresh::{Refresh, RefreshQueue};
 use songcore_il2cpp::{log_error, log_info, log_warn, main_thread};
 
 use crate::event::Event;
 use crate::loader::{CustomLevel, LevelLoader};
 use crate::repository::{self, Repository};
-use crate::util::{hash_from_level_id, lower};
 use crate::{assets, state};
 
 const MAX_THREAD_COUNT: usize = 8;
@@ -57,46 +59,16 @@ impl Completion {
     }
 }
 
-#[derive(Default)]
-struct RefreshState {
-    current: Option<Completion>,
-    queued: Option<(bool, Completion)>,
-}
-
-/// One folder's levels, in insertion order like the C# dictionary.
-#[derive(Default)]
-struct SongDict {
-    levels: HashMap<PathBuf, (u64, Level)>,
-    next: u64,
-}
-
-impl SongDict {
-    fn get(&self, path: &Path) -> Option<Level> {
-        self.levels.get(path).map(|(_, level)| level.clone())
-    }
-
-    fn try_add(&mut self, level: Level) {
-        let next = self.next;
-        if let std::collections::hash_map::Entry::Vacant(entry) = self.levels.entry(level.path.clone()) {
-            entry.insert((next, level));
-            self.next += 1;
-        }
-    }
-
-    fn values(&self) -> Vec<Level> {
-        let mut values: Vec<_> = self.levels.values().cloned().collect();
-        values.sort_by_key(|(order, _)| *order);
-        values.into_iter().map(|(_, level)| level).collect()
-    }
-}
+type Entry = library::Level<Level>;
 
 #[derive(Default)]
 struct Collections {
-    custom: SongDict,
-    wip: SongDict,
-    all: Vec<Level>,
-    by_id: HashMap<String, Level>,
-    by_hash: HashMap<String, Level>,
+    /// `_customLevels` and `_customWIPLevels`: what a refresh that is not full
+    /// reuses, and what deleting removes from.
+    loaded: Library<Level>,
+    /// What the lookups see. As in the C++, it changes only when a refresh
+    /// ends, so a deleted level is found until then.
+    published: Library<Level>,
 }
 
 pub struct SongLoader {
@@ -106,7 +78,7 @@ pub struct SongLoader {
     wip_pack: SafePtr<BeatmapLevelPack>,
     repository: Mutex<Repository>,
     collections: RwLock<Collections>,
-    refresh: Mutex<RefreshState>,
+    refreshes: Mutex<RefreshQueue<(), Completion>>,
     loaded: AtomicBool,
     total_songs: AtomicUsize,
     loaded_songs: AtomicUsize,
@@ -175,7 +147,7 @@ impl SongLoader {
             wip_pack,
             repository: Mutex::new(repository),
             collections: RwLock::default(),
-            refresh: Mutex::default(),
+            refreshes: Mutex::default(),
             loaded: AtomicBool::new(false),
             total_songs: AtomicUsize::new(0),
             loaded_songs: AtomicUsize::new(0),
@@ -188,9 +160,7 @@ impl SongLoader {
         let Some(songs) = INSTANCE.write().unwrap().take() else {
             return;
         };
-        let mut collections = songs.collections.write().unwrap();
-        collections.custom = SongDict::default();
-        collections.wip = SongDict::default();
+        songs.collections.write().unwrap().loaded = Library::default();
     }
 
     pub fn are_songs_loaded(&self) -> bool {
@@ -198,12 +168,7 @@ impl SongLoader {
     }
 
     pub fn are_songs_refreshing(&self) -> bool {
-        self.refresh
-            .lock()
-            .unwrap()
-            .current
-            .as_ref()
-            .is_some_and(|current| !current.is_done())
+        self.refreshes.lock().unwrap().running()
     }
 
     pub fn progress(&self) -> f32 {
@@ -237,46 +202,33 @@ impl SongLoader {
     /// `RefreshSongs`. A refresh asked for during another runs once that one
     /// ends; further requests join it, and any full request makes it full.
     pub fn refresh_songs(self: &Arc<Self>, full: bool) -> Completion {
-        let mut state = self.refresh.lock().unwrap();
-        if state.current.as_ref().is_some_and(|current| !current.is_done()) {
-            log_info(
-                "Refresh was requested while songs were refreshing, queueing up a new refresh for afterwards, or returning the already queued up refresh",
-            );
-            return match &mut state.queued {
-                Some((queued_full, completion)) => {
-                    if !*queued_full {
-                        *queued_full = full;
-                    }
-                    completion.clone()
-                }
-                None => {
-                    let completion = Completion::default();
-                    state.queued = Some((full, completion.clone()));
-                    completion
-                }
-            };
-        }
-
         let completion = Completion::default();
-        state.current = Some(completion.clone());
-        drop(state);
-
-        let songs = self.clone();
-        let first = completion.clone();
-        thread::spawn_attached(move || {
-            let (mut full, mut current) = (full, first);
-            loop {
-                songs.refresh_songs_internal(full);
-                let mut state = songs.refresh.lock().unwrap();
-                current.finish();
-                let Some((queued_full, queued)) = state.queued.take() else {
-                    break;
-                };
-                state.current = Some(queued.clone());
-                (full, current) = (queued_full, queued);
+        let refresh = self
+            .refreshes
+            .lock()
+            .unwrap()
+            .request(full, (), completion.clone());
+        match refresh {
+            Some(refresh) => {
+                let songs = self.clone();
+                thread::spawn_attached(move || songs.run_refreshes(refresh));
             }
-        });
+            None => log_info(
+                "Refresh was requested while songs were refreshing, queueing up a new refresh for afterwards, or returning the already queued up refresh",
+            ),
+        }
         completion
+    }
+
+    fn run_refreshes(&self, first: Refresh<(), Completion>) {
+        let mut next = Some(first);
+        while let Some(refresh) = next {
+            self.refresh_songs_internal(refresh.full);
+            next = self.refreshes.lock().unwrap().finish();
+            for done in refresh.done {
+                done.finish();
+            }
+        }
     }
 
     fn refresh_songs_internal(&self, full: bool) {
@@ -286,29 +238,10 @@ impl SongLoader {
         self.loaded.store(false, Ordering::Release);
         self.loaded_songs.store(0, Ordering::Relaxed);
 
-        let config = state::config();
-        let mut levels = Levels::new();
-        let warn = |warning: Warning| match warning {
-            Warning::MissingRoot(root) => log_warn(&format!(
-                "Attempted to load songs from folder '{}' but it did not exist! skipping...",
-                root.display()
-            )),
-            Warning::Unreadable(root, error) => log_warn(&format!(
-                "Failed to get iterator for directory {}: {error}",
-                root.display()
-            )),
-            Warning::NoInfo(folder) => log_warn(&format!(
-                "Possible song folder '{}' had no info.dat file! skipping...",
-                folder.display()
-            )),
-        };
-        collect::collect(&config.root_custom_level_paths, false, &mut levels, warn);
-        collect::collect(&config.root_custom_wip_level_paths, true, &mut levels, warn);
+        let levels = find_all();
 
         if full {
-            let mut collections = self.collections.write().unwrap();
-            collections.custom = SongDict::default();
-            collections.wip = SongDict::default();
+            self.collections.write().unwrap().loaded = Library::default();
         }
 
         let load_start = Instant::now();
@@ -318,18 +251,29 @@ impl SongLoader {
         log_info(&format!("Now going to load {count} levels on {workers} threads"));
 
         let queue = Mutex::new(levels.into_iter());
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| {
-                    // SAFETY: the thread detaches when the closure returns.
-                    unsafe { thread::attached_invoke(|| self.worker(&queue)) }
-                });
-            }
+        let loaded: Vec<(PathBuf, Entry)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..workers)
+                // SAFETY: the thread detaches when the closure returns.
+                .map(|_| scope.spawn(|| unsafe { thread::attached_invoke(|| self.worker(&queue)) }))
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().expect("loading does not panic"))
+                .collect()
         });
+        self.collections.write().unwrap().loaded.extend(loaded);
 
-        let (custom, wip) = {
+        let (custom, wip): (Vec<Level>, Vec<Level>) = {
             let collections = self.collections.read().unwrap();
-            (collections.custom.values(), collections.wip.values())
+            let levels = |wip: bool| {
+                collections
+                    .loaded
+                    .iter()
+                    .filter(|(_, entry)| entry.wip == wip)
+                    .map(|(_, entry)| entry.object.clone())
+                    .collect()
+            };
+            (levels(false), levels(true))
         };
         let actual = custom.len() + wip.len();
         let elapsed = load_start.elapsed();
@@ -355,18 +299,13 @@ impl SongLoader {
         }
 
         {
-            let all: Vec<Level> = custom.iter().chain(&wip).cloned().collect();
-            let mut by_id = HashMap::with_capacity(all.len());
-            let mut by_hash = HashMap::with_capacity(all.len());
-            for level in &all {
-                let id = lower(&level.level_id);
-                by_hash.insert(hash_from_level_id(&id).to_owned(), level.clone());
-                by_id.insert(id, level.clone());
-            }
             let mut collections = self.collections.write().unwrap();
-            collections.all = all;
-            collections.by_id = by_id;
-            collections.by_hash = by_hash;
+            let published = collections
+                .loaded
+                .iter()
+                .map(|(path, entry)| (path.to_owned(), entry.clone()))
+                .collect();
+            collections.published = published;
         }
         log_info(&format!(
             "Updated collections after load in {}ms",
@@ -385,46 +324,53 @@ impl SongLoader {
         ));
     }
 
-    fn worker(&self, queue: &Mutex<std::collections::btree_map::IntoIter<PathBuf, bool>>) {
-        loop {
-            let Some((path, wip)) = queue.lock().unwrap().next() else {
-                break;
-            };
-            let start = Instant::now();
-            let existing = {
-                let collections = self.collections.read().unwrap();
-                let dict = if wip { &collections.wip } else { &collections.custom };
-                dict.get(&path)
-            };
-            let result = match existing {
-                Some(level) => Ok(Some(level)),
-                None => self.loader.load(&path, wip).map(|level| level.map(Arc::new)),
-            };
-            match result {
-                Ok(level) => {
-                    match level {
-                        Some(level) => {
-                            let mut collections = self.collections.write().unwrap();
-                            let dict = if wip { &mut collections.wip } else { &mut collections.custom };
-                            dict.try_add(level);
-                        }
-                        None => log_warn(&format!("Somehow failed to load song at path {}", path.display())),
-                    }
-                    let elapsed = start.elapsed();
-                    if elapsed.as_millis() > 0 {
-                        log_info(&format!("Loaded song in {}ms", elapsed.as_millis()));
-                    } else {
-                        log_info(&format!("Loaded song in {}us", elapsed.as_nanos() as f32 / 1000.0));
-                    }
-                    self.loaded_songs.fetch_add(1, Ordering::Relaxed);
+    /// Loads levels from `queue` until it is empty. Those that fail are logged
+    /// and left out.
+    fn worker(&self, queue: &Mutex<std::collections::btree_map::IntoIter<PathBuf, bool>>) -> Vec<(PathBuf, Entry)> {
+        let next = || queue.lock().unwrap().next();
+        iter::from_fn(next)
+            .filter_map(|(path, wip)| self.load(path, wip))
+            .collect()
+    }
+
+    fn load(&self, path: PathBuf, wip: bool) -> Option<(PathBuf, Entry)> {
+        let start = Instant::now();
+        let existing = {
+            let collections = self.collections.read().unwrap();
+            collections.loaded.by_path(&path).map(|(_, entry)| entry.clone())
+        };
+        let result = match existing {
+            Some(entry) => Ok(Some(entry)),
+            None => self.loader.load(&path, wip).map(|level| {
+                level.map(|level| Entry {
+                    id: level.level_id.clone(),
+                    folder: path.clone(),
+                    wip,
+                    object: Arc::new(level),
+                })
+            }),
+        };
+        match result {
+            Ok(entry) => {
+                if entry.is_none() {
+                    log_warn(&format!("Somehow failed to load song at path {}", path.display()));
                 }
-                Err(error) => {
-                    log_error(&format!(
-                        "Caught exception while loading song @ path '{}', song will be skipped! what: {error}",
-                        path.display()
-                    ));
-                    self.total_songs.fetch_sub(1, Ordering::Relaxed);
+                let elapsed = start.elapsed();
+                if elapsed.as_millis() > 0 {
+                    log_info(&format!("Loaded song in {}ms", elapsed.as_millis()));
+                } else {
+                    log_info(&format!("Loaded song in {}us", elapsed.as_nanos() as f32 / 1000.0));
                 }
+                self.loaded_songs.fetch_add(1, Ordering::Relaxed);
+                Some((path, entry?))
+            }
+            Err(error) => {
+                log_error(&format!(
+                    "Caught exception while loading song @ path '{}', song will be skipped! what: {error}",
+                    path.display()
+                ));
+                self.total_songs.fetch_sub(1, Ordering::Relaxed);
+                None
             }
         }
     }
@@ -486,13 +432,9 @@ impl SongLoader {
         log_info(&format!("Deleting song @ path {}", path.display()));
         let found = {
             let collections = self.collections.read().unwrap();
-            if let Some(level) = collections.custom.get(path) {
-                Some((false, level))
-            } else {
-                collections.wip.get(path).map(|level| (true, level))
-            }
+            collections.loaded.by_path(path).map(|(_, entry)| entry.object.clone())
         };
-        let Some((wip, level)) = found else {
+        let Some(level) = found else {
             log_warn(&format!(
                 "Level with path {} was attempted to be deleted, but it couldn't be found in the songloader dictionaries! returning...",
                 path.display()
@@ -507,11 +449,7 @@ impl SongLoader {
         {
             log_warn(&format!("Error occurred during removal of {}: {error}", path.display()));
         }
-        let removed = {
-            let mut collections = self.collections.write().unwrap();
-            let dict = if wip { &mut collections.wip } else { &mut collections.custom };
-            dict.levels.remove(path).is_some()
-        };
+        let removed = self.collections.write().unwrap().loaded.remove(path).is_some();
         if !removed {
             log_warn(&format!("Failed to remove beatmap for {} from dictionary!", path.display()));
         }
@@ -520,30 +458,84 @@ impl SongLoader {
         invoke_on_main_thread(|| SONG_DELETED.invoke(&()));
     }
 
+    /// Levels that are not WIP first.
     pub fn all_levels(&self) -> Vec<Level> {
-        self.collections.read().unwrap().all.clone()
+        let collections = self.collections.read().unwrap();
+        collections.published.iter().map(|(_, entry)| entry.object.clone()).collect()
     }
 
+    /// The level loaded from `path`, or else the published one there.
     pub fn level_by_path(&self, path: &Path) -> Option<Level> {
         let collections = self.collections.read().unwrap();
         collections
-            .custom
-            .get(path)
-            .or_else(|| collections.wip.get(path))
-            .or_else(|| collections.all.iter().find(|level| level.path == path).cloned())
+            .loaded
+            .by_path(path)
+            .or_else(|| collections.published.by_path(path))
+            .map(|(_, entry)| entry.object.clone())
     }
 
+    /// Ignores case, as does [`SongLoader::level_by_hash`].
     pub fn level_by_id(&self, level_id: &str) -> Option<Level> {
-        self.collections.read().unwrap().by_id.get(&lower(level_id)).cloned()
+        let collections = self.collections.read().unwrap();
+        collections.published.by_id(level_id).map(|entry| entry.object.clone())
     }
 
     pub fn level_by_hash(&self, hash: &str) -> Option<Level> {
-        self.collections.read().unwrap().by_hash.get(&lower(hash)).cloned()
+        let collections = self.collections.read().unwrap();
+        collections.published.by_hash(hash).map(|entry| entry.object.clone())
     }
 
     pub fn level_by_function(&self, predicate: impl Fn(&Level) -> bool) -> Option<Level> {
-        self.collections.read().unwrap().all.iter().find(|level| predicate(level)).cloned()
+        let collections = self.collections.read().unwrap();
+        collections
+            .published
+            .iter()
+            .map(|(_, entry)| &entry.object)
+            .find(|level| predicate(level))
+            .cloned()
     }
+}
+
+/// `CollectLevels` over every configured folder: each level, and whether it
+/// is WIP. A level under both kinds of folder keeps the first one's.
+fn find_all() -> BTreeMap<PathBuf, bool> {
+    let roots: Vec<(PathBuf, bool)> = {
+        let config = state::config();
+        [false, true]
+            .into_iter()
+            .flat_map(|wip| config.level_paths(wip).iter().map(move |path| (path.clone(), wip)))
+            .collect()
+    };
+
+    let mut levels = BTreeMap::new();
+    for (root, wip) in roots {
+        let found = find_levels(&root, &mut |path, reason| match reason {
+            Skipped::NoInfo => log_warn(&format!(
+                "Possible song folder '{}' had no info.dat file! skipping...",
+                path.display()
+            )),
+            Skipped::Unreadable(error) => log_warn(&format!(
+                "Failed to get iterator for directory {}: {error}",
+                path.display()
+            )),
+        });
+        match found {
+            Ok(found) => {
+                for path in found {
+                    levels.entry(path).or_insert(wip);
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => log_warn(&format!(
+                "Attempted to load songs from folder '{}' but it did not exist! skipping...",
+                root.display()
+            )),
+            Err(error) => log_warn(&format!(
+                "Failed to get iterator for directory {}: {error}",
+                root.display()
+            )),
+        }
+    }
+    levels
 }
 
 /// `EVENT_MAIN_THREAD_INVOKE_WRAPPER`: run on the main thread and wait.
@@ -607,42 +599,34 @@ pub fn level_by_object(level: Gc<BeatmapLevel>) -> Option<Level> {
     (found.level() == level).then_some(found)
 }
 
-pub fn preferred_level_path() -> PathBuf {
-    state::config().preferred_level_path()
-}
-
-pub fn preferred_wip_level_path() -> PathBuf {
-    state::config().preferred_wip_level_path()
+pub fn preferred_level_path(wip: bool) -> PathBuf {
+    state::config().preferred_level_path(wip).to_owned()
 }
 
 /// `AddLevelPath`.
 pub fn add_level_path(path: &Path, wip: bool) {
     state::update_config(|config| {
-        let paths = if wip { &mut config.root_custom_wip_level_paths } else { &mut config.root_custom_level_paths };
-        if paths.iter().any(|existing| existing == path) {
+        let added = config.add_level_path(path, wip);
+        if !added {
             log_info(&format!(
                 "Path {} was already in the target collection, not adding again",
                 path.display()
             ));
-            return false;
         }
-        paths.push(path.to_path_buf());
-        true
+        added
     });
 }
 
 /// `RemoveLevelPath`.
 pub fn remove_level_path(path: &Path, wip: bool) {
     state::update_config(|config| {
-        let paths = if wip { &mut config.root_custom_wip_level_paths } else { &mut config.root_custom_level_paths };
-        let Some(index) = paths.iter().position(|existing| existing == path) else {
+        let removed = config.remove_level_path(path, wip);
+        if !removed {
             log_info(&format!(
                 "Path {} wasn't in the target collection, nothing will happen",
                 path.display()
             ));
-            return false;
-        };
-        paths.remove(index);
-        true
+        }
+        removed
     });
 }
