@@ -73,7 +73,9 @@ jobs:
       run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android
 
     - name: Check Rust matches the C++ implementation
-      run: rust/song_load_rs/parity/run.sh
+      run: |
+        git fetch --depth=1 origin main:refs/remotes/origin/main
+        rust/song_load_rs/parity/run.sh
 
     - name: Build and package SongCore
       run: qpm2 qmod zip

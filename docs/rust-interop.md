@@ -4,14 +4,19 @@
 
 | Path | Contents |
 | --- | --- |
-| `cpp` | The C++ mod: sources and private headers. |
+| `cpp` | The C++ that Rust needs: mod entry points, the bridge and its headers. |
 | `shared` | The public C++ API. Its path is part of the published package. |
 | `rust/song_load_rs` | Hashing and audio length. No il2cpp, so it is tested on a PC. |
 | `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
-| `rust/songcore_ui` | UI classes and their logic. |
+| `rust/songcore_ui` | UI bindings. No UI class is ported yet. |
 | `rust/songcore` | Hooks, entry points, and the one static library that links the rest. |
 | `rust/songcore.cmake` | Builds the Rust library and links it into the mod. |
-| `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types`, BSML, SongCore's classes. |
+| `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types` and BSML. |
+
+## Reference
+
+The original C++ mod is on `main`. It is the specification for the port. Read it there,
+for example with `git show main:src/Utils/Hashing.cpp`.
 
 ## Game access
 
@@ -21,10 +26,8 @@ installs. A mismatch logs `Failed to install Rust hook <name>` and leaves the me
 alone, so check the log after a game update.
 
 A hook types only what it reads, plus interface parameters. Forwarded classes, strings and
-arrays are `Il2CppObject`, which the check accepts for them. The note spawn lines hook calls
-`flamingo_rs` itself, because quest-hook-rs cannot mark a hook final.
-
-The UI crate still reaches the game through the bridge.
+arrays are `Il2CppObject`, which the check accepts for them. quest-hook-rs cannot mark a
+hook final; a hook that must be final calls `flamingo_rs` itself.
 
 ## `bs_cordl`
 
@@ -33,7 +36,8 @@ The UI crate still reaches the game through the bridge.
 game version, and Cargo fetches it.
 
 `#[hook]` uses quest-hook-rs's `flamingo` backend, so it chains with other mods' Flamingo
-hooks on the same method. PC builds use `retour`.
+hooks on the same method. PC builds use `retour`. The note spawn lines hook calls
+`flamingo_rs` itself, because it must be final.
 
 - The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
   with no `rev` in either, so that Cargo builds one copy. It also needs
@@ -46,30 +50,31 @@ hooks on the same method. PC builds use `retour`.
 those once from data Rust passes in. A Rust class needs no C++ of its own. BSML stays a
 C++ library with a small function in the bridge for each thing Rust needs from it.
 
-The bridge supports what has been needed so far: classes deriving from `System.Object`,
-private reference fields, and `void` methods. Value-type fields, return values,
-coroutines and destructors need adding before the other UI classes can move.
+The bridge supports classes deriving from `System.Object`, private reference fields, and
+`void` methods. Value-type fields, return values, coroutines and destructors need adding
+for the other UI classes.
 
 Rules:
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
 - Store references with `sc_store_reference`, which applies the write barrier.
-- Register Rust classes after the C++ ones they mention, then run `AutoRegister` again.
+- Run `custom_types::Register::AutoRegister` after registering Rust classes. `main.cpp`
+  does not call it, because there are none yet.
 - The public API in `shared/` stays C++, because other mods link against it.
 
 ## Port status
 
+The mod does not load songs yet, and it exports none of the API declared in `shared/`.
+
 | Ported | Not ported |
 | --- | --- |
 | Level hashing, Ogg and WAV length | Level loading, song loader, cache, config |
-| Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines hooks | Other hooks |
-| `RefreshSongButton` | Other UI classes, overrides, characteristics, capabilities |
+| Telemetry, obstacle merging, cover release, legacy BPM events hooks | Download icon and all other hooks |
+| Note spawn lines hook, which hides nothing until the save data is ported | The map's `showRotationNoteSpawnLines` setting |
+| | UI, overrides, characteristics, capabilities, public API |
 
 ## Building and checking
-
-`-DSONGCORE_RUST=OFF` builds the original C++, which stays in the tree as the
-specification.
 
 The mod needs, besides the usual `qpm2` setup:
 
@@ -83,11 +88,13 @@ rust/song_load_rs/parity/run.sh          # host
 rust/song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
 ```
 
-The parity run compiles the files in `cpp/src/Utils` twice, with and without Rust, and
-compares results bit for bit on generated input. CI runs the host version. It does not
-cover anything that uses il2cpp.
+The parity run reads `src/Utils` and `include/Utils` from `origin/main` into a temporary
+directory, so this branch holds no copy of them. It compares that C++ with Rust bit for bit
+on generated input. Set `SONGCORE_REFERENCE` to use another ref. Once `main` has this
+branch merged, point it at the last commit that has the C++. CI runs the host version. It
+does not cover anything that uses il2cpp.
 
-Known limits of "identical" for hashing and audio:
+Known differences from the C++ in hashing and audio:
 
 - Where the C++ reads uninitialized memory (Ogg files under 4096 bytes, WAV files under
   44 bytes), Rust reads zeros.
@@ -103,15 +110,15 @@ playlists and leaderboards find the same map. The parity run includes a transcri
 PC's `Hashing.cs` (commit `6033363`) and requires PC, C++ and Rust to agree on every
 generated level that has all its referenced files. It does not run the C# itself.
 
-PC and Quest C++ differ on incomplete V4 maps:
+PC and Quest differ on incomplete V4 maps:
 
-| Case | PC | Quest C++ and Rust |
+| Case | PC | Quest |
 | --- | --- | --- |
 | Audio data file missing | Hashes the rest | No hash |
 | Beatmap missing, lightshow present | Hashes the lightshow | Skips the lightshow |
 
-`BasicVerifyMap` rejects both before hashing, so Quest never produces a differing ID.
-If that check is ever relaxed, change both implementations to follow PC.
+The C++ `BasicVerifyMap` rejects both before hashing, so Quest never produces a differing
+ID. The level loader port must keep that check.
 
 Windows also resolves filenames that Quest may not: different casing on a case-sensitive
 filesystem, or `\` as a separator. `BasicVerifyMap` treats those files as missing.
@@ -129,10 +136,7 @@ crate layout and Corrosion setup. Its hashing and audio code would have changed 
 - Info.dat was parsed again with `serde`, separately from the game's parser.
 - Audio length came from `symphonia`, which is a different algorithm from ours.
 
-Level loading, the metadata cache and parallel loading were not ported. Level loading
-mostly builds il2cpp objects, so it gains the least.
-
 ## Not verified
 
-Nothing that touches il2cpp has been run on a headset: the bridge, the hooks and
-`RefreshSongButton` are only known to compile and link.
+Nothing that touches il2cpp has been run on a headset with the `flamingo` backend or
+since the C++ was removed.

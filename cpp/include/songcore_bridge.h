@@ -47,12 +47,7 @@ void sc_store_reference(Il2CppObject* object, void** field, Il2CppObject* value)
 void* sc_register_class(sc_class_desc const* desc);
 Il2CppClass* sc_registered_class(void* registration);
 
-// SongCore types and libraries that only have a C++ interface.
-Il2CppClass* sc_custom_level_pack_class();
-Il2CppClass* sc_runtime_song_loader_class();
-void sc_note_spawn_lines(bool* level_is_custom, bool* show_lines);
-bool sc_songs_refreshing(Il2CppObject* loader);
-void sc_refresh_songs(Il2CppObject* loader);
+// Libraries that only have a C++ interface.
 Il2CppObject* sc_menu_button_new(char const* text, char const* hover_hint, void (*on_click)(void*), void* context);
 void sc_menu_button_register(Il2CppObject* button, bool registered);
 }
