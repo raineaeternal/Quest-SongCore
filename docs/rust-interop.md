@@ -181,7 +181,7 @@ see Rust's heap.
 | Ported | Not ported |
 | --- | --- |
 | Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects, song list and refreshing, startup, config, capabilities, play button | The contents of the level packs |
-| Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines, negative NJS, one saber hooks | Other hooks |
+| The telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines, negative NJS (both halves), one saber, custom levels tab, entitlement, file URL, level lookup and cache, song list cell, filter pack, search keeping, leaderboard message, environment name, and beatmap version hooks | The gameplay audio hooks, the two repository hooks, the characteristic, custom label and override color hooks, and the play button re-apply. Each says its blocker in a `TODO:` above the hook. |
 
 Custom types, UI and the public API stay in C++ for good.
 

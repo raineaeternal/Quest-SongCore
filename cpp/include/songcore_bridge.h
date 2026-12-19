@@ -40,6 +40,8 @@ bool sc_characteristic(void* characteristics, char const* name, size_t length, i
 void* sc_custom_save_data_v3(void* data, Il2CppString* json);
 void* sc_custom_save_data_v4(void* data, Il2CppString* json);
 void* sc_new_level(sc_level_args const* args);
+// A CustomBeatmapLevel's IBeatmapLevelData. Null if `level` is not one.
+void* sc_custom_level_data(void* level);
 
 // Update the copies the C++ API hands out, and run its events. `sanitized` is
 // how the capability is stored.

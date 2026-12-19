@@ -67,4 +67,11 @@ void* sc_new_level(sc_level_args const* args) {
         );
     });
 }
+
+void* sc_custom_level_data(void* level) {
+    return Guard("Reading a custom level's data", [&]() -> void* {
+        auto custom = i2c::try_cast<CustomBeatmapLevel*>(static_cast<Il2CppObject*>(level));
+        return custom ? custom->beatmapLevelData : nullptr;
+    });
+}
 }

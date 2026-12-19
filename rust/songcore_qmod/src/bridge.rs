@@ -86,6 +86,8 @@ unsafe extern "C" {
         json: Gc<Il2CppString>,
     ) -> Gc<BeatmapLevelSaveData>;
     pub fn sc_new_level(args: *const LevelArgs) -> Gc<Il2CppObject>;
+    /// A `CustomBeatmapLevel`'s `beatmapLevelData`; null if `level` is not one.
+    pub fn sc_custom_level_data(level: Gc<Il2CppObject>) -> Gc<Il2CppObject>;
 
     // These update the copies the C++ API hands out, and run its events.
     pub fn sc_capability_changed(

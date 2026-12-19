@@ -6,6 +6,11 @@
 // 1.45 uses enum values in memory, but still stores characteristic names in
 // PlayerData.dat. The game's serializer maps every non-built-in value to
 // Standard, collapsing custom scores into the Standard score on the next load.
+
+// TODO: port to Rust. Blocked: both hooks read the C++ Characteristics registry, and
+// FromSerializedName builds a `BeatmapCharacteristic` from an arbitrary sortingOrder. Mods extend
+// that enum, so bs_cordl forbids Rust from holding or making unlisted values (docs/rust-interop.md);
+// the port needs the raw-int spelling. Moving these needs the registry in Rust first.
 MAKE_AUTO_HOOK_MATCH(
     BeatmapCharacteristicExtensions_SerializedName,
     &GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName,

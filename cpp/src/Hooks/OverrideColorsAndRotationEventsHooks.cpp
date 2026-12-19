@@ -142,6 +142,10 @@ MAKE_AUTO_HOOK_MATCH(
 // intercept the colorScheme right as it's assigned into the gameplay scene setup data, mirroring the PC
 // approach of hooking set_colorScheme during Init, since IBeatmapLevelData no longer exposes a way to look up
 // parsed BeatmapBasicData/beatmapColorScheme directly by characteristic+difficulty
+// TODO: port to Rust. Blocked: GetOverrideColorScheme reads the map's colors from
+// `CustomBeatmapLevel::CustomSaveDataInfo` (rapidjson; stays C++ per docs/rust-interop.md) and
+// the C++ Characteristics instance. Only the settings checks are Rust already, through
+// songcore_rs_setting_get. Building the ColorScheme itself would be plain bs_cordl.
 MAKE_AUTO_HOOK_MATCH(
     GameplayCoreSceneSetupData_ctor,
     &GlobalNamespace::GameplayCoreSceneSetupData::_ctor, void,

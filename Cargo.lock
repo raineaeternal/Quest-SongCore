@@ -857,6 +857,7 @@ dependencies = [
  "paper2_log",
  "qpm_package",
  "quest_hook",
+ "regex",
  "scotland2_rs",
  "serde",
  "serde_json",

@@ -117,6 +117,13 @@ void BeatmapObjectsInTimeRowProcessor_HandleCurrentTimeSliceAllNotesAndSlidersDi
     }
 }
 
+// TODO: port to Rust. Blocked: this transpiles the whole method rather than calling the
+// original, and its point is the layer values: it reads and writes the NoteLineLayer-typed
+// fields beyond the enum's listed cases (the SetBeforeJumpNoteLineLayer loop counts past the
+// top layer, and the game's divide-by-zero leaves nulls in the lists). bs_cordl maps
+// NoteLineLayer to a Rust enum, where an unlisted value is undefined behaviour, so a port has
+// to hold those fields as plain `i32`s across the whole body, the way loader.rs spells the
+// characteristic keys (docs/rust-interop.md). lineIndex is already an i32 there.
 MAKE_AUTO_ORIG_HOOK_MATCH(BeatmapObjectsInTimeRowProcessor_HandleCurrentTimeSliceAllNotesAndSlidersDidFinishTimeSlice,
                 &GlobalNamespace::BeatmapObjectsInTimeRowProcessor::HandleCurrentTimeSliceAllNotesAndSlidersDidFinishTimeSlice,
                 void,

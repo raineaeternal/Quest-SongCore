@@ -24,6 +24,11 @@
 
 #include "beatsaber-hook/listw.hpp"
 
+// TODO: port to Rust. Blocked: both hooks get the labels and icons from
+// `CustomBeatmapLevel::CustomSaveDataInfo`, a C++ custom type holding rapidjson values that
+// stays C++ (docs/rust-interop.md), plus the C++ Characteristics registry and IconCache
+// service. The segmented-control calls they finish with are plain bs_cordl.
+
 struct TemporaryCharacteristicSegmentedControlData {
     int sortingOrder;
     UnityEngine::Sprite* icon;

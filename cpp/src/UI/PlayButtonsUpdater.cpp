@@ -103,6 +103,10 @@ namespace SongCore::UI {
 }
 
 // since the game decided to update button interactability more often, we also have to hook things
+// TODO: port to Rust. Blocked: it re-applies the interactability of the PlayButtonsUpdater Zenject
+// service, a C++ custom type driven by C++ events on RuntimeSongLoader, PlayButtonInteractable
+// and LevelSelect. The play button state it mirrors is Rust's (api::play_button), but the service
+// and its events stay C++ while custom types and UI do (docs/rust-interop.md).
 MAKE_AUTO_HOOK_MATCH(
     StandardLevelDetailView_ShowContent,
     &GlobalNamespace::StandardLevelDetailView::ShowContent,
