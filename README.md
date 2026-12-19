@@ -6,7 +6,8 @@ A library/mod for Quest Beat Saber that handles song loading, song requirements 
 Clone the repository and run the following commands with QPM2, Rust (through rustup),
 [cargo-ndk](https://github.com/bbqsrc/cargo-ndk) (from git for now, see
 [`docs/rust-interop.md`](docs/rust-interop.md)), the
-[wild linker](https://github.com/wild-linker/wild) (`cargo binstall wild-linker`)
+[wild linker](https://github.com/wild-linker/wild) (`cargo binstall wild-linker`
+plus one `ln -s "$PWD/scripts/wild-merged" ~/.cargo/bin/`, see the same doc)
 and Python 3 on your path.
 
 ```sh

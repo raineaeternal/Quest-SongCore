@@ -211,9 +211,11 @@ The mod needs, besides the usual `qpm2` setup:
 - [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), installed from git until the next release:
   `cargo install --git https://github.com/bbqsrc/cargo-ndk`. The NDK r30 sysroot `#error`s on
   bindgen runs without a versioned `--target`, which released 4.1.2 does not pass,
-- [wild](https://github.com/wild-linker/wild), `cargo binstall wild-linker`;
-  `.cargo/config.toml` selects it as the linker and `scripts/wild-merged` merges
-  rustc's version script with the C++ API map, which wild does not do itself,
+- [wild](https://github.com/wild-linker/wild), `cargo binstall wild-linker`, plus one
+  `ln -s "$PWD/scripts/wild-merged" ~/.cargo/bin/` per checkout: `.cargo/config.toml`
+  asks for it by name on every Android link, and clang finds it through `PATH`.
+  The wrapper merges rustc's version script with build.rs's C++ API map, which
+  wild does not do itself,
 - `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
   quest-hook-rs,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.

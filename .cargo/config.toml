@@ -12,9 +12,12 @@ profile-hint-mostly-unused = true
 rustflags = ["-Zthreads=8"]
 
 [target.aarch64-linux-android]
-# Link with wild, a fast linker: `cargo binstall wild-linker`, see docs.
-# cargo-ndk's linker stays the NDK's clang driver; --ld-path only swaps the
-# linker behind it. scripts/wild-merged merges rustc's version script with
-# build.rs's C++ API map, which wild would otherwise take only one of.
-# The path is relative to the repository root, where build scripts run cargo.
-rustflags = ["-Zthreads=8", "-C", "link-arg=--ld-path=scripts/wild-merged"]
+# Link with wild, a fast linker: `cargo binstall wild-linker`, see docs. Every
+# Android link uses it, dependency shared objects included. cargo-ndk's linker
+# stays the NDK's clang driver; --ld-path only swaps the linker behind it.
+# The bare name makes clang look the wrapper up on PATH, so the flag works in
+# every crate's link, whatever directory Cargo links it from; scripts/
+# wild-merged must therefore be on PATH (`ln -s $PWD/scripts/wild-merged
+# ~/.cargo/bin/`). It merges rustc's version script with build.rs's C++ API
+# map, which wild would otherwise take only one of.
+rustflags = ["-Zthreads=8", "-C", "link-arg=--ld-path=wild-merged"]
