@@ -89,9 +89,6 @@ if(SONGCORE_RUST)
     set(Rust_CARGO_TARGET aarch64-linux-android)
     # quest-hook-rs needs nightly. Keep in step with rust/rust-toolchain.toml.
     set(Rust_TOOLCHAIN nightly-2026-08-13)
-    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rust/bs_cordl/Cargo.toml")
-        message(FATAL_ERROR "rust/bs_cordl is missing: run rust/fetch-bs-cordl.sh (see docs/rust-interop.md)")
-    endif()
     find_program(LEGACY_QPM qpm)
     if(NOT LEGACY_QPM)
         message(FATAL_ERROR "flamingo_rs runs the legacy `qpm restore`; put qpm on PATH")
@@ -104,6 +101,7 @@ if(SONGCORE_RUST)
     # For bindgen in quest-hook-rs and flamingo_rs. flamingo_rs reads only the clang
     # arguments, so without --sysroot there it picks up the host's headers.
     corrosion_set_env_vars(songcore_rust
+        "CFLAGS_aarch64_linux_android=--target=aarch64-linux-android${ANDROID_PLATFORM_LEVEL}"
         "ANDROID_NDK_HOME=${ANDROID_NDK}"
         "CARGO_NDK_SYSROOT_PATH=${ANDROID_TOOLCHAIN_ROOT}/sysroot"
         "BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-linux-android${ANDROID_PLATFORM_LEVEL} --sysroot=${ANDROID_TOOLCHAIN_ROOT}/sysroot")

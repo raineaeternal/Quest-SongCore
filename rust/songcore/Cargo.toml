@@ -17,14 +17,14 @@ songcore_ui = { path = "../songcore_ui" }
 quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
     "il2cpp_v39",
     "cache",
-    "flamingo",
+    "inline_hook",
 ] }
 flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
 
-# Generated for the game version and not committed: put it at rust/bs_cordl.
 # Every class the hooks name needs its feature here.
 [dependencies.bs_cordl]
-path = "../bs_cordl"
+git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
+tag = "v4700.0.0"
 features = [
     "AnnotatedBeatmapLevelCollectionCell",
     "BeatmapKey",
