@@ -1,3 +1,11 @@
 [env]
 # rust/songcore_qmod/build.rs writes this for clangd, which looks in build.
 SONGCORE_COMPILE_COMMANDS = { value = "build/compile_commands.json", relative = true }
+
+[target.aarch64-linux-android]
+# Link with wild, a fast linker: `cargo binstall wild-linker`, see docs.
+# cargo-ndk's linker stays the NDK's clang driver; --ld-path only swaps the
+# linker behind it. scripts/wild-merged merges rustc's version script with
+# build.rs's C++ API map, which wild would otherwise take only one of.
+# The path is relative to the repository root, where build scripts run cargo.
+rustflags = ["-C", "link-arg=--ld-path=scripts/wild-merged"]

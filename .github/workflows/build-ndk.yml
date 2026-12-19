@@ -75,6 +75,11 @@ jobs:
     - name: Setup cargo-ndk
       run: cargo install cargo-ndk --locked
 
+    - name: Setup wild linker
+      run: |
+        curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+        cargo binstall --locked --no-confirm wild-linker
+
     - name: Tests
       run: cargo +nightly-2026-08-13 test --locked -p song_load_rs
 

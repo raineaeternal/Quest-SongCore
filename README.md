@@ -4,7 +4,9 @@ A library/mod for Quest Beat Saber that handles song loading, song requirements 
 ## Building with QPM2
 
 Clone the repository and run the following commands with QPM2, Rust (through rustup),
-[cargo-ndk](https://github.com/bbqsrc/cargo-ndk) and Python 3 on your path.
+[cargo-ndk](https://github.com/bbqsrc/cargo-ndk), the
+[wild linker](https://github.com/wild-linker/wild) (`cargo binstall wild-linker`)
+and Python 3 on your path.
 
 ```sh
 qpm2 ndk resolve

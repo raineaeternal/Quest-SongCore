@@ -188,7 +188,9 @@ Custom types, UI and the public API stay in C++ for good.
 ## Building and checking
 
 Cargo builds everything. `build.rs` compiles the C++ with the `cc` crate, using the include paths,
-flags and libraries in `toolchain.json`, which `qpm2 restore` writes. `qpm2 s build` runs `cargo ndk`
+flags and libraries in `toolchain.json`, which `qpm2 restore` writes. The final link goes through
+[wild](https://github.com/wild-linker/wild), a fast linker; install it with
+`cargo binstall wild-linker`. `qpm2 s build` runs `cargo ndk`
 with the NDK from `qpm2.json`, then `scripts/strip.py`, which puts the stripped library in `build`
 and the unstripped one in `build/debug`. The build also writes `build/compile_commands.json` for clangd.
 
@@ -200,6 +202,9 @@ The mod needs, besides the usual `qpm2` setup:
 
 - the nightly toolchain in `rust-toolchain.toml`,
 - [cargo-ndk](https://github.com/bbqsrc/cargo-ndk),
+- [wild](https://github.com/wild-linker/wild), `cargo binstall wild-linker`;
+  `.cargo/config.toml` selects it as the linker and `scripts/wild-merged` merges
+  rustc's version script with the C++ API map, which wild does not do itself,
 - `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
   quest-hook-rs,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
