@@ -6,9 +6,11 @@ edition = "2024"
 [dependencies]
 song_load_rs = { path = "../song_load_rs" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }
+anyhow.workspace = true
 libc = "0.2"
 log.workspace = true
 serde_json.workspace = true
+smallvec = "1.16.7"
 quest_hook.workspace = true
 
 [dependencies.bs_cordl]
@@ -17,8 +19,10 @@ features = [
     "AppStaticSettingsSO",
     "AudioClipAsyncLoader",
     "BeatmapBasicData",
+    "BeatmapCharacteristic",
     "BeatmapCharacteristicCollection",
     "BeatmapCharacteristicSO",
+    "BeatmapDifficulty",
     "BeatmapDifficultySerializedMethods",
     "BeatmapKey",
     "BeatmapLevel",
@@ -50,7 +54,9 @@ features = [
     "FileDifficultyBeatmap",
     "FileSystemBeatmapLevelData",
     "FileSystemPreviewMediaData",
+    "GameplayType",
     "PlayerSaveData+ColorScheme",
+    "PlayerSensitivityFlag",
     "SpriteAsyncLoader",
     "StandardLevelDetailViewController",
     "StandardLevelInfoSaveData",
@@ -59,6 +65,8 @@ features = [
     "System+Collections+Generic+Dictionary_2",
     "System+Collections+Generic+List_1",
     "System+Threading+Tasks+Task_1",
+    "System+ValueTuple_2",
+    "System+ValueTuple_3",
     "Newtonsoft+Json+JsonConvert",
     "UnityEngine+JsonUtility",
     "UnityEngine+ScriptableObject",

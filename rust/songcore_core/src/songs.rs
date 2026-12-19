@@ -1,29 +1,41 @@
-//! `RuntimeSongLoader.cpp`: finds, loads and publishes custom levels.
+//! The loaded levels: refreshing, deleting and finding them. Rust code calls
+//! these directly. Other mods use the C ABI in `songcore::api`.
+//!
+//! [`LIBRARY`] is the only list that counts.
 
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::fs;
+use std::io::{self, ErrorKind};
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, RwLock};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
+use std::thread;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack, BeatmapLevelsModel, BeatmapLevelsRepository};
 use bs_cordl::UnityEngine::Sprite;
-use quest_hook::libil2cpp::{Gc, SafePtr, thread};
-use song_load_rs::library::{self, Library, Skipped, find_levels};
-use song_load_rs::refresh::{Refresh, RefreshQueue};
 use log::{error, info, warn};
+use quest_hook::libil2cpp::thread::{attached_invoke, spawn_attached};
+use quest_hook::libil2cpp::{Gc, SafePtr};
+use song_load_rs::library::{self, Skipped, find_levels};
+use song_load_rs::refresh::{Refresh, RefreshQueue};
 use songcore_il2cpp::main_thread;
 
 use crate::event::Event;
-use crate::loader::{CustomLevel, LevelLoader};
+use crate::loader::{CustomLevel, Loader};
 use crate::repository::{self, Repository};
 use crate::{assets, state};
 
-const MAX_THREAD_COUNT: usize = 8;
+const MAX_THREADS: usize = 8;
 
+/// The GC does not see Rust's heap, so a level keeps its objects only in a
+/// `SafePtr`.
 pub type Level = Arc<CustomLevel>;
+type Entry = library::Level<Level>;
+
+/// Runs when the work is done, on the thread that did it.
+pub type Done = Box<dyn FnOnce() + Send>;
 
 pub static SONGS_WILL_REFRESH: Event<()> = Event::new();
 pub static SONGS_LOADED: Event<Vec<Level>> = Event::new();
@@ -32,7 +44,44 @@ pub static CUSTOM_LEVEL_PACKS_REFRESHED: Event<()> = Event::new();
 pub static SONG_WILL_BE_DELETED: Event<Level> = Event::new();
 pub static SONG_DELETED: Event<()> = Event::new();
 
-/// A refresh that can be waited for.
+/// The running game's objects, which a soft restart replaces.
+pub struct Host {
+    loader: Loader,
+    levels_model: SafePtr<BeatmapLevelsModel>,
+    custom_pack: SafePtr<BeatmapLevelPack>,
+    wip_pack: SafePtr<BeatmapLevelPack>,
+    repository: Mutex<Repository>,
+}
+
+impl Host {
+    pub fn custom_pack(&self) -> Gc<BeatmapLevelPack> {
+        self.custom_pack.as_weak()
+    }
+
+    pub fn wip_pack(&self) -> Gc<BeatmapLevelPack> {
+        self.wip_pack.as_weak()
+    }
+
+    pub fn repository(&self) -> Gc<BeatmapLevelsRepository> {
+        self.repository
+            .lock()
+            .expect("the repository lock is never poisoned")
+            .object
+            .as_weak()
+    }
+}
+
+static HOST: RwLock<Option<Arc<Host>>> = RwLock::new(None);
+static LIBRARY: LazyLock<RwLock<library::Library<Level>>> = LazyLock::new(RwLock::default);
+static REFRESHES: Mutex<RefreshQueue<Arc<Host>, Done>> = Mutex::new(RefreshQueue::new());
+/// The game's `_allLoadedBeatmapLevelsRepository`, with its pack list.
+static ALL_LOADED: Mutex<Option<Repository>> = Mutex::new(None);
+
+static LOADED: AtomicBool = AtomicBool::new(false);
+static LOADED_SONGS: AtomicUsize = AtomicUsize::new(0);
+static TOTAL_SONGS: AtomicUsize = AtomicUsize::new(0);
+
+/// Work that can be waited for.
 #[derive(Clone, Default)]
 pub struct Completion(Arc<(Mutex<bool>, Condvar)>);
 
@@ -40,6 +89,12 @@ impl Completion {
     fn finish(&self) {
         *self.0.0.lock().expect("the completion lock is never poisoned") = true;
         self.0.1.notify_all();
+    }
+
+    /// Finishes this completion.
+    pub fn done(&self) -> Done {
+        let completion = self.clone();
+        Box::new(move || completion.finish())
     }
 
     pub fn is_done(&self) -> bool {
@@ -52,45 +107,10 @@ impl Completion {
             done = self.0.1.wait(done).expect("the completion lock is never poisoned");
         }
     }
-
-    pub fn done() -> Self {
-        let completion = Self::default();
-        completion.finish();
-        completion
-    }
 }
 
-type Entry = library::Level<Level>;
-
-#[derive(Default)]
-struct Collections {
-    /// `_customLevels` and `_customWIPLevels`: what a refresh that is not full
-    /// reuses, and what deleting removes from.
-    loaded: Library<Level>,
-    /// What the lookups see. As in the C++, it changes only when a refresh
-    /// ends, so a deleted level is found until then.
-    published: Library<Level>,
-}
-
-pub struct SongLoader {
-    loader: LevelLoader,
-    levels_model: SafePtr<BeatmapLevelsModel>,
-    custom_pack: SafePtr<BeatmapLevelPack>,
-    wip_pack: SafePtr<BeatmapLevelPack>,
-    repository: Mutex<Repository>,
-    collections: RwLock<Collections>,
-    refreshes: Mutex<RefreshQueue<(), Completion>>,
-    loaded: AtomicBool,
-    total_songs: AtomicUsize,
-    loaded_songs: AtomicUsize,
-}
-
-static INSTANCE: RwLock<Option<Arc<SongLoader>>> = RwLock::new(None);
-/// The game's `_allLoadedBeatmapLevelsRepository`, with its pack list.
-static ALL_LOADED: Mutex<Option<Repository>> = Mutex::new(None);
-
-pub fn instance() -> Option<Arc<SongLoader>> {
-    INSTANCE.read().expect("the songs lock is never poisoned").clone()
+pub fn instance() -> Option<Arc<Host>> {
+    HOST.read().expect("the host lock is never poisoned").clone()
 }
 
 /// The `LoadAllBeatmapLevelPacks` hook: SongCore adds its packs to this.
@@ -108,9 +128,7 @@ fn sprite(bytes: &[u8]) -> Gc<Sprite> {
 
 /// `localtime` says April 1st, or a 1 in 20 chance.
 fn evil() -> bool {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let mut april_first = false;
     let seconds = now.as_secs() as libc::time_t;
     let mut local: libc::tm = unsafe { std::mem::zeroed() };
@@ -121,397 +139,206 @@ fn evil() -> bool {
     april_first || now.subsec_nanos().is_multiple_of(20)
 }
 
-impl SongLoader {
-    /// The ctor and `Initialize`. A second instance does nothing.
-    pub fn initialize(loader: LevelLoader, levels_model: Gc<BeatmapLevelsModel>) {
-        if instance().is_some() || levels_model.is_null() {
-            return;
+/// Creates the custom packs and loads every level. A second call does nothing.
+pub fn initialize(loader: Loader, levels_model: Gc<BeatmapLevelsModel>) {
+    if instance().is_some() || levels_model.is_null() {
+        return;
+    }
+    let cover = if evil() { assets::CUSTOM_LEVELS_COVER_EVIL } else { assets::CUSTOM_LEVELS_COVER };
+    let prefix = crate::CUSTOM_LEVEL_PACK_PREFIX;
+    let (Some(custom_pack), Some(wip_pack), Some(repository)) = (
+        repository::new_pack(&format!("{prefix}CustomLevels"), "Custom Levels", sprite(cover)),
+        repository::new_pack(
+            &format!("{prefix}CustomWIPLevels"),
+            "Custom WIP Levels",
+            sprite(assets::CUSTOM_WIP_LEVELS_COVER),
+        ),
+        Repository::new(),
+    ) else {
+        error!("Failed to create the custom level packs");
+        return;
+    };
+    let host = Arc::new(Host {
+        loader,
+        levels_model: SafePtr::new(levels_model),
+        custom_pack,
+        wip_pack,
+        repository: Mutex::new(repository),
+    });
+    *HOST.write().expect("the host lock is never poisoned") = Some(host);
+    refresh(true, Box::new(|| {}));
+}
+
+/// Forgets the game's objects and every level, without deleting any files.
+pub fn dispose() {
+    HOST.write().expect("the host lock is never poisoned").take();
+    clear();
+}
+
+/// Loads new levels in the background, or all of them again if `full`. While a
+/// refresh is running, this queues another.
+pub fn refresh(full: bool, done: Done) {
+    let Some(host) = instance() else {
+        done();
+        return;
+    };
+    let refresh = REFRESHES
+        .lock()
+        .expect("the queue lock is never poisoned")
+        .request(full, host, done);
+    match refresh {
+        Some(refresh) => {
+            spawn_attached(move || run(refresh));
         }
-        let cover = if evil() { assets::CUSTOM_LEVELS_COVER_EVIL } else { assets::CUSTOM_LEVELS_COVER };
-        let prefix = crate::CUSTOM_LEVEL_PACK_PREFIX;
-        let (Some(custom_pack), Some(wip_pack), Some(repository)) = (
-            repository::new_pack(&format!("{prefix}CustomLevels"), "Custom Levels", sprite(cover)),
-            repository::new_pack(
-                &format!("{prefix}CustomWIPLevels"),
-                "Custom WIP Levels",
-                sprite(assets::CUSTOM_WIP_LEVELS_COVER),
-            ),
-            Repository::new(),
-        ) else {
-            error!("Failed to create the custom level packs");
-            return;
-        };
-        let songs = Arc::new(Self {
-            loader,
-            levels_model: SafePtr::new(levels_model),
-            custom_pack,
-            wip_pack,
-            repository: Mutex::new(repository),
-            collections: RwLock::default(),
-            refreshes: Mutex::default(),
-            loaded: AtomicBool::new(false),
-            total_songs: AtomicUsize::new(0),
-            loaded_songs: AtomicUsize::new(0),
-        });
-        *INSTANCE.write().expect("the songs lock is never poisoned") = Some(songs.clone());
-        songs.refresh_songs(true);
-    }
-
-    pub fn dispose() {
-        let Some(songs) = INSTANCE.write().expect("the songs lock is never poisoned").take() else {
-            return;
-        };
-        songs.collections.write().expect("the collections lock is never poisoned").loaded = Library::default();
-    }
-
-    pub fn are_songs_loaded(&self) -> bool {
-        self.loaded.load(Ordering::Acquire)
-    }
-
-    pub fn are_songs_refreshing(&self) -> bool {
-        self.refreshes.lock().expect("the refreshes lock is never poisoned").running()
-    }
-
-    pub fn progress(&self) -> f32 {
-        self.loaded_songs.load(Ordering::Relaxed) as f32 / self.total_songs.load(Ordering::Relaxed) as f32
-    }
-
-    pub fn loaded_songs(&self) -> usize {
-        self.loaded_songs.load(Ordering::Relaxed)
-    }
-
-    pub fn total_songs(&self) -> usize {
-        self.total_songs.load(Ordering::Relaxed)
-    }
-
-    pub fn custom_pack(&self) -> Gc<BeatmapLevelPack> {
-        self.custom_pack.as_weak()
-    }
-
-    pub fn wip_pack(&self) -> Gc<BeatmapLevelPack> {
-        self.wip_pack.as_weak()
-    }
-
-    pub fn repository(&self) -> Gc<BeatmapLevelsRepository> {
-        self.repository.lock().expect("the repository lock is never poisoned").object.as_weak()
-    }
-
-    pub fn with_repository<R>(&self, f: impl FnOnce(&mut Repository) -> R) -> R {
-        f(&mut self.repository.lock().expect("the repository lock is never poisoned"))
-    }
-
-    /// `RefreshSongs`. A refresh asked for during another runs once that one
-    /// ends; further requests join it, and any full request makes it full.
-    pub fn refresh_songs(self: &Arc<Self>, full: bool) -> Completion {
-        let completion = Completion::default();
-        let refresh = self
-            .refreshes
-            .lock()
-            .unwrap()
-            .request(full, (), completion.clone());
-        match refresh {
-            Some(refresh) => {
-                let songs = self.clone();
-                thread::spawn_attached(move || songs.run_refreshes(refresh));
-            }
-            None => info!(
-                "Refresh was requested while songs were refreshing, queueing up a new refresh for afterwards, or returning the already queued up refresh"
-            ),
-        }
-        completion
-    }
-
-    fn run_refreshes(&self, first: Refresh<(), Completion>) {
-        let mut next = Some(first);
-        while let Some(refresh) = next {
-            self.refresh_songs_internal(refresh.full);
-            next = self.refreshes.lock().expect("the refreshes lock is never poisoned").finish();
-            for done in refresh.done {
-                done.finish();
-            }
-        }
-    }
-
-    fn refresh_songs_internal(&self, full: bool) {
-        invoke_on_main_thread(|| SONGS_WILL_REFRESH.invoke(&()));
-
-        let refresh_start = Instant::now();
-        self.loaded.store(false, Ordering::Release);
-        self.loaded_songs.store(0, Ordering::Relaxed);
-
-        let levels = find_all();
-
-        if full {
-            self.collections.write().expect("the collections lock is never poisoned").loaded = Library::default();
-        }
-
-        let load_start = Instant::now();
-        let count = levels.len();
-        let workers = count.clamp(1, MAX_THREAD_COUNT);
-        self.total_songs.store(count, Ordering::Relaxed);
-        info!("Now going to load {count} levels on {workers} threads");
-
-        let queue = Mutex::new(levels.into_iter());
-        let loaded: Vec<(PathBuf, Entry)> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..workers)
-                // SAFETY: the thread detaches when the closure returns.
-                .map(|_| scope.spawn(|| unsafe { thread::attached_invoke(|| self.worker(&queue)) }))
-                .collect();
-            workers
-                .into_iter()
-                .flat_map(|worker| worker.join().expect("loading does not panic"))
-                .collect()
-        });
-        self.collections.write().expect("the collections lock is never poisoned").loaded.extend(loaded);
-
-        let (custom, wip): (Vec<Level>, Vec<Level>) = {
-            let collections = self.collections.read().expect("the collections lock is never poisoned");
-            let levels = |wip: bool| {
-                collections
-                    .loaded
-                    .iter()
-                    .filter(|(_, entry)| entry.wip == wip)
-                    .map(|(_, entry)| entry.object.clone())
-                    .collect()
-            };
-            (levels(false), levels(true))
-        };
-        let actual = custom.len() + wip.len();
-        let elapsed = load_start.elapsed();
-        if elapsed.as_millis() > 0 {
-            info!("Loaded {count} (actual: {actual}) songs in {}ms", elapsed.as_millis());
-        } else {
-            info!(
-                "Loaded {count} (actual: {actual}) songs in {}us",
-                elapsed.as_nanos() as f32 / 1000.0
-            );
-        }
-
-        state::save_cache();
-
-        let update_start = Instant::now();
-        let levels_of = |levels: &[Level]| -> Vec<Gc<BeatmapLevel>> { levels.iter().map(|level| level.level()).collect() };
-        for (pack, levels) in [(&self.custom_pack, &custom), (&self.wip_pack, &wip)] {
-            let mut pack = pack.as_weak();
-            if let Some(pack) = pack.as_mut() {
-                repository::set_levels(pack, &levels_of(levels));
-                repository::sort_levels(pack);
-            }
-        }
-
-        {
-            let mut collections = self.collections.write().expect("the collections lock is never poisoned");
-            let published = collections
-                .loaded
-                .iter()
-                .map(|(path, entry)| (path.to_owned(), entry.clone()))
-                .collect();
-            collections.published = published;
-        }
-        info!("Updated collections after load in {}ms", update_start.elapsed().as_millis());
-
-        // On the worker, as in C++.
-        self.refresh_level_packs();
-
-        let all = self.all_levels();
-        invoke_on_main_thread(move || SONGS_LOADED.invoke(&all));
-        self.loaded.store(true, Ordering::Release);
-        info!("Refresh performed in {}ms", refresh_start.elapsed().as_millis());
-    }
-
-    /// Loads levels from `queue` until it is empty. Those that fail are logged
-    /// and left out.
-    fn worker(&self, queue: &Mutex<std::collections::btree_map::IntoIter<PathBuf, bool>>) -> Vec<(PathBuf, Entry)> {
-        let next = || queue.lock().expect("the load queue lock is never poisoned").next();
-        iter::from_fn(next)
-            .filter_map(|(path, wip)| self.load(path, wip))
-            .collect()
-    }
-
-    fn load(&self, path: PathBuf, wip: bool) -> Option<(PathBuf, Entry)> {
-        let start = Instant::now();
-        let existing = {
-            let collections = self.collections.read().expect("the collections lock is never poisoned");
-            collections.loaded.by_path(&path).map(|(_, entry)| entry.clone())
-        };
-        let result = match existing {
-            Some(entry) => Ok(Some(entry)),
-            None => self.loader.load(&path, wip).map(|level| {
-                level.map(|level| Entry {
-                    id: level.level_id.clone(),
-                    folder: path.clone(),
-                    wip,
-                    object: Arc::new(level),
-                })
-            }),
-        };
-        match result {
-            Ok(entry) => {
-                if entry.is_none() {
-                    warn!("Somehow failed to load song at path {}", path.display());
-                }
-                let elapsed = start.elapsed();
-                if elapsed.as_millis() > 0 {
-                    info!("Loaded song in {}ms", elapsed.as_millis());
-                } else {
-                    info!("Loaded song in {}us", elapsed.as_nanos() as f32 / 1000.0);
-                }
-                self.loaded_songs.fetch_add(1, Ordering::Relaxed);
-                Some((path, entry?))
-            }
-            Err(err) => {
-                error!(
-                    "Caught exception while loading song @ path '{}', song will be skipped! what: {err}",
-                    path.display()
-                );
-                self.total_songs.fetch_sub(1, Ordering::Relaxed);
-                None
-            }
-        }
-    }
-
-    /// `RefreshLevelPacks`.
-    pub fn refresh_level_packs(&self) {
-        let current = self
-            .levels_model
-            .as_weak()
-            .as_ref()
-            .map(|model| model._allLoadedBeatmapLevelsRepository)
-            .unwrap_or_default();
-        {
-            let mut all_loaded = ALL_LOADED.lock().expect("the all loaded lock is never poisoned");
-            if all_loaded.as_ref().is_none_or(|all| all.object.as_weak() != current) {
-                *all_loaded = Repository::wrap(current);
-            }
-            let mut repository = self.repository.lock().expect("the repository lock is never poisoned");
-            if let Some(all_loaded) = all_loaded.as_mut() {
-                for pack in repository.packs() {
-                    all_loaded.remove_level_pack(pack);
-                }
-            }
-            repository.clear_level_packs();
-            repository.add_level_pack(self.custom_pack.as_weak());
-            repository.add_level_pack(self.wip_pack.as_weak());
-        }
-
-        invoke_on_main_thread(|| CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&()));
-
-        {
-            let mut all_loaded = ALL_LOADED.lock().expect("the all loaded lock is never poisoned");
-            let mut repository = self.repository.lock().expect("the repository lock is never poisoned");
-            repository.fix_backing_dictionaries();
-            if let Some(all_loaded) = all_loaded.as_mut() {
-                for pack in repository.packs() {
-                    all_loaded.add_level_pack(pack);
-                }
-                all_loaded.fix_backing_dictionaries();
-            }
-        }
-
-        invoke_on_main_thread(|| CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&()));
-    }
-
-    /// `DeleteSong`, on its own thread.
-    pub fn delete_song(self: &Arc<Self>, path: PathBuf) -> Completion {
-        let completion = Completion::default();
-        let songs = self.clone();
-        let done = completion.clone();
-        thread::spawn_attached(move || {
-            songs.delete_song_internal(&path);
-            done.finish();
-        });
-        completion
-    }
-
-    fn delete_song_internal(&self, path: &Path) {
-        info!("Deleting song @ path {}", path.display());
-        let found = {
-            let collections = self.collections.read().expect("the collections lock is never poisoned");
-            collections.loaded.by_path(path).map(|(_, entry)| entry.object.clone())
-        };
-        let Some(level) = found else {
-            warn!(
-                "Level with path {} was attempted to be deleted, but it couldn't be found in the songloader dictionaries! returning...",
-                path.display()
-            );
-            return;
-        };
-
-        invoke_on_main_thread(move || SONG_WILL_BE_DELETED.invoke(&level));
-
-        if let Err(err) = std::fs::remove_dir_all(path)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            warn!("Error occurred during removal of {}: {err}", path.display());
-        }
-        let removed = self.collections.write().expect("the collections lock is never poisoned").loaded.remove(path).is_some();
-        if !removed {
-            warn!("Failed to remove beatmap for {} from dictionary!", path.display());
-        }
-
-        // A refresh follows a delete, so the lookups keep the level until then.
-        invoke_on_main_thread(|| SONG_DELETED.invoke(&()));
-    }
-
-    /// Levels that are not WIP first.
-    pub fn all_levels(&self) -> Vec<Level> {
-        let collections = self.collections.read().expect("the collections lock is never poisoned");
-        collections.published.iter().map(|(_, entry)| entry.object.clone()).collect()
-    }
-
-    /// The level loaded from `path`, or else the published one there.
-    pub fn level_by_path(&self, path: &Path) -> Option<Level> {
-        let collections = self.collections.read().expect("the collections lock is never poisoned");
-        collections
-            .loaded
-            .by_path(path)
-            .or_else(|| collections.published.by_path(path))
-            .map(|(_, entry)| entry.object.clone())
-    }
-
-    /// Ignores case, as does [`SongLoader::level_by_hash`].
-    pub fn level_by_id(&self, level_id: &str) -> Option<Level> {
-        let collections = self.collections.read().expect("the collections lock is never poisoned");
-        collections.published.by_id(level_id).map(|entry| entry.object.clone())
-    }
-
-    pub fn level_by_hash(&self, hash: &str) -> Option<Level> {
-        let collections = self.collections.read().expect("the collections lock is never poisoned");
-        collections.published.by_hash(hash).map(|entry| entry.object.clone())
-    }
-
-    pub fn level_by_function(&self, predicate: impl Fn(&Level) -> bool) -> Option<Level> {
-        let collections = self.collections.read().expect("the collections lock is never poisoned");
-        collections
-            .published
-            .iter()
-            .map(|(_, entry)| &entry.object)
-            .find(|level| predicate(level))
-            .cloned()
+        None => info!("Queued a refresh for after the running one"),
     }
 }
 
-/// `CollectLevels` over every configured folder: each level, and whether it
-/// is WIP. A level under both kinds of folder keeps the first one's.
+/// Deletes a level and its files in the background. `path` is where it was
+/// loaded from, or its folder.
+pub fn delete(path: PathBuf, done: Done) {
+    spawn_attached(move || {
+        delete_now(&path);
+        done();
+    });
+}
+
+/// Forgets every level, without deleting any files.
+pub fn clear() {
+    *LIBRARY.write().expect("the library lock is never poisoned") = library::Library::default();
+}
+
+/// The loaded levels, with those that are not WIP first.
+pub fn all() -> Vec<Level> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library.iter().map(|(_, level)| level.object.clone()).collect()
+}
+
+/// The level loaded from `path`, or whose files are there.
+pub fn by_path(path: &Path) -> Option<Level> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library.by_path(path).map(|(_, level)| level.object.clone())
+}
+
+/// Ignores case, as does [`by_hash`].
+pub fn by_id(id: &str) -> Option<Level> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library.by_id(id).map(|level| level.object.clone())
+}
+
+pub fn by_hash(hash: &str) -> Option<Level> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library.by_hash(hash).map(|level| level.object.clone())
+}
+
+/// The first level `predicate` accepts.
+pub fn by_function(predicate: impl Fn(&Level) -> bool) -> Option<Level> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library
+        .iter()
+        .map(|(_, level)| &level.object)
+        .find(|level| predicate(level))
+        .cloned()
+}
+
+/// The custom level whose `BeatmapLevel` is `level`.
+pub fn by_object(level: Gc<BeatmapLevel>) -> Option<Level> {
+    let id = level.as_ref()?.levelID.as_ref()?.to_string_lossy();
+    let found = by_id(&id)?;
+    (found.level() == level).then_some(found)
+}
+
+pub fn are_songs_loaded() -> bool {
+    LOADED.load(Ordering::Acquire)
+}
+
+pub fn are_songs_refreshing() -> bool {
+    REFRESHES.lock().expect("the queue lock is never poisoned").running()
+}
+
+/// Loaded and total level counts of the current refresh.
+pub fn load_counts() -> (usize, usize) {
+    (LOADED_SONGS.load(Ordering::Relaxed), TOTAL_SONGS.load(Ordering::Relaxed))
+}
+
+pub fn load_progress() -> f32 {
+    let (loaded, total) = load_counts();
+    loaded as f32 / total as f32
+}
+
+fn run(first: Refresh<Arc<Host>, Done>) {
+    let mut next = Some(first);
+    while let Some(refresh) = next {
+        refresh_now(&refresh.target, refresh.full);
+        next = REFRESHES
+            .lock()
+            .expect("the queue lock is never poisoned")
+            .finish();
+        for done in refresh.done {
+            done();
+        }
+    }
+}
+
+fn refresh_now(host: &Host, full: bool) {
+    main_thread::run_and_wait(|| SONGS_WILL_REFRESH.invoke(&()));
+    LOADED.store(false, Ordering::Release);
+
+    let started = Instant::now();
+    let mut paths = find_all();
+    let total = paths.len();
+    if !full {
+        let library = LIBRARY.read().expect("the library lock is never poisoned");
+        paths.retain(|path, _| !library.contains(path));
+    }
+    LOADED_SONGS.store(total - paths.len(), Ordering::Relaxed);
+    TOTAL_SONGS.store(total, Ordering::Relaxed);
+
+    let loaded = load_all(host, paths);
+    info!(
+        "Loaded {} new levels of {total} in {:?}",
+        loaded.len(),
+        started.elapsed()
+    );
+    {
+        // The old levels stay available until here.
+        let mut library = LIBRARY.write().expect("the library lock is never poisoned");
+        if full {
+            *library = loaded.into_iter().collect();
+        } else {
+            library.extend(loaded);
+        }
+    }
+    state::save_cache();
+
+    publish(host);
+    LOADED.store(true, Ordering::Release);
+    info!("Refreshed in {:?}", started.elapsed());
+}
+
+/// Every level in the configured folders, and whether it is WIP.
 fn find_all() -> BTreeMap<PathBuf, bool> {
     let roots: Vec<(PathBuf, bool)> = {
         let config = state::config();
         [false, true]
             .into_iter()
-            .flat_map(|wip| config.level_paths(wip).iter().map(move |path| (path.clone(), wip)))
+            .flat_map(|wip| {
+                config
+                    .level_paths(wip)
+                    .iter()
+                    .map(move |path| (path.clone(), wip))
+            })
             .collect()
     };
 
     let mut levels = BTreeMap::new();
     for (root, wip) in roots {
-        let found = find_levels(&root, &mut |path, reason| match reason {
-            Skipped::NoInfo => warn!(
-                "Possible song folder '{}' had no info.dat file! skipping...",
-                path.display()
-            ),
-            Skipped::Unreadable(err) => {
-                warn!("Failed to get iterator for directory {}: {err}", path.display())
-            }
+        let found = find_levels(&root, &mut |path, reason| {
+            let reason = match reason {
+                Skipped::NoInfo => "it has no info.dat".to_owned(),
+                Skipped::Unreadable(error) => error.to_string(),
+            };
+            warn!("Skipping {}: {reason}", path.display());
         });
         match found {
             Ok(found) => {
@@ -519,98 +346,199 @@ fn find_all() -> BTreeMap<PathBuf, bool> {
                     levels.entry(path).or_insert(wip);
                 }
             }
-            Err(err) if err.kind() == ErrorKind::NotFound => warn!(
-                "Attempted to load songs from folder '{}' but it did not exist! skipping...",
-                root.display()
-            ),
-            Err(err) => warn!("Failed to get iterator for directory {}: {err}", root.display()),
+            Err(error) => warn!("Cannot load songs from {}: {error}", root.display()),
         }
     }
     levels
 }
 
-/// `EVENT_MAIN_THREAD_INVOKE_WRAPPER`: run on the main thread and wait.
-fn invoke_on_main_thread(job: impl FnOnce() + Send + 'static) {
-    main_thread::run_and_wait(job);
+/// Loads levels on several threads. Those that fail are logged and left out.
+fn load_all(host: &Host, paths: BTreeMap<PathBuf, bool>) -> Vec<(PathBuf, Entry)> {
+    let threads = paths.len().min(MAX_THREADS);
+    let queue = Mutex::new(paths.into_iter());
+    let work = || {
+        iter::from_fn(|| {
+            queue
+                .lock()
+                .expect("the level queue lock is never poisoned")
+                .next()
+        })
+        .filter_map(|(path, wip)| {
+            let level = load(&host.loader, &path, wip);
+            LOADED_SONGS.fetch_add(1, Ordering::Relaxed);
+            Some((path, level?))
+        })
+        .collect::<Vec<_>>()
+    };
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            // SAFETY: the guard is the thread's only one.
+            .map(|_| scope.spawn(|| unsafe { attached_invoke(work) }))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("loading does not panic"))
+            .collect()
+    })
 }
 
-// API wrappers that tolerate a missing loader, as `SongCore.cpp` does.
-
-pub fn refresh_songs(full: bool) -> Completion {
-    instance().map_or_else(Completion::done, |songs| songs.refresh_songs(full))
-}
-
-pub fn refresh_level_packs() {
-    if let Some(songs) = instance() {
-        songs.refresh_level_packs();
+fn load(loader: &Loader, path: &Path, wip: bool) -> Option<Entry> {
+    match loader.load(path, wip) {
+        Ok(level) => Some(Entry {
+            id: level.level_id.clone(),
+            folder: level.folder.clone(),
+            wip,
+            object: Arc::new(level),
+        }),
+        Err(error) => {
+            warn!("Cannot load {}: {error:#}", path.display());
+            None
+        }
     }
 }
 
-pub fn delete_song(path: PathBuf) -> Completion {
-    instance().map_or_else(Completion::done, |songs| songs.delete_song(path))
+/// Fills the custom packs, puts them in the game's repositories and runs the
+/// events.
+fn publish(host: &Host) {
+    // Not locked during the events, because their handlers look levels up.
+    let (custom, wip): (Vec<Level>, Vec<Level>) = {
+        let library = LIBRARY.read().expect("the library lock is never poisoned");
+        let levels = |wip: bool| {
+            library
+                .iter()
+                .filter(|(_, level)| level.wip == wip)
+                .map(|(_, level)| level.object.clone())
+                .collect()
+        };
+        (levels(false), levels(true))
+    };
+    for (pack, levels) in [(&host.custom_pack, &custom), (&host.wip_pack, &wip)] {
+        let levels: Vec<Gc<BeatmapLevel>> = levels.iter().map(|level| level.level()).collect();
+        let mut pack = pack.as_weak();
+        if let Some(pack) = pack.as_mut() {
+            repository::set_levels(pack, &levels);
+            repository::sort_levels(pack);
+        }
+    }
+    refresh_level_packs_of(host);
+
+    let all = all();
+    main_thread::run_and_wait(move || SONGS_LOADED.invoke(&all));
 }
 
-pub fn are_songs_refreshing() -> bool {
-    instance().is_some_and(|songs| songs.are_songs_refreshing())
+/// Puts the custom packs back in the game's repository of all loaded levels.
+pub fn refresh_level_packs() {
+    if let Some(host) = instance() {
+        refresh_level_packs_of(&host);
+    }
 }
 
-pub fn are_songs_loaded() -> bool {
-    instance().is_some_and(|songs| songs.are_songs_loaded())
+fn refresh_level_packs_of(host: &Host) {
+    let current = host
+        .levels_model
+        .as_weak()
+        .as_ref()
+        .map(|model| model._allLoadedBeatmapLevelsRepository)
+        .unwrap_or_default();
+    {
+        let mut all_loaded = ALL_LOADED.lock().expect("the all loaded lock is never poisoned");
+        if all_loaded.as_ref().is_none_or(|all| all.object.as_weak() != current) {
+            *all_loaded = Repository::wrap(current);
+        }
+        let mut repository = host.repository.lock().expect("the repository lock is never poisoned");
+        if let Some(all_loaded) = all_loaded.as_mut() {
+            for pack in repository.packs() {
+                all_loaded.remove_level_pack(pack);
+            }
+        }
+        repository.clear_level_packs();
+        repository.add_level_pack(host.custom_pack.as_weak());
+        repository.add_level_pack(host.wip_pack.as_weak());
+    }
+
+    main_thread::run_and_wait(|| CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&()));
+
+    {
+        let mut all_loaded = ALL_LOADED.lock().expect("the all loaded lock is never poisoned");
+        let mut repository = host.repository.lock().expect("the repository lock is never poisoned");
+        repository.fix_backing_dictionaries();
+        if let Some(all_loaded) = all_loaded.as_mut() {
+            for pack in repository.packs() {
+                all_loaded.add_level_pack(pack);
+            }
+            all_loaded.fix_backing_dictionaries();
+        }
+    }
+
+    main_thread::run_and_wait(|| CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&()));
 }
 
-pub fn load_progress() -> f32 {
-    instance().map_or(0.0, |songs| songs.progress())
+fn delete_now(path: &Path) {
+    let found = {
+        let library = LIBRARY.read().expect("the library lock is never poisoned");
+        library
+            .by_path(path)
+            .map(|(path, level)| (path.to_owned(), level.clone()))
+    };
+    let Some((path, level)) = found else {
+        warn!(
+            "Cannot delete {}, no level was loaded from it",
+            path.display()
+        );
+        return;
+    };
+    info!("Deleting {}", path.display());
+
+    let object = level.object.clone();
+    main_thread::run_and_wait(move || SONG_WILL_BE_DELETED.invoke(&object));
+    for path in [&path, &level.folder] {
+        if let Err(error) = remove(path) {
+            warn!("Cannot delete {}: {error}", path.display());
+        }
+    }
+    LIBRARY
+        .write()
+        .expect("the library lock is never poisoned")
+        .remove(&path);
+    main_thread::run_and_wait(|| SONG_DELETED.invoke(&()));
 }
 
-/// Loaded and total song counts of the current refresh.
-pub fn load_counts() -> (usize, usize) {
-    instance().map_or((0, 0), |songs| (songs.loaded_songs(), songs.total_songs()))
-}
-
-pub fn all_levels() -> Vec<Level> {
-    instance().map(|songs| songs.all_levels()).unwrap_or_default()
-}
-
-pub fn level_by_path(path: &Path) -> Option<Level> {
-    instance()?.level_by_path(path)
-}
-
-pub fn level_by_id(level_id: &str) -> Option<Level> {
-    instance()?.level_by_id(level_id)
-}
-
-pub fn level_by_hash(hash: &str) -> Option<Level> {
-    instance()?.level_by_hash(hash)
-}
-
-/// The custom level whose `BeatmapLevel` is `level`.
-pub fn level_by_object(level: Gc<BeatmapLevel>) -> Option<Level> {
-    let id = level.as_ref()?.levelID.as_ref()?.to_string_lossy();
-    let found = level_by_id(&id)?;
-    (found.level() == level).then_some(found)
+/// Deletes a file or folder, if it exists.
+fn remove(path: &Path) -> io::Result<()> {
+    let removed = fs::symlink_metadata(path).and_then(|metadata| {
+        if metadata.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    });
+    match removed {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
 }
 
 pub fn preferred_level_path(wip: bool) -> PathBuf {
     state::config().preferred_level_path(wip).to_owned()
 }
 
-/// `AddLevelPath`.
+/// Adds a folder to load levels from, and saves the config if it is new.
 pub fn add_level_path(path: &Path, wip: bool) {
     state::update_config(|config| {
         let added = config.add_level_path(path, wip);
         if !added {
-            info!("Path {} was already in the target collection, not adding again", path.display());
+            info!("{} is already a level folder", path.display());
         }
         added
     });
 }
 
-/// `RemoveLevelPath`.
+/// Removes a folder to load levels from, and saves the config if it was there.
 pub fn remove_level_path(path: &Path, wip: bool) {
     state::update_config(|config| {
         let removed = config.remove_level_path(path, wip);
         if !removed {
-            info!("Path {} wasn't in the target collection, nothing will happen", path.display());
+            info!("{} is not a level folder", path.display());
         }
         removed
     });

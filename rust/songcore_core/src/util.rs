@@ -1,9 +1,30 @@
 //! Helpers for il2cpp objects.
 
+use anyhow::{Result, anyhow};
 use log::error;
 use quest_hook::libil2cpp::{
-    Arguments, Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, Il2CppType, Returned, write_barrier,
+    Arguments, Gc, Il2CppArray, Il2CppClass, Il2CppException, Il2CppObject, Il2CppString, Il2CppType, Returned,
+    Type, write_barrier,
 };
+
+pub type Strings = Gc<Il2CppArray<Gc<Il2CppString>>>;
+
+/// Trait alias for what a class needs to be a generic method's argument.
+pub trait Class: for<'a> Type<Held<'a> = Option<&'a mut Self>> + Sized + 'static {}
+impl<T: for<'a> Type<Held<'a> = Option<&'a mut T>> + 'static> Class for T {}
+
+/// Use this before `?` on every il2cpp call. `?` alone compiles too, but `anyhow`
+/// would keep the exception on Rust's heap, where the GC does not see it and may
+/// free it before it is logged.
+pub trait ExceptionText<T> {
+    fn exception_text(self) -> Result<T>;
+}
+
+impl<T> ExceptionText<T> for Result<T, Gc<Il2CppException>> {
+    fn exception_text(self) -> Result<T> {
+        self.map_err(|exception| anyhow!("{exception}"))
+    }
+}
 
 pub fn string(text: &str) -> Gc<Il2CppString> {
     Il2CppString::new(text)
@@ -45,21 +66,6 @@ pub fn strings(items: &[Gc<Il2CppString>]) -> Gc<Il2CppArray<Gc<Il2CppString>>> 
 
 pub fn class(namespace: &str, name: &str) -> Option<&'static Il2CppClass> {
     Il2CppClass::find(namespace, name)
-}
-
-pub fn custom_level(level_id: &str) -> bool {
-    level_id.starts_with(crate::CUSTOM_LEVEL_PREFIX)
-}
-
-pub fn custom_level_utf16(level_id: Gc<Il2CppString>) -> bool {
-    const PREFIX: &[u16] = &[
-        b'c' as u16, b'u' as u16, b's' as u16, b't' as u16, b'o' as u16, b'm' as u16,
-        b'_' as u16, b'l' as u16, b'e' as u16, b'v' as u16, b'e' as u16, b'l' as u16,
-        b'_' as u16,
-    ];
-    level_id
-        .as_ref()
-        .is_some_and(|id| id.as_utf16().starts_with(PREFIX))
 }
 
 /// Any managed object as its `Il2CppObject` header, for calls by name.

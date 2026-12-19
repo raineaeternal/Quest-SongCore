@@ -163,7 +163,7 @@ fn start_level_was_selected_invoke() {
         is_wip: false,
         level_id,
         hash: String::new(),
-        custom_level: songs::level_by_object(beatmap_level),
+        custom_level: songs::by_object(beatmap_level),
         characteristic_name: None,
     };
     if args.custom_level.is_some() {

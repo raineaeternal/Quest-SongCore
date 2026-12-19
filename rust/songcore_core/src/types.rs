@@ -7,7 +7,7 @@
 //! same il2cpp classes, so quest-hook accepts them wherever the game takes
 //! the enums.
 
-use quest_hook::libil2cpp::{GenericCache, Gc, Il2CppClass, Il2CppString, unsafe_impl_value_type};
+use quest_hook::libil2cpp::{Gc, Il2CppString, unsafe_impl_value_type};
 
 macro_rules! int_enum {
     ($name:ident => $namespace:literal . $class:literal) => {
@@ -59,43 +59,6 @@ impl BeatmapKey {
             .unwrap_or_default()
     }
 }
-
-fn value_tuple<G: quest_hook::libil2cpp::Generics + 'static>(
-    cache: &'static GenericCache<Il2CppClass>,
-    name: &str,
-) -> &'static Il2CppClass {
-    cache.get::<G>(|| {
-        Il2CppClass::find("System", name)
-            .and_then(|class| class.make_generic::<G>().ok().flatten())
-            .unwrap_or_else(|| panic!("System.{name} could not be instantiated"))
-    })
-}
-
-/// `ValueTuple<BeatmapCharacteristic, BeatmapDifficulty>`.
-#[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct CharacteristicDifficulty {
-    pub characteristic: Characteristic,
-    pub difficulty: Difficulty,
-}
-unsafe_impl_value_type!(in quest_hook::libil2cpp for CharacteristicDifficulty => "System" . "ValueTuple`2" {
-    static CLASS: GenericCache<Il2CppClass> = GenericCache::new();
-    value_tuple::<(Characteristic, Difficulty)>(&CLASS, "ValueTuple`2")
-});
-
-/// `ValueTuple<GameplayType, BeatmapCharacteristic, BeatmapDifficulty>`, the
-/// key of `BeatmapLevel`'s basic data.
-#[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct BasicDataKey {
-    pub gameplay_type: GameplayType,
-    pub characteristic: Characteristic,
-    pub difficulty: Difficulty,
-}
-unsafe_impl_value_type!(in quest_hook::libil2cpp for BasicDataKey => "System" . "ValueTuple`3" {
-    static CLASS: GenericCache<Il2CppClass> = GenericCache::new();
-    value_tuple::<(GameplayType, Characteristic, Difficulty)>(&CLASS, "ValueTuple`3")
-});
 
 /// Reinterprets a pointer to a generic instance over a mirror type as the
 /// bs_cordl instance over the enum it mirrors. Both name the same il2cpp
