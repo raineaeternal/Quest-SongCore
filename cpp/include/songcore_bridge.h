@@ -31,11 +31,7 @@ struct sc_level_args {
 };
 
 extern "C" {
-// SongCore state and types that only have a C++ interface.
-bool sc_is_custom_level_pack(Il2CppObject* object);
-// Returns whether the override is active and sets `one_saber` if so.
-bool sc_one_saber_override(bool* one_saber);
-void sc_note_spawn_lines(bool* level_is_custom, bool* show_lines);
+// What only C++ can do, because it works with SongCore's own custom types.
 
 // Looks up a characteristic by serialized name, custom ones included.
 bool sc_characteristic(void* characteristics, char const* name, size_t length, int32_t* value, bool* rotates);

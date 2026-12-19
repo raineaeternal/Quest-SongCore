@@ -9,7 +9,7 @@
 | `rust/song_load_rs` | Beatmap sources, hashing, audio length, level files, finding and looking up levels, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
 | `rust/songcore_qmod` | The mod, `libsongcore.so`: startup, the song list, level loading, hooks, il2cpp and the C ABI. |
 | `rust/songcore_qmod/build.rs` | Compiles `cpp` and links it into the mod. |
-| `cpp/src/RustBridge.cpp` | Most of the few C++ functions Rust calls. |
+| `cpp/src/RustBridge.cpp` | The C++ functions Rust calls, kept few: those whose types are SongCore custom types that cannot cross the FFI. |
 | `cpp/src/Compat.cpp` | The C++ API over state that Rust owns. |
 
 ## Beatmap sources
@@ -81,9 +81,10 @@ Hooks use [quest-hook-rs](https://github.com/QuestPackageManager/quest-hook-rs) 
 installs. A mismatch logs `Failed to install Rust hook <name>` and leaves the method
 alone, so check the log after a game update.
 
-A hook types only what it reads, plus interface parameters. Forwarded classes, strings and
-arrays are `Il2CppObject`, which the check accepts for them. The note spawn lines hook calls
-`flamingo_rs` itself, because quest-hook-rs cannot mark a hook final.
+Hooks type every parameter and result with its `bs_cordl` type, forwarded ones included, so the
+check compares the whole signature against the game's. SongCore's own classes are the exception:
+they are not in `bs_cordl`, so Rust looks those classes up by name. The note spawn lines hook
+calls `flamingo_rs` itself, because quest-hook-rs cannot mark a hook final.
 
 ## `bs_cordl`
 
@@ -123,6 +124,12 @@ Where Rust owns the state, the C++ API only forwards to it, and Rust code uses t
 | `API::PlayButton` | `api::play_button` |
 | `API::Loading`: refreshing, deleting and getting levels | `songs` |
 | `API::Loading`: level paths | `config` |
+| What the level forces on gameplay (`Overrides::OneSaberOverride` and `RotationSpawnLinesOverride`) | `overrides` |
+
+The two overrides keep their C++ Zenject bindings, because C++ has to read the custom save data,
+but those bindings hold nothing: as the scene is set up they push what the level's save data says
+to Rust through `songcore_rs_one_saber_override` and `songcore_rs_note_spawn_lines`, and the Rust
+hooks read Rust's own copy.
 
 `cpp/src/Compat.cpp` holds these shims. `API::Loading` is in `SongCore.cpp` and `RuntimeSongLoader.cpp`.
 The API returns spans of `std::string` and runs C++ events,

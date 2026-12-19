@@ -37,6 +37,14 @@ bool songcore_rs_capability_is_registered(char const* capability, size_t length)
 void songcore_rs_play_button_disable(char const* mod_id, size_t mod_id_length, char const* reason, size_t reason_length);
 void songcore_rs_play_button_enable(char const* mod_id, size_t mod_id_length);
 
+// What the level being played forces on the gameplay scene. Rust owns this
+// state; the C++ Zenject bindings in cpp/src/Overrides push what the level's
+// save data says once as the scene is set up, and the Rust hooks read it.
+// `active` is false when no level overrides the saber count. The lines always
+// show for a level that is not custom, as in the base game.
+void songcore_rs_one_saber_override(bool active, bool one_saber);
+void songcore_rs_note_spawn_lines(bool level_is_custom, bool show_lines);
+
 // The game objects level loading needs, none of them null.
 struct songcore_rs_loader {
     void* sprites;         // GlobalNamespace::SpriteAsyncLoader

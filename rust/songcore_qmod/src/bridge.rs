@@ -68,12 +68,6 @@ impl CSong {
 }
 
 unsafe extern "C" {
-    /// `object` must be null or a live il2cpp object.
-    pub fn sc_is_custom_level_pack(object: *mut Il2CppObject) -> bool;
-    /// Returns whether the override is active and sets `one_saber` if so.
-    pub fn sc_one_saber_override(one_saber: *mut bool) -> bool;
-    pub fn sc_note_spawn_lines(level_is_custom: *mut bool, show_lines: *mut bool);
-
     /// Looks up a characteristic by serialized name, custom ones included.
     pub fn sc_characteristic(
         characteristics: Gc<Il2CppObject>,

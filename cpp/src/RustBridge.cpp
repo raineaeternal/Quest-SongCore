@@ -1,40 +1,22 @@
+// The C++ that Rust calls because it builds or reads SongCore's own custom
+// types, which cannot cross the FFI. Anything Rust can do or own itself, it
+// does: see overrides.rs and the class checks in hooks.rs.
+
 #include "songcore_bridge.h"
 
 #include "Characteristics.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
-#include "SongLoader/CustomLevelPack.hpp"
 #include "SongLoader/SaveDataFactory.hpp"
 #include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
 #include "GlobalNamespace/FileSystemPreviewMediaData.hpp"
 #include "Utils/Guard.hpp"
-#include "logging.hpp"
 
 #include <string_view>
-
-extern bool OneSaberOverrideActive;
-extern bool OneSaberOverrideForceOneSaber;
-extern bool NoteSpawnLinesOverrideLevelIsCustom;
-extern bool NoteSpawnLinesOverrideShowLines;
 
 using namespace SongCore::CustomJSONData;
 using SongCore::SongLoader::CustomBeatmapLevel;
 
 extern "C" {
-bool sc_is_custom_level_pack(Il2CppObject* object) {
-    auto klass = i2c::class_of<SongCore::SongLoader::CustomLevelPack*>();
-    return object && klass && i2c::functions::class_is_assignable_from(klass, object->klass);
-}
-
-bool sc_one_saber_override(bool* one_saber) {
-    if (OneSaberOverrideActive) *one_saber = OneSaberOverrideForceOneSaber;
-    return OneSaberOverrideActive;
-}
-
-void sc_note_spawn_lines(bool* level_is_custom, bool* show_lines) {
-    *level_is_custom = NoteSpawnLinesOverrideLevelIsCustom;
-    *show_lines = NoteSpawnLinesOverrideShowLines;
-}
-
 bool sc_characteristic(void* characteristics, char const* name, size_t length, int32_t* value, bool* rotates) {
     return Guard("Looking up a characteristic", [&] {
         auto info = static_cast<SongCore::Characteristics*>(characteristics)->GetCharacteristicBySerializedName({name, length});

@@ -7,6 +7,7 @@ mod ffi;
 mod hooks;
 mod loader;
 mod logging;
+mod overrides;
 mod songs;
 mod startup;
 mod utils;

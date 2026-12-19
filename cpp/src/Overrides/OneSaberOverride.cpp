@@ -7,14 +7,11 @@
 
 DEFINE_TYPE(SongCore::Overrides, OneSaberOverride);
 
-// Read by the Rust SaberManager.Start hook through sc_one_saber_override.
-bool OneSaberOverrideActive = false;
-bool OneSaberOverrideForceOneSaber = false;
-
 namespace SongCore::Overrides {
 
     void OneSaberOverride::ctor(Zenject::DiContainer* container, SongCore::Characteristics* characteristics) {
-        OneSaberOverrideActive = false;
+        // Rust owns what the hooks read, so push what this level says. See rust/songcore_qmod/src/overrides.rs.
+        songcore_rs_one_saber_override(false, false);
 
         if (songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE)) return;
 
@@ -35,11 +32,10 @@ namespace SongCore::Overrides {
         auto& difficultyData = difficultyDataOpt->get();
         if (!difficultyData.oneSaber.has_value()) return;
 
-        OneSaberOverrideActive = true;
-        OneSaberOverrideForceOneSaber = difficultyData.oneSaber.value();
+        songcore_rs_one_saber_override(true, difficultyData.oneSaber.value());
     }
 
     void OneSaberOverride::Dispose() {
-        OneSaberOverrideActive = false;
+        songcore_rs_one_saber_override(false, false);
     }
 }

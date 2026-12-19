@@ -1,29 +1,36 @@
 //! The self-contained hooks. The rest are in `cpp/src/Hooks`.
 //!
-//! `bs_cordl` types appear only where a hook reads something. Arguments that
-//! are only forwarded and are classes, strings or arrays are `Il2CppObject`,
-//! which quest-hook's signature check accepts for them.
+//! Every parameter and result uses its `bs_cordl` type, even when it is only
+//! forwarded, so quest-hook's install-time check compares the whole signature
+//! against the game's. SongCore's own classes are the exception: `bs_cordl`
+//! has none, so those are looked up by name.
 // Parameter counts come from the game's methods.
 #![allow(clippy::too_many_arguments)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use bs_cordl::Analytics::Model::TelemetryModel;
+use bs_cordl::BeatGames::Analytics::AnalyticsEventsDispatcher;
+use bs_cordl::BeatGames::Analytics::Events::TelemetryEventSender;
 use bs_cordl::BeatmapSaveDataVersion2_6_0AndEarlier::{BeatmapSaveData, EventData};
 use bs_cordl::GlobalNamespace::{
-    AnnotatedBeatmapLevelCollectionCell, BeatmapKey, BeatmapLevel,
-    BeatmapObjectSpawnMovementData_NoteJumpValueType, IEntitlementModel, IReadonlyBeatmapData,
-    LevelBar, SaberManager, SaberManager_InitData, SaberType, VariableMovementDataProvider,
+    AnnotatedBeatmapLevelCollectionCell, BeatLineManager, BeatmapKey, BeatmapLevel,
+    BeatmapLevelPack, BeatmapObjectSpawnMovementData_NoteJumpValueType, EnvironmentInfoSO,
+    GameplayModifiers, IEntitlementModel, IReadonlyBeatmapData, LevelBar, NoteController,
+    PlayerSpecificSettings, SaberManager, SaberManager_InitData, SaberType,
+    VariableMovementDataProvider,
 };
 use bs_cordl::UnityEngine::{Mathf, Vector3};
 use flamingo_rs::{HookBuilder, HookName, Instruction};
 use log::{error, info};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppClass, Il2CppObject, Il2CppString, WrapRaw, write_barrier};
+use quest_hook::libil2cpp::{
+    Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, Type, WrapRaw, write_barrier,
+};
 
-use crate::bridge::{sc_is_custom_level_pack, sc_note_spawn_lines, sc_one_saber_override};
-
-type AnyObject = Gc<Il2CppObject>;
+use crate::overrides;
 
 macro_rules! install {
     ($($hook:ident),* $(,)?) => {$(
@@ -57,7 +64,7 @@ pub fn install() {
 }
 
 // Telemetry: every replacement does nothing. `#[hook]` only treats a
-// parameter as the receiver when it is named `this`, hence the `allow`s.
+// parameter named `this` as the receiver, hence the `allow`s.
 
 #[hook(
     "BeatGames.Analytics.Events",
@@ -66,26 +73,31 @@ pub fn install() {
 )]
 #[allow(unused_variables)]
 fn send_telemetry_event(
-    this: &mut Il2CppObject,
-    _event_name: AnyObject,
-    _event_family: AnyObject,
-    _string_value: AnyObject,
+    this: &mut TelemetryEventSender,
+    _event_name: Gc<Il2CppString>,
+    _event_family: Gc<Il2CppString>,
+    _string_value: Gc<Il2CppString>,
     _int_value: i32,
     _duration_ms: i32,
-    _tags: AnyObject,
+    _tags: Gc<Il2CppArray<Gc<Il2CppString>>>,
 ) {
 }
 
 #[hook("Analytics.Model", "TelemetryModel", "SendAppLoadingEvent")]
 #[allow(unused_variables)]
-fn send_app_loading_event(this: &mut Il2CppObject, _event_name: AnyObject, _duration_ms: i32) {}
+fn send_app_loading_event(
+    this: &mut TelemetryModel,
+    _event_name: Gc<Il2CppString>,
+    _duration_ms: i32,
+) {
+}
 
 #[hook("Analytics.Model", "TelemetryModel", "SendLevelLoadingEvent")]
 #[allow(unused_variables)]
 fn send_level_loading_event(
-    this: &mut Il2CppObject,
-    _event_name: AnyObject,
-    _level_key: AnyObject,
+    this: &mut TelemetryModel,
+    _event_name: Gc<Il2CppString>,
+    _level_key: Gc<Il2CppString>,
     _duration_ms: i32,
     _int_value: i32,
 ) {
@@ -93,7 +105,7 @@ fn send_level_loading_event(
 
 #[hook("Analytics.Model", "TelemetryModel", "SetEventDispatcher")]
 #[allow(unused_variables)]
-fn set_event_dispatcher(this: &mut Il2CppObject, _dispatcher: AnyObject) {}
+fn set_event_dispatcher(this: &mut TelemetryModel, _dispatcher: Gc<AnalyticsEventsDispatcher>) {}
 
 static BYPASS_OBSTACLE_MERGING: AtomicBool = AtomicBool::new(false);
 
@@ -109,9 +121,9 @@ fn create_transformed_beatmap_data(
     data: Gc<IReadonlyBeatmapData>,
     key: BeatmapKey,
     level: Gc<BeatmapLevel>,
-    modifiers: AnyObject,
-    settings: AnyObject,
-    environment: AnyObject,
+    modifiers: Gc<GameplayModifiers>,
+    settings: Gc<PlayerSpecificSettings>,
+    environment: Gc<EnvironmentInfoSO>,
     screen_displacement: bool,
 ) -> Gc<IReadonlyBeatmapData> {
     BYPASS_OBSTACLE_MERGING.store(is_custom_level(level), Ordering::Relaxed);
@@ -144,10 +156,7 @@ fn level_bar_on_destroy(this: &mut LevelBar) {
         return;
     };
     let mut media = level.previewMediaData;
-    let media = AnyObject::new(media.get_pointer_mut().cast());
-    if let Some(media) = Option::<&mut Il2CppObject>::from(media) {
-        unload_cover_sprite(media);
-    }
+    unload_cover_sprite(&mut media);
 }
 
 /// Calls `IPreviewMediaData.UnloadCoverSprite` on `media`. It goes through the
@@ -172,6 +181,16 @@ fn unload_cover_sprite(media: &mut Il2CppObject) {
     }
 }
 
+/// Whether `pack` is a `SongCore::SongLoader::CustomLevelPack`.
+fn is_custom_level_pack(pack: Gc<BeatmapLevelPack>) -> bool {
+    let Some(pack) = pack.as_ref() else {
+        return false;
+    };
+    // custom-types registers its classes under the stringified C++ namespace.
+    Il2CppClass::find("SongCore::SongLoader", "CustomLevelPack")
+        .is_some_and(|level_pack| level_pack.is_assignable_from(pack.class()))
+}
+
 /// Hides the download icon on SongCore's packs.
 #[hook("", "AnnotatedBeatmapLevelCollectionCell", "RefreshAvailabilityAsync")]
 fn refresh_availability(
@@ -180,9 +199,7 @@ fn refresh_availability(
 ) {
     refresh_availability.original(this, entitlement_model);
 
-    let mut pack = this._beatmapLevelPack;
-    // SAFETY: `pack` is null or a live object.
-    if unsafe { sc_is_custom_level_pack(pack.get_pointer_mut().cast()) }
+    if is_custom_level_pack(this._beatmapLevelPack)
         && let Err(error) = this.SetDownloadIconVisible(false)
     {
         error!("SetDownloadIconVisible failed: {error:?}");
@@ -231,9 +248,7 @@ fn convert_pre_v2_5(this: &mut BeatmapSaveData) {
 /// Applies a map's one saber override before the sabers are set up.
 #[hook("", "SaberManager", "Start")]
 fn saber_manager_start(this: &mut SaberManager) {
-    let mut one_saber = false;
-    // SAFETY: the out-pointer is valid for the call.
-    if unsafe { sc_one_saber_override(&mut one_saber) }
+    if let Some(one_saber) = overrides::one_saber()
         && let Some(current) = this._initData.as_ref()
     {
         #[allow(clippy::needless_match)] // `SaberType` is not `Copy`
@@ -305,54 +320,73 @@ fn movement_manual_update(this: &mut VariableMovementDataProvider, song_time: f3
 
 // Note spawn lines. quest-hook cannot mark a hook final, so this one
 // goes to flamingo directly. Final makes it run after other mods' hooks.
+//
+// This hook skips the original when a map hides its rotation spawn lines,
+// and an early return cuts off everything closer to the original than the
+// hook that returns. As a final hook, the closest to it, this one's early
+// return can therefore only ever skip the game's own method, never another
+// mod's hook on it. flamingo calls this placement `final`, and exposes it
+// as `HookBuilder::final_hook`. quest-hook has no equivalent: its `before`
+// and `after` order a hook against named ones already installed, not
+// against every hook, including ones installed later.
 
-/// Trampoline to the original method.
-static NOTE_WAS_SPAWNED: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+/// What flamingo calls: `BeatLineManager.HandleNoteWasSpawned`. A `Gc` is
+/// a plain pointer, so this has the machine signature the game calls with.
+/// The original is unsafe to call, as quest-hook treats every original.
+type HandleNoteWasSpawned =
+    unsafe extern "C" fn(this: Gc<BeatLineManager>, note: Gc<NoteController>);
 
-type NoteWasSpawned = extern "C" fn(*mut c_void, *mut c_void);
+/// Trampoline to the original method, set once at install.
+static ORIGINAL: OnceLock<HandleNoteWasSpawned> = OnceLock::new();
 
-extern "C" fn note_was_spawned(this: *mut c_void, note: *mut c_void) {
-    let (mut custom, mut show) = (false, false);
-    // SAFETY: both out-pointers are valid for the call.
-    unsafe { sc_note_spawn_lines(&mut custom, &mut show) };
+extern "C" fn note_was_spawned(this: Gc<BeatLineManager>, note: Gc<NoteController>) {
+    let (custom, show) = overrides::note_spawn_lines();
     if custom && !show {
         return;
     }
-    let original = NOTE_WAS_SPAWNED.load(Ordering::Acquire);
-    if !original.is_null() {
-        // SAFETY: the trampoline has the hooked method's signature.
-        let original = unsafe { std::mem::transmute::<*mut c_void, NoteWasSpawned>(original) };
-        original(this, note);
+    if let Some(original) = ORIGINAL.get() {
+        // SAFETY: the trampoline has the hooked method's signature, and the
+        // game would have run the original itself had we not hooked it.
+        unsafe { original(this, note) };
     }
 }
 
+/// Installs the hook, and sets `ORIGINAL` to the trampoline.
+/// We do this since quest-hook cannot mark a hook final, so we use flamingo directly.
+/// TODO: Consider adding a `final_hook` option to quest-hook's `HookBuilder`.
 fn install_note_was_spawned() {
-    let method = Il2CppClass::find("", "BeatLineManager").and_then(|class| {
-        class
-            .find_method_callee::<&mut Il2CppObject, (AnyObject,), ()>("HandleNoteWasSpawned")
-            .ok()
-    });
-    let Some(target) = method.and_then(|method| method.raw().methodPointer) else {
+    // TODO: `Type::class()` panics if the class is ever missing, while the
+    // #[hook] installs only log. Decide later whether this one should too.
+    let Some(target) = BeatLineManager::class()
+        .find_method_callee::<&mut BeatLineManager, (Gc<NoteController>,), ()>(
+            "HandleNoteWasSpawned",
+        )
+        .ok()
+        .and_then(|method| method.raw().methodPointer)
+    else {
         error!("Failed to find BeatLineManager.HandleNoteWasSpawned");
         return;
     };
     let Ok(name) = HookName::namespaced("songcore", "note_was_spawned") else {
         return;
     };
+    let hook = note_was_spawned as HandleNoteWasSpawned;
     // SAFETY: the signature was checked against the method above.
     let installed = unsafe {
-        HookBuilder::new().name(name).final_hook(true).install(
-            target as *mut Instruction,
-            note_was_spawned as NoteWasSpawned as *mut c_void,
-        )
+        HookBuilder::new()
+            .name(name)
+            .final_hook(true)
+            .install(target as *mut Instruction, hook as *mut c_void)
     };
     match installed {
-        Ok(hook) => {
-            if let Some(original) = hook.original() {
-                NOTE_WAS_SPAWNED.store(original.cast_mut().cast(), Ordering::Release);
+        Ok(installed) => {
+            if let Some(original) = installed.original() {
+                // SAFETY: the trampoline has the hooked method's signature.
+                let original: HandleNoteWasSpawned = unsafe { std::mem::transmute(original) };
+                let _ = ORIGINAL.set(original);
             }
             // Dropping the handle would uninstall the hook.
-            std::mem::forget(hook);
+            std::mem::forget(installed);
             info!("Installed Rust hook note_was_spawned");
         }
         Err(error) => error!("Failed to install Rust hook note_was_spawned: {error}"),

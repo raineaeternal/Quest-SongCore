@@ -5,25 +5,22 @@
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
 #include "Characteristics.hpp"
+#include "songcore_rs.h"
 
 DEFINE_TYPE(SongCore::Overrides, RotationSpawnLinesOverride);
-
-// Read by the Rust note spawn lines hook through sc_note_spawn_lines.
-bool NoteSpawnLinesOverrideLevelIsCustom = false;
-bool NoteSpawnLinesOverrideShowLines = false;
 
 namespace SongCore::Overrides {
 
     void RotationSpawnLinesOverride::ctor(Zenject::DiContainer* container, SongCore::Characteristics* characteristics) {
-        NoteSpawnLinesOverrideLevelIsCustom = false;
-        NoteSpawnLinesOverrideShowLines = true;
+        // Rust owns what the hooks read, so push what this level says. See rust/songcore_qmod/src/overrides.rs.
+        songcore_rs_note_spawn_lines(false, true);
 
         auto sceneSetupData = container->TryResolve<GlobalNamespace::GameplayCoreSceneSetupData*>();
         if (!sceneSetupData) return;
 
         auto customLevel = i2c::try_cast<SongLoader::CustomBeatmapLevel*>(sceneSetupData->beatmapLevel);
         if (!customLevel) return;
-        NoteSpawnLinesOverrideLevelIsCustom = true;
+        songcore_rs_note_spawn_lines(true, true);
 
         auto customSaveDataInfoOpt = customLevel->CustomSaveDataInfo;
         if (!customSaveDataInfoOpt) return;
@@ -36,11 +33,10 @@ namespace SongCore::Overrides {
         if (!levelDetailsOpt.has_value()) return;
 
         auto& levelDetails = levelDetailsOpt->get();
-        NoteSpawnLinesOverrideShowLines = levelDetails.showRotationNoteSpawnLines.value_or(true);
+        songcore_rs_note_spawn_lines(true, levelDetails.showRotationNoteSpawnLines.value_or(true));
     }
 
     void RotationSpawnLinesOverride::Dispose() {
-        NoteSpawnLinesOverrideLevelIsCustom = false;
-        NoteSpawnLinesOverrideShowLines = true;
+        songcore_rs_note_spawn_lines(false, true);
     }
 }

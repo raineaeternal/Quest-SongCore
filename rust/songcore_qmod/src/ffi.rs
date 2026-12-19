@@ -17,6 +17,7 @@ use song_load_rs::level::{self, LevelFiles};
 use crate::api::{capabilities, play_button};
 use crate::config::{CONFIG, Config};
 use crate::loader::{self, CACHE, Loader};
+use crate::overrides;
 use crate::songs::{self, Done, Host, Level};
 
 type TextSink = extern "C" fn(context: *mut c_void, text: *const u16, length: usize);
@@ -299,6 +300,16 @@ pub unsafe extern "C" fn songcore_rs_play_button_disable(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_play_button_enable(mod_id: *const u8, mod_id_length: usize) {
     play_button::enable(unsafe { bytes(mod_id, mod_id_length) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_one_saber_override(active: bool, one_saber: bool) {
+    overrides::set_one_saber(active, one_saber);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_note_spawn_lines(level_is_custom: bool, show_lines: bool) {
+    overrides::set_note_spawn_lines(level_is_custom, show_lines);
 }
 
 /// Called with `context` once, from another thread, when the work is done.
