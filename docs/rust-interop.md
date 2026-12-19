@@ -5,12 +5,14 @@
 | Path | Contents |
 | --- | --- |
 | `cpp` | The C++ that Rust needs: mod entry points, the bridge and its headers. |
-| `shared` | The public C++ API. Its path is part of the published package. |
-| `rust/song_load_rs` | Hashing and audio length. No il2cpp, so it is tested on a PC. |
+| `shared` | The public C ABI, one header per area. Its path is part of the published package. |
+| `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
 | `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
-| `rust/songcore_ui` | UI bindings. No UI class is ported yet. |
-| `rust/songcore` | Hooks, entry points, and the one static library that links the rest. |
-| `rust/songcore.cmake` | Builds the Rust library and links it into the mod. |
+| `rust/songcore_core` | Level loader, song loader, characteristics, capabilities, play button and level select. |
+| `rust/songcore_ui` | The UI: buttons, modals, progress bar, icons and pack navigation. |
+| `rust/songcore` | Hooks, Zenject services, the C ABI, entry points, and the one static library that links the rest. |
+| `rust/songcore.cmake` | Builds the Rust library, links it into the mod and exports the C ABI. |
+| `rust/exports.map` | The symbols the mod exports: `setup`, `late_load` and `songcore_*`. |
 | `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types` and BSML. |
 
 ## Reference
@@ -50,29 +52,57 @@ hooks on the same method. PC builds use `retour`. The note spawn lines hook call
 those once from data Rust passes in. A Rust class needs no C++ of its own. BSML stays a
 C++ library with a small function in the bridge for each thing Rust needs from it.
 
-The bridge supports classes deriving from `System.Object`, private reference fields, and
-`void` methods. Value-type fields, return values, coroutines and destructors need adding
-for the other UI classes.
+The bridge supports classes deriving from `System.Object`, reference fields, and methods
+that take references, `int` or `bool` and return nothing, a `bool` or a reference. Add an
+invoker in `rust/songcore_il2cpp/src/class.rs` for any other shape.
 
 Rules:
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
 - Store references with `sc_store_reference`, which applies the write barrier.
-- Run `custom_types::Register::AutoRegister` after registering Rust classes. `main.cpp`
-  does not call it, because there are none yet.
-- The public API in `shared/` stays C++, because other mods link against it.
+- Rust classes register with `register_now` at `late_load`, after `main.cpp` runs
+  `custom_types::Register::AutoRegister` and `BSML::Init`.
+- Do not hold a state lock across `bsml::parse`. BSML calls back into the host class.
+
+## Services
+
+`rust/songcore/src/services.rs` registers one Zenject class per location:
+`SongCore.AppService`, `SongCore.MenuService` and `SongCore.GameCoreService`. Each runs
+the parts of the C++ services it replaces in the C++ binding order, because Zenject
+constructs, initializes and ticks in binding order.
+
+## Public API
+
+The headers in `shared/` are a C ABI. They replace the C++ `SongCore::API` headers, so mods
+that used those headers must move to them. `rust/songcore/src/api.rs` implements them. Keep
+the headers and that file the same.
+
+| Header | Contents |
+| --- | --- |
+| `songcore.h` | Includes all the others. |
+| `common.h` | `songcore_str`, `songcore_event_kind` and the string visitor. |
+| `capabilities.h` | Capabilities. |
+| `play_button.h` | Mods that disable the play button. |
+| `characteristics.h` | Custom characteristics. |
+| `levels.h` | `songcore_level` and `songcore_completion`. |
+| `loading.h` | Refreshing, deleting, finding levels and level paths. |
+| `level_select.h` | The level selected event. |
+
+Each header includes what it needs, so a mod can include only the headers it uses.
+
+- A `songcore_level` is a reference-counted loaded level. Callbacks borrow it. The
+  `songcore_level_by_*` functions return a held level. Release it with
+  `songcore_level_release`.
+- Strings are UTF-8 `songcore_str` values with a length and no terminator.
+- An event function returns a subscription handle. Give it to the matching `songcore_off_*`
+  function to unsubscribe.
+- The level details are the raw `Info.dat` text from `songcore_level_info`. The C++ API
+  gave parsed save data instead.
 
 ## Port status
 
-The mod does not load songs yet, and it exports none of the API declared in `shared/`.
-
-| Ported | Not ported |
-| --- | --- |
-| Level hashing, Ogg and WAV length | Level loading, song loader, cache, config |
-| Telemetry, obstacle merging, cover release, legacy BPM events hooks | Download icon and all other hooks |
-| Note spawn lines hook, which hides nothing until the save data is ported | The map's `showRotationNoteSpawnLines` setting |
-| | UI, overrides, characteristics, capabilities, public API |
+Everything on `main` is ported. Nothing that uses il2cpp has run on a headset yet.
 
 ## Building and checking
 
