@@ -5,9 +5,8 @@ namespace SongCore::CustomJSONData {
     struct CustomBeatmapLevelSaveDataV4;
 }
 namespace SongCore::Utils {
-    enum class ScanError { FileNotFound, InvalidOggPageMagic, NotVorbisStream, InvalidIdentificationHeader, StreamNotFoundAtEnd, SeekFailed };
-    std::expected<float, ScanError> GetLengthFromOggVorbis(std::filesystem::path path);
-    float GetLengthFromWavRiff(std::filesystem::path const& path);
+    // Ogg, then WAV, as GetLengthForLevel tries them.
+    std::optional<float> GetSongLength(std::filesystem::path const& path);
     std::optional<std::string> GetCustomLevelHash(std::filesystem::path const& levelPath, CustomJSONData::CustomLevelInfoSaveDataV2* saveData);
     std::optional<std::string> GetCustomLevelHash(std::filesystem::path const& levelPath, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData);
 }

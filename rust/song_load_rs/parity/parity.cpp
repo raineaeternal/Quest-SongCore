@@ -80,6 +80,14 @@ static Bytes wavCase() {
     return file;
 }
 
+// GetLengthForLevel: Ogg, then WAV if that is non-negative.
+static std::optional<float> songLength(fs::path const& file) {
+    if (auto ogg = SongCore::Utils::GetLengthFromOggVorbis(file)) return *ogg;
+    float wav = SongCore::Utils::GetLengthFromWavRiff(file);
+    if (wav >= 0 && !std::isnan(wav)) return wav;
+    return std::nullopt;
+}
+
 #ifdef __aarch64__
 using SongCore::Utils::SHA1_NEON;
 #endif
@@ -100,14 +108,15 @@ int main() {
     fs::create_directories(root);
 
     fs::path audioFile = root / "song";
+    auto compareLength = [&](char const* what, int i) {
+        auto a = songLength(audioFile);
+        auto b = SongCoreRust::Utils::GetSongLength(audioFile);
+        check(a.has_value() == b.has_value() && (!a || sameFloat(*a, *b)), what, i);
+        outcomes[std::string(what) + (a ? " length" : " rejected")]++;
+    };
     for (int i = 0; i < 4000; i++) {
         write(audioFile, oggCase());
-        auto a = SongCore::Utils::GetLengthFromOggVorbis(audioFile);
-        auto b = SongCoreRust::Utils::GetLengthFromOggVorbis(audioFile);
-        bool same = a.has_value() == b.has_value() &&
-                    (a ? sameFloat(*a, *b) : int(a.error()) == int(b.error()));
-        check(same, "ogg", i);
-        outcomes[a ? "ogg length" : "ogg error " + std::to_string(int(a.error()))]++;
+        compareLength("ogg", i);
     }
 
     for (int i = 0; i < 2000; i++) {
@@ -117,10 +126,7 @@ int main() {
         if (chance(5)) wav.replace(34, 2, le(int16_t(pick(8))));
 #endif
         write(audioFile, wav);
-        float a = SongCore::Utils::GetLengthFromWavRiff(audioFile);
-        float b = SongCoreRust::Utils::GetLengthFromWavRiff(audioFile);
-        check(sameFloat(a, b), "wav", i);
-        outcomes[a == -1 ? "wav rejected" : "wav length"]++;
+        compareLength("wav", i);
     }
 
     for (int i = 0; i < 1500; i++) {

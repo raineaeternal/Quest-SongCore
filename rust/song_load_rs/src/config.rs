@@ -1,4 +1,4 @@
-//! SongCore's settings, `src/config.cpp` on `main`.
+//! SongCore's settings. `songcore_core::state` holds the loaded copy.
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -10,8 +10,7 @@ pub const LEVEL_PATH: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongC
 pub const WIP_LEVEL_PATH: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels";
 
-/// The keys and their order are those the C++ config used, so existing files
-/// still load and saved ones look the same.
+/// The keys are those the C++ config used, so existing files still load.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -29,6 +28,8 @@ pub struct Config {
     pub root_custom_level_paths: Vec<PathBuf>,
     #[serde(rename = "RootCustomWIPLevelPaths")]
     pub root_custom_wip_level_paths: Vec<PathBuf>,
+    /// Where temporary files go, in a `SongCore` folder of their own.
+    pub temporary_folder: PathBuf,
 }
 
 impl Default for Config {
@@ -47,14 +48,16 @@ impl Default for Config {
                 WIP_LEVEL_PATH.into(),
                 "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongLoader/CustomWIPLevels".into(),
             ],
+            // The game's own cache folder. `std::env::temp_dir` can be
+            // `/data/local/tmp`, which apps cannot write to.
+            temporary_folder: "/data/data/com.beatgames.beatsaber/cache".into(),
         }
     }
 }
 
 impl Config {
     /// Reads `file`, with the defaults for missing settings. `Err` if it is not
-    /// valid or a setting has the wrong type; then every setting is the default.
-    /// A missing file is not an error.
+    /// valid or a setting has the wrong type. A missing file is not an error.
     pub fn load(file: &Path) -> io::Result<Self> {
         match fs::read_to_string(file) {
             Ok(text) => serde_json::from_str(&text).map_err(io::Error::from),
@@ -65,17 +68,9 @@ impl Config {
 
     /// Writes every setting to `file`.
     pub fn save(&self, file: &Path) -> io::Result<()> {
-        fs::write(file, self.to_json())
-    }
-
-    /// Pretty printed with four spaces, as the C++ wrote it.
-    pub fn to_json(&self) -> String {
-        let mut out = Vec::new();
-        let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-        let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
-        self.serialize(&mut serializer)
-            .expect("the config serializes");
-        String::from_utf8(out).expect("serde_json writes UTF-8")
+        serde_json::to_string_pretty(self)
+            .map_err(io::Error::from)
+            .and_then(|text| fs::write(file, text))
     }
 
     /// The folders to load levels from, either the WIP ones or the others.
@@ -112,12 +107,18 @@ impl Config {
         index.map(|index| paths.remove(index)).is_some()
     }
 
-    /// Where new levels go: `GetPreferredCustomLevelPath`.
+    /// Where new levels go.
     pub fn preferred_level_path(&self, wip: bool) -> &Path {
         let default = if wip { WIP_LEVEL_PATH } else { LEVEL_PATH };
         self.level_paths(wip)
             .first()
             .map_or(Path::new(default), PathBuf::as_path)
+    }
+
+    /// Temporary copies of zipped levels. All of it is deleted at startup, so it
+    /// must never be `temporary_folder` itself, which may hold other files.
+    pub fn unpack_folder(&self) -> PathBuf {
+        self.temporary_folder.join("SongCore/Unpacked")
     }
 }
 
@@ -132,9 +133,8 @@ mod tests {
             root_custom_level_paths: vec!["/a".into()],
             ..Config::default()
         };
-        let json = config.to_json();
-        assert!(json.starts_with("{\n    \"customSongNoteColors\": true,\n"));
-        assert!(json.contains("\"RootCustomLevelPaths\": [\n        \"/a\"\n    ],"));
+        let json = serde_json::to_string_pretty(&config).unwrap();
+        assert!(json.starts_with("{\n  \"customSongNoteColors\": true,\n"));
         assert_eq!(serde_json::from_str::<Config>(&json).unwrap(), config);
     }
 

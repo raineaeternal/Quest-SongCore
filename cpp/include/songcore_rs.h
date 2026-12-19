@@ -24,9 +24,8 @@ bool songcore_rs_hash_v4(char const* level, char const* audio,
                          songcore_rs_difficulty_files const* difficulties, size_t count,
                          songcore_rs_missing_file missing, char* out);
 
-// Returns 0 on success, otherwise static_cast<int>(ScanError) + 1.
-int32_t songcore_rs_ogg_length(char const* file, float* seconds);
-float songcore_rs_wav_length(char const* file);
+// Ogg, then WAV. False if the file is neither.
+bool songcore_rs_song_length(char const* file, float* seconds);
 
 #ifdef __cplusplus
 }

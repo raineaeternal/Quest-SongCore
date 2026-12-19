@@ -7,6 +7,7 @@
 pub mod audio;
 pub mod beatmap;
 pub mod cache;
+pub mod color;
 pub mod config;
 pub mod details;
 #[cfg(feature = "parity")]
@@ -15,6 +16,4 @@ pub mod hash;
 pub mod level;
 pub mod library;
 pub mod refresh;
-pub mod text;
 mod utils;
-pub mod version;

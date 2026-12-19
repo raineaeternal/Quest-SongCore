@@ -1,8 +1,6 @@
 // The C++ signatures of the reference, calling into Rust. Built with
 // -DSongCore=SongCoreRust so both implementations link into one program.
 #include "Utils/Hashing.hpp"
-#include "Utils/OggVorbis.hpp"
-#include "Utils/WavRiff.hpp"
 #include "CustomJSONData.hpp"
 #include "logging.hpp"
 #include "songcore_rs.h"
@@ -55,16 +53,9 @@ namespace SongCore::Utils {
         return hash;
     }
 
-    std::expected<float, ScanError> GetLengthFromOggVorbis(std::filesystem::path path) {
+    std::optional<float> GetSongLength(std::filesystem::path const& path) {
         float seconds;
-        auto status = songcore_rs_ogg_length(path.c_str(), &seconds);
-        if (status != 0) return std::unexpected(static_cast<ScanError>(status - 1));
+        if (!songcore_rs_song_length(path.c_str(), &seconds)) return std::nullopt;
         return seconds;
-    }
-
-    float GetLengthFromWavRiff(std::filesystem::path const& path) {
-        auto length = songcore_rs_wav_length(path.c_str());
-        if (length == -1.0f) WARNING("Could not parse wav header from {}", path.string());
-        return length;
     }
 }

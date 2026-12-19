@@ -1,12 +1,12 @@
-//! What level loading needs from a level's files: `BasicVerifyMap`, the hash
-//! and `GetLengthForLevel`.
+//! What level loading needs from a level's files.
 //!
 //! Filenames come from the save data the game has already parsed, so Info.dat
 //! is never parsed a second time.
 
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{LazyLock, RwLock};
 
+use regex::Regex;
 use smallvec::SmallVec;
 
 use crate::audio;
@@ -27,6 +27,21 @@ pub struct LevelFiles<'a> {
     pub difficulties: DifficultyList<'a>,
 }
 
+/// The game enables both color overrides when migrating schemes from before 4.0.1.
+pub fn has_legacy_color_overrides(version: &str) -> bool {
+    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?$")
+            .expect("the pattern is valid")
+    });
+    let Some(version) = VERSION.captures(version) else {
+        return false;
+    };
+    let numbers = version.iter().skip(1).flatten();
+    let numbers: Result<SmallVec<[i32; 4]>, _> =
+        numbers.map(|number| number.as_str().parse()).collect();
+    numbers.is_ok_and(|numbers| numbers[..] < [4, 0, 1][..])
+}
+
 impl LevelFiles<'_> {
     /// The first file Info.dat names that does not exist, under the level's
     /// location.
@@ -41,6 +56,25 @@ impl LevelFiles<'_> {
             .flatten()
             .find(|name| !self.source.has_file(name))
             .map(|name| self.source.get_real_path().join(name))
+    }
+
+    /// Whether an Info.dat is V4 or later. One without a readable version is not.
+    ///
+    /// Like the game, this looks only at the first 50 bytes and allows a single
+    /// digit for the patch. Without a patch, `4.0` is older than `4.0.0`.
+    pub fn is_v4(info: &str) -> bool {
+        static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#""_?version"(?-u:\s)*:(?-u:\s)*"([0-9]+)\.([0-9]+)(?:\.([0-9]?))?""#)
+                .expect("the pattern is valid")
+        });
+        let Some(version) = VERSION.captures(&info[..info.floor_char_boundary(50)]) else {
+            return false;
+        };
+        // "4.0." matches, but its empty patch is not a number.
+        let numbers = version.iter().skip(1).flatten();
+        let numbers: Result<SmallVec<[i32; 4]>, _> =
+            numbers.map(|number| number.as_str().parse()).collect();
+        numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
     }
 
     /// The level hash, from the cache if the files are unchanged. `missing` gets
@@ -88,5 +122,60 @@ pub fn set_length<C: SongCache + ?Sized>(cache: &RwLock<C>, level: &BeatmapSourc
         update_metadata(cache, level, entry.fingerprint, |entry| {
             entry.song_length = Some(duration);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_v4() {
+        for info in [
+            r#"{"version":"4.0.0""#,
+            "\u{feff}{\n  \"version\" : \"4.0.1\",",
+            r#"{"_version":"10.2.3"}"#,
+            r#"{"version":"4.1"}"#,
+        ] {
+            assert!(LevelFiles::is_v4(info), "{info}");
+        }
+        for info in [
+            "",
+            "{}",
+            r#"{"_version":"2.1.0"}"#,
+            r#"{"version":"3.9.9"}"#,
+            r#"{"version":"4.0"}"#,
+            r#"{"version":"4.0."}"#,
+            r#"{"version":"4.0.10"}"#,
+            r#"{"version":"4"}"#,
+            r#"{"version":4.0}"#,
+            r#"{"version":"99999999999.0.0"}"#,
+            r#"{"song":{"title":"a very long title here, then"},"version":"4.0.0"}"#,
+        ] {
+            assert!(!LevelFiles::is_v4(info), "{info}");
+        }
+        // Cutting at 50 bytes must not split a character.
+        assert!(!LevelFiles::is_v4(&"é".repeat(40).replacen('é', "x", 1)));
+    }
+
+    #[test]
+    fn legacy_color_override_versions() {
+        for version in ["4.0", "4.0.0", "4.0.0.9", "3.9.9", "2.0.0"] {
+            assert!(has_legacy_color_overrides(version), "{version}");
+        }
+        for version in [
+            "",
+            "4",
+            "4.0.1",
+            "4.1",
+            "4.0.0.",
+            "-1.0",
+            "+3.0",
+            "4.0.0.0.0",
+            "4.0.0b",
+            "99999999999.0",
+        ] {
+            assert!(!has_legacy_color_overrides(version), "{version}");
+        }
     }
 }

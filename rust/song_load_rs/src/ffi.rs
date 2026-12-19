@@ -5,7 +5,7 @@ use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use crate::audio::{self, ScanError};
+use crate::audio;
 use crate::beatmap::BeatmapSource;
 use crate::hash;
 
@@ -99,31 +99,17 @@ pub unsafe extern "C" fn songcore_rs_hash_v4(
     }
 }
 
-/// Returns 0 and sets `seconds` on success, otherwise a `ScanError` value.
+/// Sets `seconds` and returns true if the file is Ogg Vorbis or WAV.
 ///
 /// # Safety
 /// `file` must be NUL-terminated and `seconds` writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_ogg_length(file: *const c_char, seconds: *mut f32) -> i32 {
+pub unsafe extern "C" fn songcore_rs_song_length(file: *const c_char, seconds: *mut f32) -> bool {
     let length = File::open(unsafe { path(file) })
-        .map_err(|_| ScanError::FileNotFound)
-        .and_then(|mut file| audio::ogg_vorbis_length(&mut file));
-    match length {
-        Ok(length) => {
-            unsafe { *seconds = length };
-            0
-        }
-        Err(error) => error as i32,
+        .ok()
+        .and_then(|mut file| audio::length(&mut file));
+    if let Some(length) = length {
+        unsafe { *seconds = length };
     }
-}
-
-/// # Safety
-/// `file` must be NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_wav_length(file: *const c_char) -> f32 {
-    match File::open(unsafe { path(file) }) {
-        Ok(mut file) => audio::wav_riff_length(&mut file),
-        // The C++ reads a zeroed header, which is not RIFF.
-        Err(_) => -1.0,
-    }
+    length.is_some()
 }
