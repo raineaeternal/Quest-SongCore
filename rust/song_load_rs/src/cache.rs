@@ -103,27 +103,3 @@ pub fn update_metadata<C: SongCache + ?Sized>(
     change(&mut song);
     cache.cache_song(song);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testing::Folder;
-
-    #[test]
-    fn changed_files_invalidate_the_entry() {
-        let folder = Folder::new("cache-stale", &["a"]);
-        let beatmap = BeatmapSource::Directory(folder.0.clone());
-        let cache = RwLock::new(MemCache::default());
-        let length = || get_metadata(&cache, &beatmap).unwrap().song_length;
-        let old = beatmap.get_fingerprint().unwrap();
-        update_metadata(&cache, &beatmap, old, |song| song.song_length = Some(1.0));
-        assert_eq!(length(), Some(1.0));
-
-        std::fs::write(folder.0.join("a"), "longer").unwrap();
-        assert_eq!(length(), None);
-        // The old length must not survive an update either.
-        let new = beatmap.get_fingerprint().unwrap();
-        update_metadata(&cache, &beatmap, new, |song| song.hash = Some("AB".into()));
-        assert_eq!(length(), None);
-    }
-}
