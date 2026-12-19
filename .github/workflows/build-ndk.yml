@@ -72,17 +72,6 @@ jobs:
     - name: Setup Rust
       run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android
 
-    # flamingo_rs's build script runs the legacy CLI, not qpm2.
-    - name: Setup legacy QPM
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        dir="$(mktemp -d)"
-        gh release download v1.5.12 -R QuestPackageManager/QPM.CLI -p qpm-linux-x64.zip -D "$dir"
-        unzip -q "$dir/qpm-linux-x64.zip" -d "$dir/bin"
-        chmod +x "$dir/bin/qpm"
-        echo "$dir/bin" >> "$GITHUB_PATH"
-
     - name: Check Rust matches the C++ implementation
       run: rust/song_load_rs/parity/run.sh
 
