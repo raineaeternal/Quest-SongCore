@@ -2,7 +2,8 @@
 //! registers the levels it hands out in the game's data cache, so eviction
 //! still unloads them.
 
-use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelsModel,
+use bs_cordl::GlobalNamespace::{
+    BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelsModel,
     BeatmapLevelsRepository, IBeatmapLevelData, LoadBeatmapLevelDataResult,
     LoadBeatmapLevelDataResult_ErrorType,
 };

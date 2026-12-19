@@ -30,15 +30,15 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
     // Copy what is needed out first: reading a field of the base Installer
     // borrows the whole installer, so nothing else can be read while the
     // container is borrowed mutably.
-    let (level, gameplay_type, characteristic, difficulty) = {
+    let (mut level, gameplay_type, characteristic, difficulty) = {
         let Some(setup) = this._sceneSetupData.as_ref() else {
             return;
         };
         (
             setup.beatmapLevel,
-            setup.beatmapKey.gameplayType,
-            setup.beatmapKey.characteristic,
-            setup.beatmapKey.difficulty,
+            setup.beatmapKey.gameplayType.clone(),
+            setup.beatmapKey.characteristic.clone(),
+            setup.beatmapKey.difficulty.clone(),
         )
     };
     // The container is a property of the installer base, MonoInstallerBase.
@@ -48,7 +48,7 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
     };
 
     // The level's own speed, when it is negative past the game's minimum.
-    if let Some(mut level_ref) = Option::<&mut BeatmapLevel>::from(level) {
+    if let Some(level_ref) = level.as_mut() {
         let speed = match level_ref
             .GetDifficultyBeatmapData_GameplayType_BeatmapCharacteristic_BeatmapDifficulty1(
                 gameplay_type,
@@ -73,7 +73,7 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
 
     // Bind the level itself, as PC SongCore's BindBeatmapLevelHook did.
     if let Ok(mut binder) = container.Bind_0::<Gc<BeatmapLevel>>()
-        && let Ok(scope) = binder.FromInstance(level)
+        && let Ok(mut scope) = binder.FromInstance(level)
     {
         if let Err(error) = scope.AsSingle() {
             error!("Binding the BeatmapLevel threw: {error:?}");

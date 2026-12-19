@@ -10,22 +10,22 @@
 #include "SongCore.hpp"
 #include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 
-#include "GlobalNamespace/LevelFilteringNavigationController.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "GlobalNamespace/BeatmapLevelLoader.hpp"
 #include "GlobalNamespace/BeatmapLevelDataLoader.hpp"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
 #include "GlobalNamespace/ReferenceCountingCache_2.hpp"
+#include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
 #include "GlobalNamespace/AudioClipAsyncLoaderExtensions.hpp"
 #include <unordered_map>
 
 
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "System/Threading/Tasks/Task.hpp"
-
-#include "SongLoader/CustomBeatmapLevel.hpp"
+#include "UnityEngine/AudioClip.hpp"
 
 #include <string>
+#include <thread>
 
 using namespace GlobalNamespace;
 using namespace System::Threading;

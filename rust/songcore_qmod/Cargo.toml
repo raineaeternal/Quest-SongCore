@@ -155,7 +155,9 @@ features = [
     "Zenject+MonoInstaller",
     "Zenject+MonoInstallerBase",
     "Zenject+ScopeConcreteIdArgConditionCopyNonLazyBinder",
-    # for LevelFilter's copy and Nullable_1's default, both plain data.
+    # for copies of plain data and Nullable_1's default.
     "derive_Clone",
+    "derive_Copy",
+    "derive_Copy",
     "derive_Default",
 ]

@@ -21,8 +21,7 @@ pub fn install() {
 fn version_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
-        Regex::new(r#"version.[^"]*"([^"]*)""#)
-            .expect("the version pattern is a valid regex")
+        Regex::new(r#"version.[^"]*"([^"]*)""#).expect("the version pattern is a valid regex")
     })
 }
 
