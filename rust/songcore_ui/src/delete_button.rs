@@ -126,7 +126,7 @@ pub fn tick() {
         finished
     };
     if finished {
-        songs::refresh_songs(false);
+        songs::refresh(false, Box::new(|| {}));
     }
 }
 
@@ -166,7 +166,8 @@ extern "C" fn attempt_delete_currently_selected_level(_: Object) {
 extern "C" fn commit_delete(_: Object) {
     let level = STATE.lock().expect("the delete button lock is never poisoned").as_ref().and_then(|state| state.last_selected_custom_level.clone());
     if let Some(level) = level {
-        let completion = songs::delete_song(level.path.clone());
+        let completion = Completion::default();
+        songs::delete(level.path.clone(), completion.done());
         if let Some(state) = STATE.lock().expect("the delete button lock is never poisoned").as_mut() {
             state.song_delete = Some(completion);
         }

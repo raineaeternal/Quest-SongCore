@@ -12,7 +12,7 @@ static BUTTON: Mutex<Option<unity::Safe>> = Mutex::new(None);
 
 extern "C" fn clicked(_: *mut c_void) {
     if !songs::are_songs_refreshing() {
-        songs::refresh_songs(false);
+        songs::refresh(false, Box::new(|| {}));
     }
 }
 

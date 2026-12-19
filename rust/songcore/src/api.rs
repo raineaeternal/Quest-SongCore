@@ -416,9 +416,16 @@ pub unsafe extern "C" fn songcore_level_beatmap_level_data(level: *const CustomL
 
 // Loading
 
+/// A completion that `start` finishes.
+fn tracked(start: impl FnOnce(songs::Done)) -> *mut CompletionC {
+    let tracked = Completion::default();
+    start(tracked.done());
+    completion(tracked)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_refresh_songs(full: bool) -> *mut CompletionC {
-    completion(songs::refresh_songs(full))
+    tracked(|done| songs::refresh(full, done))
 }
 
 #[unsafe(no_mangle)]
@@ -428,17 +435,18 @@ pub extern "C" fn songcore_refresh_level_packs() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_delete_song(path: Str) -> *mut CompletionC {
-    completion(songs::delete_song(PathBuf::from(path.read())))
+    tracked(|done| songs::delete(PathBuf::from(path.read()), done))
 }
 
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_delete_level(level: *const CustomLevel) -> *mut CompletionC {
-    match unsafe { level_ref(level) } {
-        Some(level) => completion(songs::delete_song(level.path.clone())),
-        None => completion(Completion::done()),
-    }
+    let path = unsafe { level_ref(level) }.map(|level| level.path.clone());
+    tracked(|done| match path {
+        Some(path) => songs::delete(path, done),
+        None => done(),
+    })
 }
 
 fn with_levels(levels: &[Level], f: impl FnOnce(*const *const CustomLevel, usize)) {
@@ -588,7 +596,7 @@ pub extern "C" fn songcore_all_levels(
     visit: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
     user: *mut c_void,
 ) {
-    with_levels(&songs::all_levels(), |levels, count| visit(user, levels, count));
+    with_levels(&songs::all(), |levels, count| visit(user, levels, count));
 }
 
 /// The custom levels' `BeatmapLevelPack`, or null before the loader starts.
@@ -610,17 +618,17 @@ pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut c_void {
 /// A held level, or null. Release it with `songcore_level_release`.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_level_by_path(path: Str) -> *const CustomLevel {
-    owned(songs::level_by_path(Path::new(&path.read())))
+    owned(songs::by_path(Path::new(&path.read())))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_level_by_id(level_id: Str) -> *const CustomLevel {
-    owned(songs::level_by_id(&level_id.read()))
+    owned(songs::by_id(&level_id.read()))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_level_by_hash(hash: Str) -> *const CustomLevel {
-    owned(songs::level_by_hash(&hash.read()))
+    owned(songs::by_hash(&hash.read()))
 }
 
 /// The first level `predicate` accepts, held, or null.
@@ -629,8 +637,7 @@ pub extern "C" fn songcore_level_by_function(
     predicate: extern "C" fn(*mut c_void, *const CustomLevel) -> bool,
     user: *mut c_void,
 ) -> *const CustomLevel {
-    let level = songs::instance().and_then(|songs| songs.level_by_function(|level| predicate(user, borrowed(level))));
-    owned(level)
+    owned(songs::by_function(|level| predicate(user, borrowed(level))))
 }
 
 // Level select

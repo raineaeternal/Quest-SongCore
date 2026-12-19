@@ -1,14 +1,15 @@
 //! What the modloader calls.
 
 use std::fs;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use log::{info, warn};
 use quest_hook::libil2cpp::Gc;
 use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
+use song_load_rs::config::Config;
 use songcore_core::registry::{self, CharacteristicInfo};
-use songcore_core::{assets, songs, state};
+use songcore_core::{assets, state};
 use songcore_il2cpp::{bsml, ffi::sc_install};
 
 use crate::{hooks, logging, services};
@@ -34,35 +35,37 @@ pub extern "C" fn late_load() {
     unsafe { sc_install() };
     hooks::install();
     state::load_cache();
-    prepare_folders();
+    prepare_folders(&state::config());
     services::install();
     register_default_characteristics();
     info!("SongCore loaded and initialized.");
 }
 
 /// Logs what fails, because the mod can do without any of it.
-fn prepare_folders() {
+fn prepare_folders(config: &Config) {
     let warn = |what: &str, path: &Path, result: io::Result<()>| {
         if let Err(error) = result {
             warn!("Cannot {what} {}: {error}", path.display());
         }
     };
 
+    // Left over from the last launch.
+    let unpacked = config.unpack_folder();
+    let cleared = match fs::remove_dir_all(&unpacked) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        cleared => cleared,
+    };
+    warn("clear", &unpacked, cleared);
+
+    for folder in [false, true].map(|wip| config.preferred_level_path(wip)) {
+        warn("create", folder, fs::create_dir_all(folder));
+    }
+
     let no_media = Path::new(NO_MEDIA);
     if !no_media.exists() {
         let parent = no_media.parent().expect("the file is in a folder");
         let created = fs::create_dir_all(parent).and_then(|()| fs::write(no_media, "\0"));
         warn("create", no_media, created);
-    }
-
-    let levels = songs::preferred_level_path(false);
-    if !levels.as_os_str().is_empty() && !levels.exists() {
-        warn("create", &levels, fs::create_dir_all(&levels));
-    }
-    // Not recursive, as the C++ did.
-    let wip = songs::preferred_level_path(true);
-    if !wip.as_os_str().is_empty() && !wip.exists() {
-        warn("create", &wip, fs::create_dir(&wip));
     }
 }
 

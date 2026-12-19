@@ -7,8 +7,8 @@ use std::sync::OnceLock;
 
 use bs_cordl::GlobalNamespace::{GameplayCoreSceneSetupData, StandardLevelDetailViewController};
 use quest_hook::libil2cpp::Gc;
-use songcore_core::loader::LevelLoader;
-use songcore_core::songs::{self, SongLoader};
+use songcore_core::loader::Loader;
+use songcore_core::songs;
 use songcore_core::state::config;
 use songcore_core::types::BeatmapKey;
 use songcore_core::util::Any;
@@ -155,17 +155,16 @@ extern "C" fn app_initialize(this: Object) {
         resolve(this, c"BeatmapCharacteristicCollection"),
         resolve(this, c"AppStaticSettingsSO"),
     );
-    let Some(loader) = LevelLoader::new(resolve(this, c"SpriteAsyncLoader"), resolve(this, c"EnvironmentsListModel"))
-    else {
-        error!("LevelLoader could not start");
+    let Some(loader) = Loader::new(resolve(this, c"SpriteAsyncLoader"), resolve(this, c"EnvironmentsListModel")) else {
+        error!("The level loader could not start");
         return;
     };
-    SongLoader::initialize(loader, resolve(this, c"BeatmapLevelsModel"));
+    songs::initialize(loader, resolve(this, c"BeatmapLevelsModel"));
 }
 
 extern "C" fn app_dispose(_: Object) {
     characteristics::dispose();
-    SongLoader::dispose();
+    songs::dispose();
     icons::dispose();
 }
 
@@ -220,7 +219,7 @@ fn custom_scene_level(container: Object) -> Option<(songs::Level, BeatmapKey)> {
     let setup: Gc<GameplayCoreSceneSetupData> =
         gc(zenject::try_resolve(container, class(c"", c"GameplayCoreSceneSetupData")));
     let setup = setup.as_ref()?;
-    let level = songs::level_by_object(setup.beatmapLevel)?;
+    let level = songs::by_object(setup.beatmapLevel)?;
     // SAFETY: the mirror has the game struct's layout.
     let key = unsafe { *std::ptr::from_ref(&setup.beatmapKey).cast::<BeatmapKey>() };
     Some((level, key))

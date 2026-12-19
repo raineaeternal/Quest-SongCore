@@ -217,7 +217,7 @@ pub fn initialize(game_scenes_manager: Obj) {
     });
 
     if songs::are_songs_loaded() {
-        songs_loaded(songs::all_levels().len());
+        songs_loaded(songs::all().len());
     } else if songs::are_songs_refreshing() {
         songs_will_refresh();
     }
