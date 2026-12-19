@@ -728,7 +728,7 @@ dependencies = [
 [[package]]
 name = "scotland2_rs"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/scotland2_rs.git#6a5ab5cdc1b7cdca1a11b9f0ba46d85523efec59"
+source = "git+https://github.com/QuestPackageManager/scotland2_rs.git#0c5217ef7e85722687be714b1a79f931e1bc6169"
 dependencies = [
  "bindgen",
  "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
