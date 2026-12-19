@@ -1,104 +1,36 @@
 #include "config.hpp"
-#include "logging.hpp"
-#include "beatsaber-hook/rapidjson.hpp"
-#include "beatsaber-hook/utils.hpp"
+#include "songcore_rs.h"
 
 Config config;
-rapidjson::Document doc{rapidjson::kNullType};
 
-#define SET(name) doc.AddMember(#name, config.name, allocator)
+void LoadConfig() {
+    songcore_rs_config_get([](void*, songcore_rs_config const* values) {
+        config.customSongNoteColors = values->custom_song_note_colors;
+        config.customSongObstacleColors = values->custom_song_obstacle_colors;
+        config.customSongEnvironmentColors = values->custom_song_environment_colors;
+        config.disableOneSaberOverride = values->disable_one_saber_override;
+        config.dontShowSongloaderWarningAgain = values->dont_show_songloader_warning_again;
+        config.RootCustomLevelPaths.assign(values->level_paths, values->level_paths + values->level_path_count);
+        config.RootCustomWIPLevelPaths.assign(values->wip_level_paths, values->wip_level_paths + values->wip_level_path_count);
+    }, nullptr);
+}
 
 void SaveConfig() {
-    INFO("Saving Config...");
-    doc.RemoveAllMembers();
-    doc.SetObject();
-    auto& allocator = doc.GetAllocator();
+    std::vector<char const*> levelPaths;
+    for (auto& path : config.RootCustomLevelPaths) levelPaths.push_back(path.c_str());
+    std::vector<char const*> wipLevelPaths;
+    for (auto& path : config.RootCustomWIPLevelPaths) wipLevelPaths.push_back(path.c_str());
 
-    SET(customSongNoteColors);
-    SET(customSongObstacleColors);
-    SET(customSongEnvironmentColors);
-    SET(disableOneSaberOverride);
-    SET(dontShowSongloaderWarningAgain);
-
-    rapidjson::Value rootCustomLevelPaths;
-    rootCustomLevelPaths.SetArray();
-    for (auto& path : config.RootCustomLevelPaths) {
-        auto pathString = path.string();
-        rootCustomLevelPaths.PushBack(rapidjson::Value(pathString.c_str(), pathString.length(), allocator), allocator);
-    }
-    doc.AddMember("RootCustomLevelPaths", rootCustomLevelPaths, allocator);
-
-    rapidjson::Value rootCustomWIPLevelPaths;
-    rootCustomWIPLevelPaths.SetArray();
-    for (auto& path : config.RootCustomWIPLevelPaths) {
-        auto pathString = path.string();
-        rootCustomWIPLevelPaths.PushBack(rapidjson::Value(pathString.c_str(), pathString.length(), allocator), allocator);
-    }
-    doc.AddMember("RootCustomWIPLevelPaths", rootCustomWIPLevelPaths, allocator);
-
-    rapidjson::StringBuffer buf;
-    rapidjson::PrettyWriter writer(buf);
-    doc.Accept(writer);
-    writefile(get_config_path(MOD_ID), buf.GetString());
-
-    INFO("Config Saved!");
-}
-
-#define GET(name) \
-if (auto name##_itr = doc.FindMember(#name); name##_itr != doc.MemberEnd()) {   \
-    config.name = name##_itr->value.Get<decltype(config.name)>();                \
-} else {                                                                        \
-    foundEverything = false;                                                    \
-}
-
-bool LoadConfig() {
-    INFO("Loading Config...");
-    if (doc.IsNull()) {
-        auto path = get_config_path(MOD_ID);
-        if (!fileexists(path)) {
-            writefile(path, "{}");
-            doc.SetObject();
-        } else {
-            doc.Parse(readfile(path));
-            if (doc.HasParseError() || !doc.IsObject()) {
-                WARNING("Config was invalid! Clearing.");
-                doc.SetObject();
-            }
-        }
-    }
-
-    bool foundEverything = true;
-
-    GET(customSongNoteColors);
-    GET(customSongObstacleColors);
-    GET(customSongEnvironmentColors);
-    GET(disableOneSaberOverride);
-    GET(dontShowSongloaderWarningAgain);
-
-    auto RootCustomLevelPathsItr = doc.FindMember("RootCustomLevelPaths");
-    if (RootCustomLevelPathsItr != doc.MemberEnd() && RootCustomLevelPathsItr->value.IsArray()) {
-        config.RootCustomLevelPaths.clear();
-        auto arr = RootCustomLevelPathsItr->value.GetArray();
-        for (auto itr = arr.Begin(); itr != arr.End(); itr++) {
-            config.RootCustomLevelPaths.emplace_back(itr->Get<std::string>());
-        }
-    } else {
-        foundEverything = false;
-    }
-
-    auto RootCustomWIPLevelPathsItr = doc.FindMember("RootCustomWIPLevelPaths");
-    if (RootCustomWIPLevelPathsItr != doc.MemberEnd() && RootCustomWIPLevelPathsItr->value.IsArray()) {
-        config.RootCustomWIPLevelPaths.clear();
-        auto arr = RootCustomWIPLevelPathsItr->value.GetArray();
-        for (auto itr = arr.Begin(); itr != arr.End(); itr++) {
-            config.RootCustomWIPLevelPaths.emplace_back(itr->Get<std::string>());
-        }
-    } else {
-        foundEverything = false;
-    }
-
-    if (foundEverything)
-        INFO("Config Loaded!");
-
-    return foundEverything;
+    songcore_rs_config values {
+        .custom_song_note_colors = config.customSongNoteColors,
+        .custom_song_obstacle_colors = config.customSongObstacleColors,
+        .custom_song_environment_colors = config.customSongEnvironmentColors,
+        .disable_one_saber_override = config.disableOneSaberOverride,
+        .dont_show_songloader_warning_again = config.dontShowSongloaderWarningAgain,
+        .level_paths = levelPaths.data(),
+        .level_path_count = levelPaths.size(),
+        .wip_level_paths = wipLevelPaths.data(),
+        .wip_level_path_count = wipLevelPaths.size(),
+    };
+    songcore_rs_config_set(&values);
 }

@@ -1,12 +1,12 @@
 //! Level hashing.
 
-use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::path::Path;
 
 use sha1::{Digest, Sha1};
 
-use crate::level::info_path;
+use crate::beatmap::BeatmapSource;
+use crate::utils::hex;
 
 /// One entry of `difficultyBeatmaps` in a V4 Info.dat.
 #[derive(Clone, Copy)]
@@ -18,8 +18,8 @@ pub struct DifficultyFiles<'a> {
 
 /// An unreadable file contributes whatever was
 /// read before the failure, and hashing carries on.
-fn update_file(sha: &mut Sha1, path: &Path) {
-    let Ok(mut file) = File::open(path) else {
+fn update_file(sha: &mut Sha1, level: &BeatmapSource, name: &Path) {
+    let Ok(mut file) = level.open_file(name) else {
         return;
     };
     let mut chunk = vec![0u8; 64 * 1024];
@@ -33,71 +33,61 @@ fn update_file(sha: &mut Sha1, path: &Path) {
     }
 }
 
-/// Level IDs embed this string, so it must stay uppercase.
-fn finalize(sha: Sha1) -> String {
-    sha.finalize()
-        .iter()
-        .map(|byte| format!("{byte:02X}"))
-        .collect()
-}
-
+/// `missing` gets the name of each file that does not exist.
 pub fn hash_v2<'a>(
-    level: &Path,
+    level: &BeatmapSource,
     beatmaps: impl IntoIterator<Item = &'a Path>,
     mut missing: impl FnMut(&Path),
 ) -> Option<String> {
     let mut sha = Sha1::new();
-    update_file(&mut sha, &info_path(level)?);
+    update_file(&mut sha, level, level.get_info_dat_name()?);
 
     for name in beatmaps {
-        let path = level.join(name);
-        if !path.is_file() {
-            missing(&path);
+        if !level.has_file(name) {
+            missing(name);
             continue;
         }
-        update_file(&mut sha, &path);
+        update_file(&mut sha, level, name);
     }
 
-    Some(finalize(sha))
+    Some(hex(&sha.finalize()))
 }
 
+/// `missing` gets the name of each file that does not exist.
 pub fn hash_v4<'a>(
-    level: &Path,
+    level: &BeatmapSource,
     audio: &Path,
     difficulties: impl IntoIterator<Item = DifficultyFiles<'a>>,
     mut missing: impl FnMut(&Path),
 ) -> Option<String> {
-    let info = info_path(level)?;
-    let audio = level.join(audio);
-    if !audio.is_file() {
+    let info = level.get_info_dat_name()?;
+    if !level.has_file(audio) {
         return None;
     }
 
     let mut sha = Sha1::new();
-    update_file(&mut sha, &info);
-    update_file(&mut sha, &audio);
+    update_file(&mut sha, level, info);
+    update_file(&mut sha, level, audio);
 
     for difficulty in difficulties {
-        let beatmap = level.join(difficulty.beatmap);
-        if !beatmap.is_file() {
-            missing(&beatmap);
+        if !level.has_file(difficulty.beatmap) {
+            missing(difficulty.beatmap);
             // Also skips this entry's lightshow.
             continue;
         }
-        update_file(&mut sha, &beatmap);
+        update_file(&mut sha, level, difficulty.beatmap);
 
         if difficulty.lightshow.as_os_str().is_empty() {
             continue;
         }
-        let lightshow = level.join(difficulty.lightshow);
-        if !lightshow.is_file() {
-            missing(&lightshow);
+        if !level.has_file(difficulty.lightshow) {
+            missing(difficulty.lightshow);
             continue;
         }
-        update_file(&mut sha, &lightshow);
+        update_file(&mut sha, level, difficulty.lightshow);
     }
 
-    Some(finalize(sha))
+    Some(hex(&sha.finalize()))
 }
 
 #[cfg(test)]
@@ -106,7 +96,11 @@ mod tests {
     use crate::testing::Folder;
 
     fn v2(level: &Folder, beatmaps: &[&str]) -> Option<String> {
-        hash_v2(&level.0, beatmaps.iter().map(Path::new), |_| {})
+        hash_v2(
+            &BeatmapSource::Directory(level.0.clone()),
+            beatmaps.iter().map(Path::new),
+            |_| {},
+        )
     }
 
     fn v4(level: &Folder, audio: &str, difficulties: &[(&str, &str)]) -> Option<String> {
@@ -116,12 +110,17 @@ mod tests {
                 beatmap: Path::new(beatmap),
                 lightshow: Path::new(lightshow),
             });
-        hash_v4(&level.0, Path::new(audio), difficulties, |_| {})
+        hash_v4(
+            &BeatmapSource::Directory(level.0.clone()),
+            Path::new(audio),
+            difficulties,
+            |_| {},
+        )
     }
 
     /// PC SongCore hashes the files' bytes back to back, in listed order.
     fn sha(content: &str) -> Option<String> {
-        Some(finalize(Sha1::new_with_prefix(content)))
+        Some(hex(&Sha1::digest(content)))
     }
 
     #[test]

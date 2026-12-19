@@ -48,7 +48,6 @@ SONGCORE_EXPORT_FUNC void late_load() {
     srand(time(nullptr));
     custom_types::Register::AutoRegister();
     BSML::Init();
-    if (!LoadConfig()) SaveConfig();
 
     Hooks::InstallHooks();
     songcore_rs_install_hooks();
@@ -56,6 +55,7 @@ SONGCORE_EXPORT_FUNC void late_load() {
 
     // load cached hashes n stuff
     if (!songcore_rs_cache_load()) songcore_rs_cache_save();
+    songcore_rs_clear_unpacked();
 
     EnsureNoMedia();
 

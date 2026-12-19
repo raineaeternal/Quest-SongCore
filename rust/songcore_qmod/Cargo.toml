@@ -9,6 +9,9 @@ name = "songcore_rust"
 crate-type = ["staticlib"]
 
 [dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 song_load_rs = { path = "../song_load_rs" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be
 # written the way bs_cordl writes it. Cargo.lock pins the commit.
@@ -82,8 +85,3 @@ features = [
     "VariableMovementDataProvider",
     "VariableMovementDataProvider+InterpolationData",
 ]
-
-[profile.release]
-opt-level = 3
-lto = true
-panic = "abort"

@@ -6,10 +6,51 @@
 | --- | --- |
 | `cpp` | The C++ mod: sources and private headers. |
 | `shared` | The public C++ API. Its path is part of the published package. |
-| `rust/song_load_rs` | Hashing, audio length, level files, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
+| `rust/song_load_rs` | Beatmap sources, hashing, audio length, level files, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
 | `rust/songcore_qmod` | Level loading, hooks, il2cpp and the C ABI. The one static library linked into the mod. |
 | `rust/songcore.cmake` | Builds the Rust library and links it into the mod. |
 | `cpp/src/RustBridge.cpp` | The few C++ functions Rust calls. |
+
+## Beatmap sources
+
+Hashing, lengths, the cache and file checks read a beatmap through the `BeatmapSource` enum in
+`rust/song_load_rs/src/beatmap.rs`. They do not know where its files are.
+
+| Variant | Contents |
+| --- | --- |
+| `Directory` | A level folder. |
+| `Zip` | A zipped level, with Info.dat at the top of the archive. |
+
+To add one, such as HTTP or SFTP, add a variant, and make `unpack` download it. Its fingerprint
+must change whenever the files do, because it decides whether a cached hash is still valid.
+
+`SongCache` is where hashes and lengths are kept: `MemCache` in memory, and `FileCache` also in
+`CachedSongData.json`. `get_metadata` and `update_metadata` check the fingerprint for any of them.
+`FileCache` drops beatmaps whose path no longer exists on disk, which would include URLs.
+
+The game opens songs, covers and maps by path, so `Loader::load` unpacks zips to
+`SongCore/Unpacked` in the temporary folder, which is emptied at startup. Only the
+game reads those copies. Hashing and the cache still use the zip. A zipped
+level's `customLevelPath` is its folder there, while `RuntimeSongLoader` stores and deletes it by
+the zip's path. It ignores zips inside a level's folder, which map editors leave there.
+
+The temporary folder is the `temporaryFolder` setting, by default the game's cache folder,
+`/data/data/com.beatgames.beatsaber/cache`.
+
+TODO: write C++ custom types for `IBeatmapLevelData` and `IPreviewMediaData` that read from a
+`BeatmapSource`, and stop unpacking.
+
+The Info.dat version is separate from the source. The game's parser reads the file, and `Names`
+in `loader.rs` turns V2, V3 and V4 save data into the same `LevelFiles`.
+
+## Config
+
+`rust/songcore_qmod/src/config.rs` owns `ModData/com.beatgames.beatsaber/Configs/SongCore.json` and
+the defaults. Missing settings are added to the file when it loads, and unknown ones are dropped.
+C++ has a copy of the settings it uses in `cpp/include/config.hpp`: `LoadConfig` fills it and
+`SaveConfig` passes it back, both through `songcore_rs.h`.
+
+TODO: use the settings from Rust, and remove the C++ copy once the code using it is ported.
 
 ## Game access
 
@@ -79,7 +120,7 @@ Rust's heap.
 
 | Ported | Not ported |
 | --- | --- |
-| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects | Song list and refreshing, config |
+| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects, config | Song list and refreshing |
 | Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines, negative NJS, one saber hooks | Other hooks |
 
 Custom types, UI and the public API stay in C++ for good.
@@ -90,13 +131,13 @@ Rust is always built. Ported C++ is deleted; git history has the originals.
 
 The mod needs, besides the usual `qpm2` setup:
 
-- the nightly toolchain in `rust/rust-toolchain.toml`,
+- the nightly toolchain in `rust-toolchain.toml`,
 - `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
   quest-hook-rs,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
 ```sh
-cargo test --manifest-path rust/song_load_rs/Cargo.toml
+cargo test -p song_load_rs
 ```
 
 CI runs these tests. They cover that crate, and nothing that uses il2cpp.

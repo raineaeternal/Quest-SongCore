@@ -1,7 +1,7 @@
 # Builds the Rust library and links it into the mod.
 include(FetchContent)
 set(Rust_CARGO_TARGET aarch64-linux-android)
-# quest-hook-rs needs nightly. Keep in step with rust/rust-toolchain.toml.
+# quest-hook-rs needs nightly. Keep in step with rust-toolchain.toml.
 set(Rust_TOOLCHAIN nightly-2026-08-13)
 FetchContent_Declare(Corrosion
     GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git

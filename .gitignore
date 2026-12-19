@@ -14,6 +14,7 @@ mod.json
 
 # Build outputs and artifacts
 build/
+target/
 *.zip
 *.qmod
 *.qpkg

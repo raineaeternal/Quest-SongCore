@@ -74,8 +74,25 @@ namespace SongCore::SongLoader {
         _customWIPLevels->Clear();
     }
 
+    static bool HasInfo(std::filesystem::path const& folder) {
+        std::error_code error;
+        return std::filesystem::is_regular_file(folder / "info.dat", error)
+            || std::filesystem::is_regular_file(folder / "Info.dat", error);
+    }
+
+    // Whether a file in `root` is a zip that may hold a level. Editors leave
+    // zips inside a map's own folder, and those are not separate levels.
+    static bool IsLevelZip(std::filesystem::directory_entry const& entry, std::filesystem::path const& root) {
+        std::error_code error;
+        if (!entry.is_regular_file(error) || lowerString(entry.path().extension().string()) != ".zip") return false;
+        for (auto folder = entry.path().parent_path(); folder != root && folder.has_relative_path(); folder = folder.parent_path()) {
+            if (HasInfo(folder)) return false;
+        }
+        return true;
+    }
+
     void RuntimeSongLoader::CollectLevels(std::filesystem::path const& root, bool isWip, std::set<LevelPathAndWip>& out) {
-        // recursively find folders in this root folder to load songs from
+        // recursively find folders and zips in this root folder to load songs from
         std::error_code error_code;
         auto iterator = std::filesystem::recursive_directory_iterator(root, error_code);
         if (error_code) {
@@ -84,18 +101,18 @@ namespace SongCore::SongLoader {
         }
 
         for (auto entry : iterator) {
+            if (IsLevelZip(entry, root)) {
+                out.emplace(entry.path(), isWip);
+                continue;
+            }
             if (!entry.is_directory()) continue;
             auto songPath = entry.path();
             // if this is an autosaves dir, just skip silently
             if (songPath.string().ends_with("autosaves")) continue;
 
-            auto dataPath = songPath / "info.dat";
-            if (!std::filesystem::is_regular_file(dataPath)) {
-                dataPath = songPath / "Info.dat";
-                if (!std::filesystem::is_regular_file(dataPath)) {
-                    WARNING("Possible song folder '{}' had no info.dat file! skipping...", songPath.string());
-                    continue;
-                }
+            if (!HasInfo(songPath)) {
+                WARNING("Possible song folder '{}' had no info.dat file! skipping...", songPath.string());
+                continue;
             }
 
             out.emplace(songPath, isWip);
@@ -369,7 +386,28 @@ namespace SongCore::SongLoader {
         InvokeCustomLevelPacksRefreshed(_customBeatmapLevelsRepository);
     }
 
+    // The path a level is stored under, given that path or its customLevelPath.
+    // Returns `path` itself if there is no such level.
+    static std::string FindLevelKey(SongDict* levels, SongDict* wipLevels, std::string const& path) {
+        StringW csPath(path);
+        if (levels->ContainsKey(csPath) || wipLevels->ContainsKey(csPath)) return path;
+
+        std::string key = path;
+        for (auto dict : {levels, wipLevels}) {
+            auto enumerator = dict->GetEnumerator();
+            while (enumerator->i___System__Collections__IEnumerator()->MoveNext()) {
+                auto entry = enumerator->Current;
+                if (entry.Value && entry.Value->customLevelPath == path) key = static_cast<std::string>(entry.Key);
+            }
+            enumerator->i___System__IDisposable()->Dispose();
+        }
+        return key;
+    }
+
     void RuntimeSongLoader::DeleteSong_internal(std::filesystem::path levelPath) {
+        // a zipped level's customLevelPath is its temporary unpacked folder, but the dictionaries have the zip
+        levelPath = FindLevelKey(_customLevels, _customWIPLevels, levelPath.string());
+
         INFO("Deleting song @ path {}", levelPath.string());
         auto csPath = StringW(levelPath.string());
         SongDict* targetDict = nullptr;
@@ -397,6 +435,11 @@ namespace SongCore::SongLoader {
         InvokeSongWillBeDeleted(level);
 
         std::error_code error_code;
+        if (std::filesystem::is_regular_file(levelPath, error_code)) {
+            std::filesystem::path unpackedPath(level->customLevelPath);
+            std::filesystem::remove_all(unpackedPath, error_code);
+            if (error_code) WARNING("Error occurred during removal of {}: {}", unpackedPath.string(), error_code.message());
+        }
         std::filesystem::remove_all(levelPath, error_code);
 
         if (error_code) WARNING("Error occurred during removal of {}: {}", levelPath.string(), error_code.message());
