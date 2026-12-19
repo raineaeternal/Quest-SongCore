@@ -194,13 +194,20 @@ flags and libraries in `toolchain.json`, which `qpm2 restore` writes. The final 
 with the NDK from `qpm2.json`, then `scripts/strip.py`, which puts the stripped library in `build`
 and the unstripped one in `build/debug`. The build also writes `build/compile_commands.json` for clangd.
 
+`qpm2 s build-debug` does the same with the `dev` profile, for faster rebuilds. It compiles this
+repository's crates and `bs_cordl` with
+[Cranelift](https://github.com/rust-lang/rustc_codegen_cranelift) and other dependencies with LLVM. The library is slower and replaces the one in `build`, so run `qpm2 s build`
+before packaging. Cranelift does not list Android as supported: if a debug build misbehaves, build
+with `CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm` to rule it out. All builds use rustc's parallel front
+end, `-Zthreads=8` in `.cargo/config.toml`; lower it if memory runs out.
+
 A change to any C++ file recompiles all of them, because `cc` is not incremental.
 
 Ported C++ is deleted; git history has the originals.
 
 The mod needs, besides the usual `qpm2` setup:
 
-- the nightly toolchain in `rust-toolchain.toml`,
+- the nightly toolchain in `rust-toolchain.toml`, with its Cranelift component,
 - [cargo-ndk](https://github.com/bbqsrc/cargo-ndk),
 - [wild](https://github.com/wild-linker/wild), `cargo binstall wild-linker`;
   `.cargo/config.toml` selects it as the linker and `scripts/wild-merged` merges

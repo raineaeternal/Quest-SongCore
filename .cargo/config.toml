@@ -8,4 +8,4 @@ SONGCORE_COMPILE_COMMANDS = { value = "build/compile_commands.json", relative = 
 # linker behind it. scripts/wild-merged merges rustc's version script with
 # build.rs's C++ API map, which wild would otherwise take only one of.
 # The path is relative to the repository root, where build scripts run cargo.
-rustflags = ["-C", "link-arg=--ld-path=scripts/wild-merged"]
+rustflags = ["-Zthreads=8", "-C", "link-arg=--ld-path=scripts/wild-merged"]

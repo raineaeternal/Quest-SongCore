@@ -70,7 +70,7 @@ jobs:
         resolve_ndk: true
 
     - name: Setup Rust
-      run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android
+      run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android --component rustc-codegen-cranelift-preview
 
     - name: Setup cargo-ndk
       run: cargo install cargo-ndk --locked

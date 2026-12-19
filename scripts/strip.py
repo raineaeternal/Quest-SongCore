@@ -1,6 +1,7 @@
 """Puts the library Cargo built in build, stripped, and in build/debug as it is.
 
-`qpm2 s build` runs this with ANDROID_NDK_HOME set.
+`qpm2 s build` runs this with ANDROID_NDK_HOME set. `qpm2 s build-debug` passes
+`debug`, the folder in target to take the library from instead of `release`.
 """
 
 import os
@@ -12,7 +13,8 @@ from pathlib import Path
 LIBRARY = "libsongcore.so"
 
 root = Path(__file__).resolve().parent.parent
-built = root / "target/aarch64-linux-android/release" / LIBRARY
+profile = sys.argv[1] if len(sys.argv) > 1 else "release"
+built = root / "target/aarch64-linux-android" / profile / LIBRARY
 out = root / "build"
 
 ndk = os.environ.get("ANDROID_NDK_HOME")
