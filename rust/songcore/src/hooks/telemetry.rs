@@ -1,6 +1,5 @@
-//! `TelemetryHooks.cpp`: replaces every telemetry sender with nothing.
-//! `#[hook]` only treats a parameter named `this` as the receiver, hence the
-//! `allow`s.
+//! Replaces every telemetry sender with nothing. `#[hook]` only treats a
+//! parameter named `this` as the receiver, hence the `allow`s.
 
 use bs_cordl::Analytics::Model::TelemetryModel;
 use bs_cordl::BeatGames::Analytics::AnalyticsEventsDispatcher;

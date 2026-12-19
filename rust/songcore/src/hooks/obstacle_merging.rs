@@ -7,15 +7,20 @@ use bs_cordl::GlobalNamespace::{
     PlayerSpecificSettings,
 };
 use quest_hook::hook;
-use quest_hook::libil2cpp::Gc;
-
-use super::custom_id;
+use quest_hook::libil2cpp::{Gc, Il2CppString};
 
 pub fn install() {
     install!(create_transformed_beatmap_data, create_merged_obstacles,);
 }
 
 static BYPASS_OBSTACLE_MERGING: AtomicBool = AtomicBool::new(false);
+
+fn is_custom_level(level: Gc<BeatmapLevel>) -> bool {
+    level
+        .as_ref()
+        .and_then(|level| Option::<&Il2CppString>::from(level.levelID))
+        .is_some_and(|id| id.to_string_lossy().starts_with("custom_level_"))
+}
 
 #[hook("", "BeatmapDataTransformHelper", "CreateTransformedBeatmapData")]
 fn create_transformed_beatmap_data(
@@ -27,10 +32,7 @@ fn create_transformed_beatmap_data(
     environment: Gc<EnvironmentInfoSO>,
     screen_displacement: bool,
 ) -> Gc<IReadonlyBeatmapData> {
-    let custom = level
-        .as_ref()
-        .is_some_and(|level| custom_id(level.levelID, songcore_core::CUSTOM_LEVEL_PREFIX));
-    BYPASS_OBSTACLE_MERGING.store(custom, Ordering::Relaxed);
+    BYPASS_OBSTACLE_MERGING.store(is_custom_level(level), Ordering::Relaxed);
     create_transformed_beatmap_data.original(
         data,
         key,

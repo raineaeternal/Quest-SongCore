@@ -20,6 +20,7 @@ songcore_core = { path = "../songcore_core" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }
 songcore_ui = { path = "../songcore_ui" }
 log.workspace = true
+regex = { version = "1", default-features = false, features = ["std"] }
 quest_hook.workspace = true
 flamingo_rs.workspace = true
 # Only for its types. build.rs links the modloader.
@@ -129,5 +130,19 @@ features = [
     "BGLib+Polyglot+Localization",
     "HMUI+ViewController",
     "LoadingControl",
+    "BeatmapObjectSpawnMovementData+NoteJumpValueType",
+    "IEntitlementModel",
+    "IPreviewMediaData",
+    "SaberType",
+    "SinglePlayerLevelSelectionFlowCoordinator",
+    "Zenject+ConcreteBinderGeneric_1",
+    "Zenject+FromBinderGeneric_1",
+    "Zenject+Installer",
+    "Zenject+InstallerBase",
+    "Zenject+ScopeConcreteIdArgConditionCopyNonLazyBinder",
+    # for copies of plain data and Nullable_1's default.
+    "derive_Clone",
+    "derive_Copy",
+    "derive_Default",
 ]
 

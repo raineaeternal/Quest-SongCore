@@ -1,37 +1,28 @@
-//! `CustomLabelHooks.cpp`, `SongDetailDisplayHooks.cpp`,
-//! `NoDownloadIconOnCustomPacksHooks.cpp` and the `ShowContent` hook of
-//! `PlayButtonsUpdater.cpp`.
+//! `CustomLabelHooks.cpp` and the `ShowContent` hook of
+//! `PlayButtonsUpdater.cpp`: a level's custom characteristic and difficulty
+//! labels, and the play buttons a mod disabled.
 
 use std::sync::atomic::Ordering;
 
 use bs_cordl::GlobalNamespace::{
-    AnnotatedBeatmapLevelCollectionCell, BeatmapCharacteristicSegmentedControlController,
-    BeatmapDifficultySegmentedControlController, BeatmapLevel, LevelListTableCell, StandardLevelDetailView,
-    StandardLevelDetailViewController_ContentType,
+    BeatmapCharacteristicSegmentedControlController, BeatmapDifficultySegmentedControlController, BeatmapLevel,
+    StandardLevelDetailView, StandardLevelDetailViewController_ContentType,
 };
 use bs_cordl::HMUI::{IconSegmentedControl_DataItem, SegmentedControl};
 use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
 use bs_cordl::System::Nullable_1;
-use bs_cordl::TMPro::TextMeshProUGUI;
 use bs_cordl::UnityEngine::UI::Button;
-use bs_cordl::UnityEngine::{Color, Vector3};
 use log::{error, info};
 use quest_hook::hook;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppObject, Il2CppString};
+use songcore_core::characteristics;
 use songcore_core::songs::{self, Level};
 use songcore_core::types::{BeatmapKey, Characteristic, Difficulty, DifficultyMask};
 use songcore_core::util;
-use songcore_core::{CUSTOM_LEVEL_PACK_PREFIX, characteristics};
 use songcore_ui::{icons, play_buttons};
 
 pub fn install() {
-    install!(
-        show_content,
-        set_content,
-        handle_characteristic_selected,
-        set_data_from_level_async,
-        refresh_availability_async,
-    );
+    install!(show_content, set_content, handle_characteristic_selected,);
 }
 
 #[hook("", "StandardLevelDetailView", "ShowContent")]
@@ -77,7 +68,7 @@ fn set_content(
         player_data,
     );
 
-    let Some(custom) = songs::level_by_object(level) else {
+    let Some(custom) = songs::by_object(level) else {
         return;
     };
     set_characteristic_labels(this._beatmapCharacteristicSegmentedControlController, &custom);
@@ -99,7 +90,7 @@ fn handle_characteristic_selected(
 ) {
     handle_characteristic_selected.original(this, controller, characteristic);
 
-    let Some(custom) = songs::level_by_object(this._beatmapLevel) else {
+    let Some(custom) = songs::by_object(this._beatmapLevel) else {
         return;
     };
     if let Some(key) = beatmap_key(this) {
@@ -117,7 +108,14 @@ where
     U: for<'a> quest_hook::libil2cpp::Type<Held<'a> = U> + Copy,
     T: quest_hook::libil2cpp::Type,
 {
-    super::gameplay::list_items(util::cast::<_, List_1<U>>(list))
+    let list = util::cast::<_, List_1<U>>(list);
+    list.as_ref()
+        .map(|list| {
+            let mut items = util::elements(list._items);
+            items.truncate(usize::try_from(list._size).unwrap_or(0));
+            items
+        })
+        .unwrap_or_default()
 }
 
 fn selected_cell_number(control: &mut SegmentedControl) -> i32 {
@@ -175,7 +173,7 @@ fn set_characteristic_labels(mut controller: Gc<BeatmapCharacteristicSegmentedCo
             .filter(|file| !file.is_empty())
             && icons::is_initialized()
         {
-            icon = icons::icon_for_path(&custom.path.join(file));
+            icon = icons::icon_for_path(&custom.folder.join(file));
         }
 
         cells.push((icon, label.to_owned()));
@@ -264,101 +262,3 @@ fn difficulty_name(difficulty: Difficulty) -> Gc<Il2CppString> {
     util::call_static("", "BeatmapDifficultyMethods", "Name", (difficulty,)).unwrap_or_default()
 }
 
-#[hook("", "LevelListTableCell", "SetDataFromLevelAsync")]
-fn set_data_from_level_async(
-    this: &mut LevelListTableCell,
-    level: Gc<BeatmapLevel>,
-    is_favorite: bool,
-    is_promoted: bool,
-    is_updated: bool,
-    interactable: bool,
-) {
-    set_data_from_level_async.original(this, level, is_favorite, is_promoted, is_updated, interactable);
-    let Some(beatmap_level) = level.as_ref() else {
-        return;
-    };
-
-    set_text(this._songBpmText, &(beatmap_level.beatsPerMinute as i32).to_string());
-    let custom = songs::level_by_object(level).is_some();
-    if let Some(text) = this._songAuthorText.as_mut()
-        && let Err(error) = text.set_richText(true)
-    {
-        error!("Setting richText threw: {error:?}");
-    }
-
-    let mut authors = util::elements(beatmap_level.allLighters);
-    authors.extend(util::elements(beatmap_level.allMappers));
-    let mut authors: Vec<String> = authors.into_iter().map(util::read_or_empty).collect();
-    authors.dedup();
-
-    if !authors.is_empty() {
-        let authors: Vec<String> = authors
-            .iter()
-            .map(|author| author.replace('<', "<\u{200B}").replace('>', "\u{200B}>"))
-            .collect();
-        let song_author_name = util::read_or_empty(beatmap_level.songAuthorName);
-        let color = "ff69b4";
-        set_text(
-            this._songAuthorText,
-            &format!(
-                "<size=80%>{song_author_name}</size> <size=90%>[<color=#{color}>{}</color>]</size>",
-                authors.join(", ")
-            ),
-        );
-    }
-
-    if let Some(text) = this._songNameText.as_mut()
-        && let Ok(mut rect) = text.get_rectTransform()
-        && let Some(rect) = rect.as_mut()
-    {
-        match rect.get_sizeDelta() {
-            Ok(mut size) => {
-                size.y = 6.5;
-                if let Err(error) = rect.set_sizeDelta(size) {
-                    error!("Setting sizeDelta threw: {error:?}");
-                }
-            }
-            Err(error) => error!("Getting sizeDelta threw: {error:?}"),
-        }
-    }
-
-    if is_favorite && let Some(badge) = this._favoritesBadgeImage.as_mut() {
-        let color = if custom {
-            Color { r: 1.0, g: 0.4, b: 0.7, a: 0.7 }
-        } else {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
-        };
-        if let Err(error) = badge.set_color(color) {
-            error!("Setting the badge color threw: {error:?}");
-        }
-        if let Ok(mut transform) = badge.get_transform()
-            && let Some(transform) = transform.as_mut()
-            && let Err(error) = transform.set_localScale(Vector3 { x: 1.4, y: 1.4, z: 1.4 })
-        {
-            error!("Setting the badge scale threw: {error:?}");
-        }
-    }
-}
-
-fn set_text(mut text: Gc<TextMeshProUGUI>, value: &str) {
-    if let Some(text) = text.as_mut()
-        && let Err(error) = text.set_text(util::string(value))
-    {
-        error!("TMP_Text.set_text threw: {error:?}");
-    }
-}
-
-// Custom packs have nothing to download.
-#[hook("", "AnnotatedBeatmapLevelCollectionCell", "RefreshAvailabilityAsync")]
-fn refresh_availability_async(this: &mut AnnotatedBeatmapLevelCollectionCell, entitlement_model: Gc<Il2CppObject>) {
-    refresh_availability_async.original(this, entitlement_model);
-
-    let custom = this
-        ._beatmapLevelPack
-        .as_ref()
-        .and_then(|pack| pack.packID.as_ref())
-        .is_some_and(|id| id.to_string_lossy().starts_with(CUSTOM_LEVEL_PACK_PREFIX));
-    if custom && let Err(error) = this.SetDownloadIconVisible(false) {
-        error!("SetDownloadIconVisible threw: {error:?}");
-    }
-}
