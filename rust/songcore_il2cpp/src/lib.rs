@@ -1,5 +1,5 @@
 //! Everything Rust knows about il2cpp. Android only: the symbols in [`ffi`]
-//! come from `src/RustBridge.cpp` when the mod is linked.
+//! come from `cpp/src/RustBridge.cpp` when the mod is linked.
 //!
 //! Objects are raw pointers into the game's heap. The garbage collector cannot
 //! see Rust's heap, so never store one anywhere but a managed field.

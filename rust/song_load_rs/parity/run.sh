@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the Rust ports against the C++ in src/Utils.
+# Checks the Rust ports against the C++ in cpp/src/Utils.
 #
 #   run.sh          host build; needs g++ 13+ and OpenSSL
 #   run.sh arm64    AArch64 build using the real SHA1_NEON; needs
@@ -7,12 +7,12 @@
 #                   aarch64-linux-android Rust target
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$(cd .. && pwd)
+root=$(cd ../.. && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 flags=(-std=c++23 -O2 -w -I parity/stubs -I parity)
-sources=("$root/src/Utils/OggVorbis.cpp" "$root/src/Utils/WavRiff.cpp")
+sources=("$root/cpp/src/Utils/OggVorbis.cpp" "$root/cpp/src/Utils/WavRiff.cpp")
 
 if [[ ${1:-} == arm64 ]]; then
     triple=aarch64-linux-android
@@ -22,7 +22,7 @@ if [[ ${1:-} == arm64 ]]; then
     flags+=(-march=armv8-a+crypto)
     # Android's static libc bundles a Rust std of its own.
     libs=(-static -ldl -Wl,--allow-multiple-definition)
-    sources+=("$root/src/Utils/Sha1Neon.cpp")
+    sources+=("$root/cpp/src/Utils/Sha1Neon.cpp")
     runner=(qemu-aarch64-static)
 else
     cargo test --release
@@ -33,11 +33,11 @@ else
     libs=(-lcrypto -lpthread -ldl)
     runner=()
 fi
-flags+=(-I "$root/include")
+flags+=(-I "$root/cpp/include")
 
 # Each file Rust replaces is built twice: as written, and calling into Rust.
 objects=()
-for source in "${sources[@]}" "$root/src/Utils/Hashing.cpp"; do
+for source in "${sources[@]}" "$root/cpp/src/Utils/Hashing.cpp"; do
     name=$(basename "$source" .cpp)
     "$cxx" "${flags[@]}" -c "$source" -o "$out/$name.o"
     objects+=("$out/$name.o")

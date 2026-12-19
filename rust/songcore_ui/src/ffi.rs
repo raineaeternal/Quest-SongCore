@@ -1,4 +1,4 @@
-//! The UI half of `include/songcore_bridge.h`.
+//! The UI half of `cpp/include/songcore_bridge.h`.
 
 use std::ffi::{c_char, c_void};
 

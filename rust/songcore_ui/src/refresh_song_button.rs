@@ -1,4 +1,4 @@
-//! Port of `src/UI/RefreshSongButton.cpp`.
+//! Port of `cpp/src/UI/RefreshSongButton.cpp`.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
