@@ -1,33 +1,120 @@
 #pragma once
 
-// C ABI of the song_load_rs crate. Keep in sync with rust/song_load_rs/src/ffi.rs.
+// The Rust functions C++ calls. Keep in sync with rust/songcore/src/ffi.rs.
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
 extern "C" {
-#endif
 
-typedef void (*songcore_rs_missing_file)(uint8_t const* path, size_t len);
+// The settings C++ uses. Setting one saves the file.
+typedef enum {
+    SONGCORE_RS_NOTE_COLORS,
+    SONGCORE_RS_OBSTACLE_COLORS,
+    SONGCORE_RS_ENVIRONMENT_COLORS,
+    SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE,
+} songcore_rs_setting;
+bool songcore_rs_setting_get(songcore_rs_setting setting);
+void songcore_rs_setting_set(songcore_rs_setting setting, bool value);
+
+// The folders levels are loaded from, either the WIP ones or the others. `sink`
+// is called for each, and must not change the settings.
+typedef void (*songcore_rs_path_sink)(void* context, char const* path);
+void songcore_rs_level_paths_get(bool wip, songcore_rs_path_sink sink, void* context);
+// The one where new levels go. Calls `sink` once.
+void songcore_rs_level_path_preferred(bool wip, songcore_rs_path_sink sink, void* context);
+void songcore_rs_level_path_add(char const* path, bool wip);
+void songcore_rs_level_path_remove(char const* path, bool wip);
+
+// What the mods support. Case and whitespace are ignored. Text is not
+// NUL-terminated, here and for the play button.
+void songcore_rs_capability_register(char const* capability, size_t length);
+void songcore_rs_capability_unregister(char const* capability, size_t length);
+bool songcore_rs_capability_is_registered(char const* capability, size_t length);
+
+// Which mods keep the play button disabled.
+void songcore_rs_play_button_disable(char const* mod_id, size_t mod_id_length, char const* reason, size_t reason_length);
+void songcore_rs_play_button_enable(char const* mod_id, size_t mod_id_length);
+
+// What the level being played forces on the gameplay scene. Rust owns this
+// state; the C++ Zenject bindings in cpp/src/Overrides push what the level's
+// save data says once as the scene is set up, and the Rust hooks read it.
+// `active` is false when no level overrides the saber count. The lines always
+// show for a level that is not custom, as in the base game.
+void songcore_rs_one_saber_override(bool active, bool one_saber);
+void songcore_rs_note_spawn_lines(bool level_is_custom, bool show_lines);
+
+// The game objects level loading needs, none of them null.
+struct songcore_rs_loader {
+    void* sprites;         // GlobalNamespace::SpriteAsyncLoader
+    void* clips;           // GlobalNamespace::AudioClipAsyncLoader
+    void* environments;    // GlobalNamespace::EnvironmentsListModel
+    void* characteristics; // SongCore::Characteristics
+};
+
+// All of these return null after logging why. `folder` is the level's folder,
+// save data is a CustomLevelInfoSaveDataV2 (v3) or CustomBeatmapLevelSaveDataV4
+// (v4), and levels are CustomBeatmapLevel. `level` is a folder or a zip. A
+// zipped level's customLevelPath is its temporary unpacked folder.
+void* songcore_rs_save_data_v3(char const* folder);
+void* songcore_rs_save_data_v4(char const* folder);
+void* songcore_rs_load_level(songcore_rs_loader const* loader, char const* level, bool wip);
+void* songcore_rs_load_level_v3(songcore_rs_loader const* loader, char const* folder, bool wip, void* save_data);
+void* songcore_rs_load_level_v4(songcore_rs_loader const* loader, char const* folder, bool wip, void* save_data);
+
+// The loaded levels, all of them CustomBeatmapLevel. `owner` is the
+// RuntimeSongLoader. `done` is called once with `context`, from another thread.
+typedef void (*songcore_rs_done)(void* context);
+// Loads new levels, or all of them again if `full`. Runs after a refresh that is
+// already running, together with others requested meanwhile. `owner` must keep
+// what is in `loader` alive.
+void songcore_rs_songs_refresh(void* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
+// Deletes the level loaded from `path`, or whose folder it is, and its files.
+void songcore_rs_song_delete(void* owner, char const* path, songcore_rs_done done, void* context);
+// Forgets every level, without deleting any files.
+void songcore_rs_songs_clear(void);
+// Passes every level to `sink`, with the WIP ones last.
+typedef void (*songcore_rs_song_sink)(void* context, void* level, bool wip);
+void songcore_rs_songs_get(songcore_rs_song_sink sink, void* context);
+// These return null if there is no such level. Case is ignored in IDs and hashes.
+void* songcore_rs_song_by_path(char const* path);
+void* songcore_rs_song_by_id(char const* id, size_t length);
+void* songcore_rs_song_by_hash(char const* hash, size_t length);
+
+// The rest is only for the deprecated LevelLoader functions, and goes when they do.
+
+// Passes a UTF-8 file to `sink` as UTF-16. Returns false if it cannot be read.
+typedef void (*songcore_rs_text_sink)(void* context, char16_t const* text, size_t length);
+bool songcore_rs_read_text(char const* file, songcore_rs_text_sink sink, void* context);
+// The same for a level folder's info.dat.
+bool songcore_rs_read_info(char const* folder, songcore_rs_text_sink sink, void* context);
 
 typedef struct {
     char const* beatmap;
-    char const* lightshow;
+    char const* lightshow; // empty or null if there is none
 } songcore_rs_difficulty_files;
 
+// The files info.dat names, relative to `folder`.
+typedef struct {
+    char const* folder;
+    char const* song;
+    char const* cover;
+    char const* audio_data; // null before V4
+    songcore_rs_difficulty_files const* difficulties;
+    size_t difficulty_count;
+} songcore_rs_level_files;
+
+// Whether every file exists.
+bool songcore_rs_level_verify(songcore_rs_level_files const* files);
 // `out` receives 40 uppercase hex characters and a null terminator.
-bool songcore_rs_hash_v2(char const* level, char const* const* beatmaps, size_t count,
-                         songcore_rs_missing_file missing, char* out);
-bool songcore_rs_hash_v4(char const* level, char const* audio,
-                         songcore_rs_difficulty_files const* difficulties, size_t count,
-                         songcore_rs_missing_file missing, char* out);
+bool songcore_rs_level_hash(songcore_rs_level_files const* files, char* out);
+// Returns false if the length has to be worked out from the map. Pass the
+// result to songcore_rs_level_set_length.
+bool songcore_rs_level_length(songcore_rs_level_files const* files, float* seconds);
+void songcore_rs_level_set_length(char const* folder, float seconds);
 
-// Returns 0 on success, otherwise static_cast<int>(ScanError) + 1.
-int32_t songcore_rs_ogg_length(char const* file, float* seconds);
-float songcore_rs_wav_length(char const* file);
+// Whether an info.dat version predates separate color override flags.
+bool songcore_rs_has_legacy_color_overrides(char const* version);
 
-#ifdef __cplusplus
 }
-#endif
