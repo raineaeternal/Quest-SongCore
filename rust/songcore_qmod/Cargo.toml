@@ -41,7 +41,7 @@ paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
 # Every class the Rust code names needs its feature here.
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.0.1"
+tag = "v4700.1.0"
 features = [
     "Analytics+Model+TelemetryModel",
     "AnnotatedBeatmapLevelCollectionCell",

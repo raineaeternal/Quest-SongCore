@@ -1,3 +1,5 @@
+cargo-features = ["codegen-backend"]
+
 [workspace]
 members = ["rust/song_load_rs", "rust/songcore_qmod"]
 resolver = "3"
@@ -9,3 +11,26 @@ panic = "abort"
 # For the unstripped library in build/debug.
 debug = "line-tables-only"
 strip = "none"
+
+# For fast rebuilds: `qpm2 s build-debug`. Releases stay on LLVM.
+[profile.dev]
+codegen-backend = "cranelift"
+panic = "abort"
+debug = "line-tables-only"
+
+# Dependencies are rarely rebuilt, and some use NEON, which Cranelift only
+# partly supports, or thread locals, which Android emulates.
+[profile.dev.package."*"]
+codegen-backend = "llvm"
+debug = false
+
+# By far the largest dependency, rebuilt whenever its feature list changes.
+# It is plain generated bindings, with neither of those problems.
+[profile.dev.package.bs_cordl]
+codegen-backend = "cranelift"
+hint-mostly-unused = true
+
+# Only generates code for the bindings the mod calls. .cargo/config.toml enables
+# the option. bs_cordl can set this itself, with [hints], from a later tag.
+[profile.release.package.bs_cordl]
+hint-mostly-unused = true
