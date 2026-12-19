@@ -3,6 +3,7 @@
 
 use std::sync::Mutex;
 
+use log::{error, info};
 use quest_hook::libil2cpp::SafePtr;
 use songcore_core::songs;
 use songcore_core::util;
@@ -40,7 +41,7 @@ pub fn initialize(levels_model: Obj, filtering: Obj, collection_navigation: Obj,
         unity::safe(collection_navigation),
         unity::safe(collection_view),
     ) else {
-        songcore_il2cpp::log_error("NavigationControllerUpdater is missing a dependency");
+        error!("NavigationControllerUpdater is missing a dependency");
         return;
     };
     let subscriptions = [
@@ -122,7 +123,7 @@ fn songs_loaded() {
     songcore_il2cpp::main_thread::schedule_until(
         move || unity::get(filtering.as_weak(), c"_cancellationTokenSource").is_null(),
         move || {
-            songcore_il2cpp::log_info(&format!("Selecting level '{level_id}'"));
+            info!("Selecting level '{level_id}'");
             let level: Obj = unity::call(levels_model.as_weak(), "GetBeatmapLevel", (unity::string(&level_id), false))
                 .unwrap_or_default();
             let (table_view, scroll) = scroll_view(collection_view.as_weak());

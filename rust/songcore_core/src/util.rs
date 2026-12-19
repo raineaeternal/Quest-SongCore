@@ -1,3 +1,6 @@
+//! Helpers for il2cpp objects.
+
+use log::error;
 use quest_hook::libil2cpp::{
     Arguments, Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, Il2CppType, Returned, write_barrier,
 };
@@ -82,7 +85,7 @@ where
     let method = match target.class().find_method::<A, (), R, N>(name) {
         Ok(method) => method,
         Err(error) => {
-            songcore_il2cpp::log_error(&format!("Missing method {}.{name}: {error:?}", target.class().name()));
+            error!("Missing method {}.{name}: {error:?}", target.class().name());
             return None;
         }
     };
@@ -90,7 +93,7 @@ where
     match unsafe { method.invoke_unchecked(target, args) } {
         Ok(value) => Some(value),
         Err(error) => {
-            songcore_il2cpp::log_error(&format!("{name} threw: {error:?}"));
+            error!("{name} threw: {error:?}");
             None
         }
     }
@@ -113,13 +116,13 @@ where
     R: Returned,
 {
     let Some(found) = Il2CppClass::find(namespace, class) else {
-        songcore_il2cpp::log_error(&format!("Missing class {namespace}.{class}"));
+        error!("Missing class {namespace}.{class}");
         return None;
     };
     let method = match found.find_static_method::<A, (), R, N>(name) {
         Ok(method) => method,
         Err(error) => {
-            songcore_il2cpp::log_error(&format!("Missing method {namespace}.{class}.{name}: {error:?}"));
+            error!("Missing method {namespace}.{class}.{name}: {error:?}");
             return None;
         }
     };
@@ -127,7 +130,7 @@ where
     match unsafe { method.invoke_unchecked((), args) } {
         Ok(value) => Some(value),
         Err(error) => {
-            songcore_il2cpp::log_error(&format!("{name} threw: {error:?}"));
+            error!("{name} threw: {error:?}");
             None
         }
     }

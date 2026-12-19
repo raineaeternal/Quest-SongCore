@@ -6,7 +6,7 @@ use bs_cordl::GlobalNamespace::{AppStaticSettingsSO, BeatmapCharacteristicCollec
 use bs_cordl::System::Collections::Generic::List_1;
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, SafePtr};
-use songcore_il2cpp::log_error;
+use log::error;
 
 use crate::event::Event;
 use crate::registry::{self, CharacteristicInfo, EventKind};
@@ -33,7 +33,7 @@ fn game_list(
 ) -> Vec<CharacteristicInfo> {
     let list: Gc<List_1<Characteristic>> = reinterpret(list);
     let Some(list) = list.as_ref() else {
-        log_error(&format!("{what} is null!"));
+        error!("{what} is null!");
         return Vec::new();
     };
     let Some(items) = list._items.as_ref() else {
@@ -55,7 +55,7 @@ fn game_list(
 pub fn initialize(collection: Gc<BeatmapCharacteristicCollection>, settings: Gc<AppStaticSettingsSO>) {
     let mut collection_ref = collection;
     let Some(collection_mut) = collection_ref.as_mut() else {
-        log_error("BeatmapCharacteristicCollection is null!");
+        error!("BeatmapCharacteristicCollection is null!");
         return;
     };
     let enabled_list = reinterpret(collection_mut.beatmapCharacteristics);
@@ -118,7 +118,7 @@ fn add(info: CharacteristicInfo) {
         && let Some(map) = service.collection._beatmapCharacteristicsBySerializedName.as_mut()
         && let Err(error) = map.Add(string(name), so)
     {
-        log_error(&format!("Failed to add characteristic {name} to the collection: {error:?}"));
+        error!("Failed to add characteristic {name} to the collection: {error:?}");
     }
     service.enabled.push(info);
 }

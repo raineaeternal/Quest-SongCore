@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use bs_cordl::GlobalNamespace::BeatmapCharacteristicSO;
 use bs_cordl::UnityEngine::{ScriptableObject, Sprite, TextureWrapMode};
 use quest_hook::libil2cpp::{Gc, SafePtr};
-use songcore_il2cpp::log_warn;
+use log::warn;
 
 use crate::event::Event;
 use crate::types::{Characteristic, HideFlags};
@@ -38,9 +38,7 @@ pub fn register_capability(capability: &str) {
     let mut registered = CAPABILITIES.lock().unwrap();
     let sanitized = sanitize(capability);
     if registered.contains(&sanitized) {
-        log_warn(&format!(
-            "Capability '{capability}' was registered more than once! not registering again"
-        ));
+        warn!("Capability '{capability}' was registered more than once! not registering again");
         return;
     }
     registered.push(sanitized);
@@ -52,9 +50,7 @@ pub fn unregister_capability(capability: &str) {
     let mut registered = CAPABILITIES.lock().unwrap();
     let sanitized = sanitize(capability);
     let Some(index) = registered.iter().position(|other| *other == sanitized) else {
-        log_warn(&format!(
-            "Capability '{capability}' was unregistered more than once! not unregistering again"
-        ));
+        warn!("Capability '{capability}' was unregistered more than once! not unregistering again");
         return;
     };
     registered.remove(index);
@@ -84,10 +80,10 @@ pub static PLAY_BUTTON_DISABLING_MODS_CHANGED: Event<Vec<DisablingMod>> = Event:
 pub fn disable_play_button(mod_id: &str, reason: &str) {
     let mut mods = DISABLING_MODS.lock().unwrap();
     if let Some(existing) = mods.iter().find(|info| info.mod_id == mod_id) {
-        log_warn(&format!(
+        warn!(
             "Mod {mod_id} tried disabling the play button twice, which is not supported! current reason: {}, new reason: {reason}",
             existing.reason
-        ));
+        );
         return;
     }
     mods.push(DisablingMod {
@@ -102,9 +98,7 @@ pub fn disable_play_button(mod_id: &str, reason: &str) {
 pub fn enable_play_button(mod_id: &str) {
     let mut mods = DISABLING_MODS.lock().unwrap();
     let Some(index) = mods.iter().position(|info| info.mod_id == mod_id) else {
-        log_warn(&format!(
-            "Mod {mod_id} tried enabling the play button twice, which is not supported!"
-        ));
+        warn!("Mod {mod_id} tried enabling the play button twice, which is not supported!");
         return;
     };
     mods.remove(index);
@@ -294,10 +288,10 @@ pub fn register_characteristic(info: CharacteristicInfo) {
         true
     });
     if !added {
-        log_warn(&format!(
+        warn!(
             "Characteristic '{}' was registered more than once! not registering again",
             info.serialized_name
-        ));
+        );
         return;
     }
     CHARACTERISTICS_UPDATED.invoke(&(info, EventKind::Registered));
@@ -305,9 +299,7 @@ pub fn register_characteristic(info: CharacteristicInfo) {
 
 pub fn unregister_characteristic(serialized_name: &str) {
     let Some(info) = with_characteristics(|map| map.remove(serialized_name)) else {
-        log_warn(&format!(
-            "Characteristic '{serialized_name}' was unregistered more than once! not unregistering again"
-        ));
+        warn!("Characteristic '{serialized_name}' was unregistered more than once! not unregistering again");
         return;
     };
     CHARACTERISTICS_UPDATED.invoke(&(info, EventKind::Unregistered));

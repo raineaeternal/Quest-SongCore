@@ -6,7 +6,7 @@ use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack, BeatmapLevelsRep
 use bs_cordl::System::Collections::Generic::List_1;
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString, SafePtr};
-use songcore_il2cpp::log_warn;
+use log::warn;
 
 use crate::util::{elements, read_or_empty, store, string};
 
@@ -61,10 +61,10 @@ impl Repository {
             return;
         };
         if self.packs.iter().any(|existing| same_id(pack_id(existing), new.packID)) {
-            log_warn(&format!(
+            warn!(
                 "A pack with id {} was already added, not adding again!",
                 read_or_empty(new.packID)
-            ));
+            );
             return;
         }
         self.packs.push(SafePtr::new(pack));
@@ -78,10 +78,10 @@ impl Repository {
             Some(index) => {
                 self.packs.remove(index);
             }
-            None => log_warn(&format!(
+            None => warn!(
                 "A pack with id {} was not added, not removing!",
                 read_or_empty(old.packID)
-            )),
+            ),
         }
     }
 

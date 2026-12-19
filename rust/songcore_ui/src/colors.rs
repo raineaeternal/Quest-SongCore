@@ -5,6 +5,7 @@ use std::sync::{Mutex, OnceLock};
 
 use bs_cordl::GlobalNamespace::ColorSchemeView;
 use bs_cordl::UnityEngine::{Color, Object as UnityObject, Transform};
+use log::error;
 
 use song_load_rs::details::{self, CustomColors};
 use songcore_core::assets;
@@ -155,7 +156,7 @@ pub fn parse() {
     }
     let parent = unity::transform(unity::get(controller, c"_standardLevelDetailView"));
     if !bsml::parse(assets::COLORS_BSML, unity::handle(parent), unity::handle(host)) {
-        songcore_il2cpp::log_error("Failed to parse the colors modal");
+        error!("Failed to parse the colors modal");
         return;
     }
     let modal = unity::get(host, c"_colorsOptionsModal");
@@ -187,7 +188,7 @@ fn post_parse(host: Obj) -> Obj {
         .unwrap_or_default();
         view = unity::get_component(util::cast(instance), c"", c"ColorSchemeView");
     } else {
-        songcore_il2cpp::log_error("No ColorSchemeView to copy");
+        error!("No ColorSchemeView to copy");
     }
     bsml::set_on_hide(unity::handle(unity::get(host, c"_colorsOptionsModal")), Some(dismiss));
     view
@@ -231,6 +232,6 @@ pub fn set_colors(colors: &CustomColors) {
         color(colors.obstacle_color),
     );
     if let Err(error) = result {
-        songcore_il2cpp::log_error(&format!("SetColors threw: {error:?}"));
+        error!("SetColors threw: {error:?}");
     }
 }

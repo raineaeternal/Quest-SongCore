@@ -7,6 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 use bs_cordl::HMUI::{TableView, TableView_ScrollPositionType};
 use bs_cordl::System::Collections::Generic::List_1;
+use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, SafePtr, Type, unsafe_impl_reference_type};
 use songcore_core::level_select::{self, LevelWasSelected};
 use songcore_core::registry::{self, DisablingMod};
@@ -124,7 +125,7 @@ pub fn initialize(controller: Obj) {
     let (Some(controller), Some(host), Some(display_cells)) =
         (unity::safe(controller), unity::safe(host), display_cells.map(SafePtr::new))
     else {
-        songcore_il2cpp::log_error("RequirementsListManager could not start");
+        error!("RequirementsListManager could not start");
         return;
     };
     let show_colors_action = unity::safe(unity::obj(delegate::action(colors::show)));

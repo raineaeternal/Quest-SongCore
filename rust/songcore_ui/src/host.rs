@@ -5,6 +5,7 @@
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
+use log::error;
 use songcore_il2cpp::class::{ClassSpec, MethodSpec, Registration};
 use songcore_il2cpp::{Class, Invoker, Object, class};
 
@@ -66,7 +67,7 @@ pub fn instantiate(spec: &HostSpec, registration: &OnceLock<Option<Registration>
                 .zip(&returns)
                 .any(|(method, class)| !matches!(method.returns, TypeRef::Void) && class.is_null());
         if missing {
-            songcore_il2cpp::log_error(&format!("A type {:?} uses is missing", spec.name));
+            error!("A type {:?} uses is missing", spec.name);
             return None;
         }
         let methods: Vec<MethodSpec> = spec

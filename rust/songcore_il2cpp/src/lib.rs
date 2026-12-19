@@ -43,18 +43,6 @@ pub type Invoker = unsafe extern "C" fn(
     result: *mut c_void,
 );
 
-pub fn log_info(message: &str) {
-    log::info!("{message}");
-}
-
-pub fn log_warn(message: &str) {
-    log::warn!("{message}");
-}
-
-pub fn log_error(message: &str) {
-    log::error!("{message}");
-}
-
 pub fn class(namespace: &CStr, name: &CStr) -> Class {
     unsafe { ffi::sc_class(namespace.as_ptr(), name.as_ptr()) }
 }
@@ -74,7 +62,7 @@ pub unsafe fn field<T>(object: Object, name: &CStr) -> Option<*mut T> {
     }
     let offset = unsafe { ffi::sc_field_offset(object, name.as_ptr()) };
     if offset < 0 {
-        log_error(&format!("Missing field {name:?}"));
+        log::error!("Missing field {name:?}");
         return None;
     }
     Some(unsafe { object.0.cast::<u8>().add(offset as usize).cast() })

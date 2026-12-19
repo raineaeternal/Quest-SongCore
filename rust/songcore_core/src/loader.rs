@@ -27,7 +27,7 @@ use song_load_rs::details::{self, LevelDetails, SaveDataVersion};
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 use song_load_rs::version::{self, Version};
-use songcore_il2cpp::{log_error, log_info, log_warn};
+use log::{error, info, warn};
 
 use crate::characteristics;
 use crate::state::CACHE;
@@ -341,40 +341,32 @@ impl LevelLoader {
     /// `GetSaveDataFromV3` and `LoadCustomSaveData`.
     fn save_data_v3(&self, level: &Path) -> Option<Parsed<StandardLevelInfoSaveData>> {
         let Some(info_path) = info_path(level) else {
-            log_error(&format!(
-                "no info.dat found for song @ '{}', returning null!",
-                level.display()
-            ));
+            error!("no info.dat found for song @ '{}', returning null!", level.display());
             return None;
         };
         let info = read_text(&info_path);
         let save_data = match StandardLevelInfoSaveData::DeserializeFromJSONString(string(&info)) {
             Ok(save_data) => save_data,
-            Err(error) => {
-                log_error(&format!(
-                    "GetSaveDataFromV3 can't Load File {}: {error:?}!",
-                    level.display()
-                ));
+            Err(err) => {
+                error!("GetSaveDataFromV3 can't Load File {}: {err:?}!", level.display());
                 return None;
             }
         };
         let Some(data) = save_data.as_ref() else {
-            log_warn("Save Data is not valid!");
-            log_error(&format!("Cannot load file from path: {}!", level.display()));
+            warn!("Save Data is not valid!");
+            error!("Cannot load file from path: {}!", level.display());
             return None;
         };
         if data._difficultyBeatmapSets.is_null() {
-            log_warn("Save Data has no difficulty beatmaps!");
-            log_error(&format!("Cannot load file from path: {}!", level.display()));
+            warn!("Save Data has no difficulty beatmaps!");
+            error!("Cannot load file from path: {}!", level.display());
             return None;
         }
         let doc = match serde_json::from_str::<Value>(&info) {
             Ok(doc) => doc,
-            Err(error) => {
-                log_error(&format!(
-                    "Error parsing json while loading custom level info v2: {error}"
-                ));
-                log_error(&format!("Cannot load file from path: {}!", level.display()));
+            Err(err) => {
+                error!("Error parsing json while loading custom level info v2: {err}");
+                error!("Cannot load file from path: {}!", level.display());
                 return None;
             }
         };
@@ -385,41 +377,33 @@ impl LevelLoader {
     /// `GetSaveDataFromV4` and `LoadCustomSaveData`.
     fn save_data_v4(&self, level: &Path) -> Option<Parsed<BeatmapLevelSaveData>> {
         let Some(info_path) = info_path(level) else {
-            log_error(&format!(
-                "no info.dat found for song @ '{}', returning null!",
-                level.display()
-            ));
+            error!("no info.dat found for song @ '{}', returning null!", level.display());
             return None;
         };
         let info = read_text(&info_path);
         let save_data =
             match JsonConvert::DeserializeObject_Il2CppString3::<Gc<BeatmapLevelSaveData>>(string(&info)) {
                 Ok(save_data) => save_data,
-                Err(error) => {
-                    log_error(&format!(
-                        "GetSaveDataFromV4 can't Load File {}: {error:?}!",
-                        level.display()
-                    ));
+                Err(err) => {
+                    error!("GetSaveDataFromV4 can't Load File {}: {err:?}!", level.display());
                     return None;
                 }
             };
         let Some(data) = save_data.as_ref() else {
-            log_warn("Save Data is not valid!");
-            log_error(&format!("Cannot load file from path: {}!", level.display()));
+            warn!("Save Data is not valid!");
+            error!("Cannot load file from path: {}!", level.display());
             return None;
         };
         if data.difficultyBeatmaps.is_null() {
-            log_warn("Save Data has no difficulty beatmaps!");
-            log_error(&format!("Cannot load file from path: {}!", level.display()));
+            warn!("Save Data has no difficulty beatmaps!");
+            error!("Cannot load file from path: {}!", level.display());
             return None;
         }
         let doc = match serde_json::from_str::<Value>(&info) {
             Ok(doc) => doc,
-            Err(error) => {
-                log_error(&format!(
-                    "Error parsing json while loading custom level info v4: {error}"
-                ));
-                log_error(&format!("Cannot load file from path: {}!", level.display()));
+            Err(err) => {
+                error!("Error parsing json while loading custom level info v4: {err}");
+                error!("Cannot load file from path: {}!", level.display());
                 return None;
             }
         };
@@ -462,7 +446,7 @@ impl LevelLoader {
     fn verify(level: &Path, files: &LevelFiles) -> bool {
         match files.missing_file() {
             Some(_) => {
-                log_warn(&format!("Map {} was missing files!", level.display()));
+                warn!("Map {} was missing files!", level.display());
                 false
             }
             None => true,
@@ -473,10 +457,7 @@ impl LevelLoader {
     fn hash(files: &LevelFiles) -> Option<String> {
         let folder = files.source.get_real_path();
         files.hash(&CACHE, |name| {
-            log_error(&format!(
-                "GetCustomLevelHash File {} did not exist",
-                folder.join(name).display()
-            ));
+            error!("GetCustomLevelHash File {} did not exist", folder.join(name).display());
         })
     }
 
@@ -503,18 +484,13 @@ impl LevelLoader {
                 }
             }
             let Some(name) = found else {
-                log_warn(&format!(
-                    "No diff files were found for level {} to get beatmap length",
-                    level.display()
-                ));
+                warn!("No diff files were found for level {} to get beatmap length", level.display());
                 return Ok(0.0);
             };
             let text = read_text(&level.join(name));
             let beatmap = exception(JsonUtility::FromJson_Il2CppString0::<Gc<BeatmapSaveDataV3>>(string(&text)))?;
             let Some(beatmap) = beatmap.as_ref() else {
-                log_warn(&format!(
-                    "Could not parse beatmap savedata for time from savedata string {text}"
-                ));
+                warn!("Could not parse beatmap savedata for time from savedata string {text}");
                 return Ok(0.0);
             };
             let mut highest = 0.0f32;
@@ -548,18 +524,13 @@ impl LevelLoader {
                 !name.is_empty() && level.join(name).is_file()
             });
             let Some(found) = found.and_then(|beatmap| beatmap.as_ref().map(|b| (b.beatmapDataFilename, b.lightshowDataFilename))) else {
-                log_warn(&format!(
-                    "No diff files were found for level {} to get beatmap length",
-                    level.display()
-                ));
+                warn!("No diff files were found for level {} to get beatmap length", level.display());
                 return Ok(0.0);
             };
             let text = read_text(&join(level, found.0));
             let beatmap = exception(JsonUtility::FromJson_Il2CppString0::<Gc<BeatmapSaveDataV4>>(string(&text)))?;
             let Some(beatmap) = beatmap.as_ref() else {
-                log_warn(&format!(
-                    "Could not parse beatmap savedata for time from savedata string {text}"
-                ));
+                warn!("Could not parse beatmap savedata for time from savedata string {text}");
                 return Ok(0.0);
             };
             let mut highest = 0.0f32;
@@ -590,9 +561,9 @@ impl LevelLoader {
     fn map_length_result(result: Result<f32, Error>) -> f32 {
         match result {
             Ok(length) => length,
-            Err(error) => {
-                log_error(&format!("While determining length from map, caught exception {error}"));
-                log_warn("Getting length from map failed, so duration will be 0");
+            Err(err) => {
+                error!("While determining length from map, caught exception {err}");
+                warn!("Getting length from map failed, so duration will be 0");
                 0.0
             }
         }
@@ -765,24 +736,22 @@ impl LevelLoader {
             let Some(set) = set.as_ref() else { continue };
             let name = read_or_empty(set._beatmapCharacteristicName);
             let Some(characteristic) = characteristics::by_serialized_name(&name) else {
-                log_warn(&format!(
-                    "Got null characteristic for characteristic name {name}, skipping..."
-                ));
+                warn!("Got null characteristic for characteristic name {name}, skipping...");
                 continue;
             };
             for beatmap in elements(set._difficultyBeatmaps) {
                 let Some(beatmap) = beatmap.as_ref() else { continue };
                 let beatmap: &StandardLevelInfoSaveData_DifficultyBeatmap = beatmap;
                 let Some(difficulty) = parse_difficulty(beatmap._difficulty) else {
-                    log_warn(&format!(
+                    warn!(
                         "Failed to parse a diff string: {}, skipping...",
                         read_or_empty(beatmap._difficulty)
-                    ));
+                    );
                     continue;
                 };
                 let path = join(level, beatmap._beatmapFilename);
                 if !path.is_file() {
-                    log_warn(&format!("Diff file '{}' does not exist, skipping...", path.display()));
+                    warn!("Diff file '{}' does not exist, skipping...", path.display());
                     continue;
                 }
                 let key = CharacteristicDifficulty {
@@ -790,10 +759,10 @@ impl LevelLoader {
                     difficulty,
                 };
                 if !keys.insert(key) {
-                    log_warn(&format!(
+                    warn!(
                         "Duplicate characteristic/difficulty: {}/{}",
                         characteristic.serialized_name, difficulty.0
-                    ));
+                    );
                     continue;
                 }
                 exception(files_mut.Add(key, exception(FileDifficultyBeatmap::New(path_string(&path), string("")))?))?;
@@ -936,15 +905,15 @@ impl LevelLoader {
         let files_mut = files.as_mut().ok_or("null dictionary")?;
         let basic_mut = basic.as_mut().ok_or("null dictionary")?;
 
-        log_info(&format!(
+        info!(
             "Environments {}",
             names.iter().map(|name| read_or_empty(*name)).collect::<Vec<_>>().join(";")
-        ));
+        );
         let environment_names: Vec<EnvironmentName> = names
             .iter()
             .map(|&name| {
                 let environment = self.environment_name(name, false);
-                log_info(&format!("Environment {}", read_or_empty(environment._environmentName)));
+                info!("Environment {}", read_or_empty(environment._environmentName));
                 environment
             })
             .collect();
@@ -977,7 +946,7 @@ impl LevelLoader {
                     white(),
                     html_color(scheme.obstaclesColor),
                 ))?;
-                log_info(&format!("ColorScheme ptr: {:p}", created.get_pointer()));
+                info!("ColorScheme ptr: {:p}", created.get_pointer());
                 color_schemes.push(created);
             }
         }
@@ -987,21 +956,19 @@ impl LevelLoader {
             let Some(beatmap) = beatmap.as_ref() else { continue };
             let name = read_or_empty(beatmap.characteristic);
             let Some(characteristic) = characteristics::by_serialized_name(&name) else {
-                log_warn(&format!(
-                    "Got null characteristic for characteristic name {name}, skipping..."
-                ));
+                warn!("Got null characteristic for characteristic name {name}, skipping...");
                 continue;
             };
             let Some(difficulty) = parse_difficulty(beatmap.difficulty) else {
-                log_warn(&format!(
+                warn!(
                     "Failed to parse a diff string: {}, skipping...",
                     read_or_empty(beatmap.difficulty)
-                ));
+                );
                 continue;
             };
             let path = join(level, beatmap.beatmapDataFilename);
             if !path.is_file() {
-                log_warn(&format!("Diff file '{}' does not exist, skipping...", path.display()));
+                warn!("Diff file '{}' does not exist, skipping...", path.display());
                 continue;
             }
             let lighting = if is_empty(beatmap.lightshowDataFilename) {
@@ -1010,10 +977,7 @@ impl LevelLoader {
                 join(level, beatmap.lightshowDataFilename)
             };
             if !lighting.as_os_str().is_empty() && !lighting.is_file() {
-                log_warn(&format!(
-                    "Diff Lighting file '{}' does not exist, skipping...",
-                    lighting.display()
-                ));
+                warn!("Diff Lighting file '{}' does not exist, skipping...", lighting.display());
                 continue;
             }
             let key = CharacteristicDifficulty {
@@ -1021,10 +985,10 @@ impl LevelLoader {
                 difficulty,
             };
             if !keys.insert(key) {
-                log_warn(&format!(
+                warn!(
                     "Duplicate characteristic/difficulty: {}/{}",
                     characteristic.serialized_name, difficulty.0
-                ));
+                );
                 continue;
             }
             exception(files_mut.Add(
@@ -1046,14 +1010,14 @@ impl LevelLoader {
                 .ok()
                 .and_then(|index| color_schemes.get(index).copied())
                 .unwrap_or_default();
-            log_info(&format!(
+            info!(
                 "Creating basic data with env name {} and color scheme {}",
                 read_or_empty(environment._environmentName),
                 scheme
                     .as_ref()
                     .map(|scheme| read_or_empty(scheme._colorSchemeId))
                     .unwrap_or_else(|| "null".into())
-            ));
+            );
             let data = Self::basic_data(
                 beatmap.noteJumpMovementSpeed,
                 beatmap.noteJumpStartBeatOffset,

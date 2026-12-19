@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 libc = "0.2"
+log.workspace = true
 song_load_rs = { path = "../song_load_rs" }
 songcore_core = { path = "../songcore_core" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }

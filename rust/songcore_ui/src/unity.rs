@@ -4,6 +4,7 @@
 use std::ffi::CStr;
 
 use bs_cordl::UnityEngine::{Vector2, Vector3};
+use log::error;
 use quest_hook::libil2cpp::{Arguments, Gc, Il2CppClass, Il2CppString, Returned, SafePtr};
 use songcore_core::util::{self, Any};
 use songcore_il2cpp::Object;
@@ -154,11 +155,11 @@ pub fn hide_modal(mut modal: Obj, finished: Obj) {
     let Some(hide) = Il2CppClass::find("HMUI", "ModalView")
         .and_then(|class| class.find_method::<(bool, Obj), (), (), 2>("Hide").ok())
     else {
-        songcore_il2cpp::log_error("Missing HMUI.ModalView.Hide");
+        error!("Missing HMUI.ModalView.Hide");
         return;
     };
     // SAFETY: `HMUI.ModalView.Hide(bool, System.Action)` on a modal view.
     if let Err(error) = unsafe { hide.invoke_unchecked::<_, _, (), 2>(modal, (false, finished)) } {
-        songcore_il2cpp::log_error(&format!("Hide threw: {error:?}"));
+        error!("Hide threw: {error:?}");
     }
 }

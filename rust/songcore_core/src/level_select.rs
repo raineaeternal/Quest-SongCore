@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack, StandardLevelDetailViewController};
+use log::error;
 use quest_hook::libil2cpp::{Gc, SafePtr};
 use song_load_rs::details::DifficultyDetails;
 use songcore_il2cpp::{Class, Object, delegate};
@@ -92,7 +93,7 @@ pub fn initialize(controller: Gc<StandardLevelDetailViewController>) {
         },
     ));
     if difficulty_changed.is_null() || content_changed.is_null() {
-        songcore_il2cpp::log_error("Failed to create level select delegates");
+        error!("Failed to create level select delegates");
         return;
     }
     let object = crate::util::object(controller_ref);

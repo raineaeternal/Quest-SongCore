@@ -13,7 +13,8 @@ use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, SafePtr, thread};
 use song_load_rs::library::{self, Library, Skipped, find_levels};
 use song_load_rs::refresh::{Refresh, RefreshQueue};
-use songcore_il2cpp::{log_error, log_info, log_warn, main_thread};
+use log::{error, info, warn};
+use songcore_il2cpp::main_thread;
 
 use crate::event::Event;
 use crate::loader::{CustomLevel, LevelLoader};
@@ -137,7 +138,7 @@ impl SongLoader {
             ),
             Repository::new(),
         ) else {
-            log_error("Failed to create the custom level packs");
+            error!("Failed to create the custom level packs");
             return;
         };
         let songs = Arc::new(Self {
@@ -213,8 +214,8 @@ impl SongLoader {
                 let songs = self.clone();
                 thread::spawn_attached(move || songs.run_refreshes(refresh));
             }
-            None => log_info(
-                "Refresh was requested while songs were refreshing, queueing up a new refresh for afterwards, or returning the already queued up refresh",
+            None => info!(
+                "Refresh was requested while songs were refreshing, queueing up a new refresh for afterwards, or returning the already queued up refresh"
             ),
         }
         completion
@@ -248,7 +249,7 @@ impl SongLoader {
         let count = levels.len();
         let workers = count.clamp(1, MAX_THREAD_COUNT);
         self.total_songs.store(count, Ordering::Relaxed);
-        log_info(&format!("Now going to load {count} levels on {workers} threads"));
+        info!("Now going to load {count} levels on {workers} threads");
 
         let queue = Mutex::new(levels.into_iter());
         let loaded: Vec<(PathBuf, Entry)> = std::thread::scope(|scope| {
@@ -278,12 +279,12 @@ impl SongLoader {
         let actual = custom.len() + wip.len();
         let elapsed = load_start.elapsed();
         if elapsed.as_millis() > 0 {
-            log_info(&format!("Loaded {count} (actual: {actual}) songs in {}ms", elapsed.as_millis()));
+            info!("Loaded {count} (actual: {actual}) songs in {}ms", elapsed.as_millis());
         } else {
-            log_info(&format!(
+            info!(
                 "Loaded {count} (actual: {actual}) songs in {}us",
                 elapsed.as_nanos() as f32 / 1000.0
-            ));
+            );
         }
 
         state::save_cache();
@@ -307,10 +308,7 @@ impl SongLoader {
                 .collect();
             collections.published = published;
         }
-        log_info(&format!(
-            "Updated collections after load in {}ms",
-            update_start.elapsed().as_millis()
-        ));
+        info!("Updated collections after load in {}ms", update_start.elapsed().as_millis());
 
         // On the worker, as in C++.
         self.refresh_level_packs();
@@ -318,10 +316,7 @@ impl SongLoader {
         let all = self.all_levels();
         invoke_on_main_thread(move || SONGS_LOADED.invoke(&all));
         self.loaded.store(true, Ordering::Release);
-        log_info(&format!(
-            "Refresh performed in {}ms",
-            refresh_start.elapsed().as_millis()
-        ));
+        info!("Refresh performed in {}ms", refresh_start.elapsed().as_millis());
     }
 
     /// Loads levels from `queue` until it is empty. Those that fail are logged
@@ -353,22 +348,22 @@ impl SongLoader {
         match result {
             Ok(entry) => {
                 if entry.is_none() {
-                    log_warn(&format!("Somehow failed to load song at path {}", path.display()));
+                    warn!("Somehow failed to load song at path {}", path.display());
                 }
                 let elapsed = start.elapsed();
                 if elapsed.as_millis() > 0 {
-                    log_info(&format!("Loaded song in {}ms", elapsed.as_millis()));
+                    info!("Loaded song in {}ms", elapsed.as_millis());
                 } else {
-                    log_info(&format!("Loaded song in {}us", elapsed.as_nanos() as f32 / 1000.0));
+                    info!("Loaded song in {}us", elapsed.as_nanos() as f32 / 1000.0);
                 }
                 self.loaded_songs.fetch_add(1, Ordering::Relaxed);
                 Some((path, entry?))
             }
-            Err(error) => {
-                log_error(&format!(
-                    "Caught exception while loading song @ path '{}', song will be skipped! what: {error}",
+            Err(err) => {
+                error!(
+                    "Caught exception while loading song @ path '{}', song will be skipped! what: {err}",
                     path.display()
-                ));
+                );
                 self.total_songs.fetch_sub(1, Ordering::Relaxed);
                 None
             }
@@ -429,29 +424,29 @@ impl SongLoader {
     }
 
     fn delete_song_internal(&self, path: &Path) {
-        log_info(&format!("Deleting song @ path {}", path.display()));
+        info!("Deleting song @ path {}", path.display());
         let found = {
             let collections = self.collections.read().unwrap();
             collections.loaded.by_path(path).map(|(_, entry)| entry.object.clone())
         };
         let Some(level) = found else {
-            log_warn(&format!(
+            warn!(
                 "Level with path {} was attempted to be deleted, but it couldn't be found in the songloader dictionaries! returning...",
                 path.display()
-            ));
+            );
             return;
         };
 
         invoke_on_main_thread(move || SONG_WILL_BE_DELETED.invoke(&level));
 
-        if let Err(error) = std::fs::remove_dir_all(path)
-            && error.kind() != std::io::ErrorKind::NotFound
+        if let Err(err) = std::fs::remove_dir_all(path)
+            && err.kind() != std::io::ErrorKind::NotFound
         {
-            log_warn(&format!("Error occurred during removal of {}: {error}", path.display()));
+            warn!("Error occurred during removal of {}: {err}", path.display());
         }
         let removed = self.collections.write().unwrap().loaded.remove(path).is_some();
         if !removed {
-            log_warn(&format!("Failed to remove beatmap for {} from dictionary!", path.display()));
+            warn!("Failed to remove beatmap for {} from dictionary!", path.display());
         }
 
         // A refresh follows a delete, so the lookups keep the level until then.
@@ -510,14 +505,13 @@ fn find_all() -> BTreeMap<PathBuf, bool> {
     let mut levels = BTreeMap::new();
     for (root, wip) in roots {
         let found = find_levels(&root, &mut |path, reason| match reason {
-            Skipped::NoInfo => log_warn(&format!(
+            Skipped::NoInfo => warn!(
                 "Possible song folder '{}' had no info.dat file! skipping...",
                 path.display()
-            )),
-            Skipped::Unreadable(error) => log_warn(&format!(
-                "Failed to get iterator for directory {}: {error}",
-                path.display()
-            )),
+            ),
+            Skipped::Unreadable(err) => {
+                warn!("Failed to get iterator for directory {}: {err}", path.display())
+            }
         });
         match found {
             Ok(found) => {
@@ -525,14 +519,11 @@ fn find_all() -> BTreeMap<PathBuf, bool> {
                     levels.entry(path).or_insert(wip);
                 }
             }
-            Err(error) if error.kind() == ErrorKind::NotFound => log_warn(&format!(
+            Err(err) if err.kind() == ErrorKind::NotFound => warn!(
                 "Attempted to load songs from folder '{}' but it did not exist! skipping...",
                 root.display()
-            )),
-            Err(error) => log_warn(&format!(
-                "Failed to get iterator for directory {}: {error}",
-                root.display()
-            )),
+            ),
+            Err(err) => warn!("Failed to get iterator for directory {}: {err}", root.display()),
         }
     }
     levels
@@ -608,10 +599,7 @@ pub fn add_level_path(path: &Path, wip: bool) {
     state::update_config(|config| {
         let added = config.add_level_path(path, wip);
         if !added {
-            log_info(&format!(
-                "Path {} was already in the target collection, not adding again",
-                path.display()
-            ));
+            info!("Path {} was already in the target collection, not adding again", path.display());
         }
         added
     });
@@ -622,10 +610,7 @@ pub fn remove_level_path(path: &Path, wip: bool) {
     state::update_config(|config| {
         let removed = config.remove_level_path(path, wip);
         if !removed {
-            log_info(&format!(
-                "Path {} wasn't in the target collection, nothing will happen",
-                path.display()
-            ));
+            info!("Path {} wasn't in the target collection, nothing will happen", path.display());
         }
         removed
     });

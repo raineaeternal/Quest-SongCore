@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
+use log::error;
 use songcore_core::level_select::{self, LevelWasSelected};
 use songcore_core::songs::{self, Completion, Level};
 use songcore_core::assets;
@@ -57,7 +58,7 @@ fn host_object() -> Obj {
 /// `controller` is the menu's `StandardLevelDetailViewController`.
 pub fn initialize(controller: Obj) {
     let Some(host) = unity::safe(unity::obj(host::instantiate(&SPEC, &REGISTRATION))) else {
-        songcore_il2cpp::log_error("DeleteLevelButton could not start");
+        error!("DeleteLevelButton could not start");
         return;
     };
     let subscription = level_select::LEVEL_WAS_SELECTED.subscribe(level_was_selected);

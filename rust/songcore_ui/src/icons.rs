@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, SafePtr};
 use songcore_core::assets;
-use songcore_il2cpp::log_warn;
+use log::warn;
 
 use crate::unity;
 
@@ -116,7 +116,7 @@ pub fn icon_for_path(path: &Path) -> Gc<Sprite> {
         return sprite;
     }
     if !path.is_file() {
-        log_warn(&format!("Requested icon file @ {} did not exist!", path.display()));
+        warn!("Requested icon file @ {} did not exist!", path.display());
         return Gc::null();
     }
     let bytes = std::fs::read(path).unwrap_or_default();
