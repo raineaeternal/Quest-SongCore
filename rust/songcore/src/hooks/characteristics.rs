@@ -7,7 +7,7 @@ use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppObject, Il2CppString};
 use songcore_core::registry;
 use songcore_core::types::Characteristic;
 use songcore_core::util;
-use songcore_il2cpp::{log_info, log_warn};
+use log::{info, warn};
 
 /// The characteristic used when none is found.
 const MISSING_CHARACTERISTIC: &str = "MissingCharacteristic";
@@ -71,16 +71,16 @@ fn get_beatmap_characteristic_by_serialized_name(
         return result;
     }
     let name = util::read_or_empty(serialized_name);
-    log_info(&format!(
+    info!(
         "GetBeatmapCharacteristicBySerializedName failed to find characteristic with serialized name '{name}'"
-    ));
+    );
     let result = registered_so(&name);
     if !result.is_null() {
         return result;
     }
-    log_warn(&format!(
+    warn!(
         "GetBeatmapCharacteristicBySerializedName STILL failed to find characteristic with serialized name '{name}', returning '{MISSING_CHARACTERISTIC}' instead!"
-    ));
+    );
     registered_so(MISSING_CHARACTERISTIC)
 }
 

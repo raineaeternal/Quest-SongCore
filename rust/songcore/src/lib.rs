@@ -3,5 +3,6 @@
 mod api;
 mod hooks;
 mod logging;
+mod overrides;
 mod services;
 mod startup;

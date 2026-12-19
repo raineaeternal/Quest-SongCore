@@ -101,5 +101,12 @@ features = [
     "StandardLevelDetailViewController+ContentType",
     "System+Collections+Generic+IReadOnlyList_1",
     "UnityEngine+Vector2",
+    "Analytics+Model+TelemetryModel",
+    "BeatGames+Analytics+AnalyticsEventsDispatcher",
+    "BeatGames+Analytics+Events+TelemetryEventSender",
+    "BeatLineManager",
+    "GameplayModifiers",
+    "NoteController",
+    "PlayerSpecificSettings",
 ]
 

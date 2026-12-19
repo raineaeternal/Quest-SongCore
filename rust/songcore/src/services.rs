@@ -4,7 +4,6 @@
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
-use std::sync::atomic::Ordering;
 
 use bs_cordl::GlobalNamespace::{GameplayCoreSceneSetupData, StandardLevelDetailViewController};
 use quest_hook::libil2cpp::Gc;
@@ -16,10 +15,11 @@ use songcore_core::util::Any;
 use songcore_core::{characteristics, level_select};
 use songcore_il2cpp::class::{ClassSpec, MethodSpec, Registration, invoke_void, invoke_void_object, register_now};
 use songcore_il2cpp::zenject::{self, Location};
-use songcore_il2cpp::{Class, Object, class, get_object, log_error, log_info, method, set_object};
+use log::{error, info};
+use songcore_il2cpp::{Class, Object, class, get_object, method, set_object};
 use songcore_ui::{colors, delete_button, icons, navigation, play_buttons, progress, refresh, requirements};
 
-use crate::hooks::{self, gameplay};
+use crate::overrides;
 
 const CONTAINER: &CStr = c"_container";
 
@@ -104,7 +104,7 @@ pub fn install() {
     });
 
     zenject::install(Location::App, |container| {
-        log_info("Installing RSL to location App from SongCore");
+        info!("Installing RSL to location App from SongCore");
         bind(container, &APP);
     });
     zenject::install(Location::Menu, |container| bind(container, &MENU));
@@ -114,7 +114,7 @@ pub fn install() {
 fn bind(container: Object, registration: &OnceLock<Registration>) {
     match registration.get().map(|registration| registration.class()) {
         Some(class) if !class.is_null() => zenject::bind(container, class),
-        _ => log_error("A SongCore service was not registered; Zenject cannot bind it"),
+        _ => error!("A SongCore service was not registered; Zenject cannot bind it"),
     }
 }
 
@@ -129,7 +129,7 @@ fn resolve<T>(this: Object, name: &CStr) -> Gc<T> {
     }
     let resolved = zenject::try_resolve(container, class(c"", name));
     if resolved.is_null() {
-        log_error(&format!("Could not resolve {}", name.to_string_lossy()));
+        error!("Could not resolve {}", name.to_string_lossy());
     }
     gc(resolved)
 }
@@ -157,7 +157,7 @@ extern "C" fn app_initialize(this: Object) {
     );
     let Some(loader) = LevelLoader::new(resolve(this, c"SpriteAsyncLoader"), resolve(this, c"EnvironmentsListModel"))
     else {
-        log_error("LevelLoader could not start");
+        error!("LevelLoader could not start");
         return;
     };
     SongLoader::initialize(loader, resolve(this, c"BeatmapLevelsModel"));
@@ -227,36 +227,30 @@ fn custom_scene_level(container: Object) -> Option<(songs::Level, BeatmapKey)> {
 }
 
 fn rotation_spawn_lines_override(container: Object) {
-    hooks::NOTE_SPAWN_LEVEL_IS_CUSTOM.store(false, Ordering::Relaxed);
-    hooks::SHOW_ROTATION_SPAWN_LINES.store(true, Ordering::Relaxed);
-
     let Some((level, key)) = custom_scene_level(container) else {
+        overrides::set_note_spawn_lines(false, true);
         return;
     };
-    hooks::NOTE_SPAWN_LEVEL_IS_CUSTOM.store(true, Ordering::Relaxed);
-    if let Some(details) = level.difficulty_details(&key) {
-        hooks::SHOW_ROTATION_SPAWN_LINES
-            .store(details.show_rotation_note_spawn_lines.unwrap_or(true), Ordering::Relaxed);
-    }
+    let show = level
+        .difficulty_details(&key)
+        .and_then(|details| details.show_rotation_note_spawn_lines);
+    overrides::set_note_spawn_lines(true, show.unwrap_or(true));
 }
 
 fn one_saber_override(container: Object) {
-    gameplay::ONE_SABER_OVERRIDE_ACTIVE.store(false, Ordering::Relaxed);
+    overrides::set_one_saber(false, false);
     if config().disable_one_saber_override {
         return;
     }
     let Some((level, key)) = custom_scene_level(container) else {
         return;
     };
-    let Some(one_saber) = level.difficulty_details(&key).and_then(|details| details.one_saber) else {
-        return;
-    };
-    gameplay::ONE_SABER_OVERRIDE_ACTIVE.store(true, Ordering::Relaxed);
-    gameplay::ONE_SABER_OVERRIDE_FORCE_ONE_SABER.store(one_saber, Ordering::Relaxed);
+    if let Some(one_saber) = level.difficulty_details(&key).and_then(|details| details.one_saber) {
+        overrides::set_one_saber(true, one_saber);
+    }
 }
 
 extern "C" fn game_core_dispose(_: Object) {
-    hooks::NOTE_SPAWN_LEVEL_IS_CUSTOM.store(false, Ordering::Relaxed);
-    hooks::SHOW_ROTATION_SPAWN_LINES.store(true, Ordering::Relaxed);
-    gameplay::ONE_SABER_OVERRIDE_ACTIVE.store(false, Ordering::Relaxed);
+    overrides::set_note_spawn_lines(false, true);
+    overrides::set_one_saber(false, false);
 }

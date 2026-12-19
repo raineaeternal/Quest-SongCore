@@ -25,7 +25,7 @@ use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRef, ByRefMut, Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, SafePtr};
 use songcore_core::util::{self, Any};
 use songcore_core::{CUSTOM_LEVEL_PACK_PREFIX, songs};
-use songcore_il2cpp::{log_info, log_warn};
+use log::{info, warn};
 
 use super::raw_hook;
 
@@ -121,13 +121,10 @@ fn install_gameplay_load_move_next() {
             .find(|method| method.name() == "MoveNext" && method.parameters().is_empty())
             .copied()
     });
-    raw_hook(
-        "gameplay_load_move_next",
-        method,
-        gameplay_load_move_next as MoveNext as *mut c_void,
-        &GAMEPLAY_LOAD_MOVE_NEXT,
-        false,
-    );
+    let replacement = gameplay_load_move_next as MoveNext as *mut c_void;
+    if let Some(original) = raw_hook("gameplay_load_move_next", method, replacement, false) {
+        GAMEPLAY_LOAD_MOVE_NEXT.store(original, Ordering::Release);
+    }
 }
 
 fn class_is(object: Gc<Any>, namespace: &std::ffi::CStr, name: &std::ffi::CStr) -> bool {
@@ -365,9 +362,7 @@ fn load_beatmap_level_data_async(
         Some(cache) => {
             let _ = cache.Add(level_id, data);
         }
-        None => log_warn(&format!(
-            "Cannot register custom level {id} in the game's cache: unsupported level loader"
-        )),
+        None => warn!("Cannot register custom level {id} in the game's cache: unsupported level loader"),
     }
     result_task(success(data))
 }
@@ -418,11 +413,11 @@ fn create_level_pack_for_filtering(levels: Gc<Il2CppArray<Gc<BeatmapLevel>>>) ->
     let all = util::elements(levels);
     let unique: BTreeSet<usize> = all.iter().map(|level| level.get_pointer() as usize).collect();
     let unique_levels = Il2CppArray::new(unique.iter().map(|&level| Gc::<BeatmapLevel>::new(level as *mut _)));
-    log_info(&format!(
+    info!(
         "Filtered levels for uniqueness, had an array of size {}, now {}",
         all.len(),
         unique.len()
-    ));
+    );
     create_level_pack_for_filtering.original(unique_levels)
 }
 

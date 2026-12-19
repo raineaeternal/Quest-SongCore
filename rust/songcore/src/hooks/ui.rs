@@ -19,7 +19,7 @@ use songcore_core::songs::{self, Level};
 use songcore_core::types::{BeatmapKey, Characteristic, Difficulty, DifficultyMask};
 use songcore_core::util::{self, Any};
 use songcore_core::{CUSTOM_LEVEL_PACK_PREFIX, characteristics};
-use songcore_il2cpp::{log_error, log_info};
+use log::{error, info};
 use songcore_ui::{icons, play_buttons};
 
 pub fn install() {
@@ -141,7 +141,7 @@ fn set_characteristic_labels(mut controller: Gc<BeatmapCharacteristicSegmentedCo
             break;
         };
 
-        log_info(&format!("Setting custom label for characteristic: {}", info.serialized_name));
+        info!("Setting custom label for characteristic: {}", info.serialized_name);
 
         let Some(characteristic_details) = details.characteristic(&info.serialized_name) else {
             success = false;
@@ -174,7 +174,7 @@ fn set_characteristic_labels(mut controller: Gc<BeatmapCharacteristicSegmentedCo
         .filter_map(|(icon, label)| match IconSegmentedControl_DataItem::New(icon, util::string(&label), true) {
             Ok(item) => Some(item),
             Err(error) => {
-                log_error(&format!("IconSegmentedControl.DataItem threw: {error:?}"));
+                error!("IconSegmentedControl.DataItem threw: {error:?}");
                 None
             }
         })
@@ -185,7 +185,7 @@ fn set_characteristic_labels(mut controller: Gc<BeatmapCharacteristicSegmentedCo
         return;
     };
     if let Err(error) = segmented.SetData(Il2CppArray::new(items)) {
-        log_error(&format!("IconSegmentedControl.SetData threw: {error:?}"));
+        error!("IconSegmentedControl.SetData threw: {error:?}");
         return;
     }
     select_cell_with_number(control, selected);
@@ -199,7 +199,7 @@ fn set_difficulty_labels(mut controller: Gc<BeatmapDifficultySegmentedControlCon
         return;
     };
     let Some(info) = characteristics::by_characteristic(key.characteristic) else {
-        log_error("Characteristic is not registered, cannot set custom difficulty labels");
+        error!("Characteristic is not registered, cannot set custom difficulty labels");
         return;
     };
 
@@ -207,7 +207,7 @@ fn set_difficulty_labels(mut controller: Gc<BeatmapDifficultySegmentedControlCon
     let labels = match List_1::<Gc<Il2CppString>>::New_0() {
         Ok(labels) => labels,
         Err(error) => {
-            log_error(&format!("List<string> threw: {error:?}"));
+            error!("List<string> threw: {error:?}");
             return;
         }
     };
@@ -241,7 +241,7 @@ fn set_difficulty_labels(mut controller: Gc<BeatmapDifficultySegmentedControlCon
     };
     let texts: Gc<IReadOnlyList_1<Gc<Il2CppString>>> = util::cast(labels);
     if let Err(error) = segmented.SetTexts(texts, Gc::null()) {
-        log_error(&format!("TextSegmentedControl.SetTexts threw: {error:?}"));
+        error!("TextSegmentedControl.SetTexts threw: {error:?}");
         return;
     }
     select_cell_with_number(control, selected);
@@ -331,6 +331,6 @@ fn refresh_availability_async(this: &mut AnnotatedBeatmapLevelCollectionCell, en
         .and_then(|pack| pack.packID.as_ref())
         .is_some_and(|id| id.to_string_lossy().starts_with(CUSTOM_LEVEL_PACK_PREFIX));
     if custom && let Err(error) = this.SetDownloadIconVisible(false) {
-        log_error(&format!("SetDownloadIconVisible threw: {error:?}"));
+        error!("SetDownloadIconVisible threw: {error:?}");
     }
 }

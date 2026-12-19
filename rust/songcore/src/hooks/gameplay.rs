@@ -3,7 +3,6 @@
 //! `OverrideColorsAndRotationEventsHooks.cpp`.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bs_cordl::GlobalNamespace::{
     BeatmapDataItem, BeatmapObjectsInTimeRowProcessor, BeatmapObjectsInTimeRowProcessor_SliderTailData,
@@ -12,6 +11,7 @@ use bs_cordl::GlobalNamespace::{
 };
 use bs_cordl::System::Collections::Generic::List_1;
 use bs_cordl::UnityEngine::{Color, Mathf, Vector3};
+use log::error;
 use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject};
 use songcore_core::songs;
@@ -19,6 +19,8 @@ use songcore_core::state::config;
 use songcore_core::types::{BeatmapKey, NoteLineLayer};
 use songcore_core::util::{self, Any};
 use songcore_il2cpp::{Object, zenject};
+
+use crate::overrides;
 
 pub fn install() {
     install!(
@@ -29,10 +31,6 @@ pub fn install() {
         gameplay_core_scene_setup_data_ctor,
     );
 }
-
-/// Set by the GameCore one saber override, read by `SaberManager.Start`.
-pub static ONE_SABER_OVERRIDE_ACTIVE: AtomicBool = AtomicBool::new(false);
-pub static ONE_SABER_OVERRIDE_FORCE_ONE_SABER: AtomicBool = AtomicBool::new(false);
 
 const MIN_NOTE_JUMP_MOVEMENT_SPEED: f32 = VariableMovementDataProvider::kMinNoteJumpMovementSpeed;
 
@@ -320,13 +318,13 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
 
 #[hook("", "SaberManager", "Start")]
 fn saber_manager_start(this: &mut SaberManager) {
-    if ONE_SABER_OVERRIDE_ACTIVE.load(Ordering::Relaxed)
+    if let Some(one_saber) = overrides::one_saber()
         && let Some(init_data) = this._initData.as_ref()
     {
         let one_saber_type = util::copy(&init_data.oneSaberType);
-        let force = ONE_SABER_OVERRIDE_FORCE_ONE_SABER.load(Ordering::Relaxed);
-        if let Ok(replaced) = SaberManager_InitData::New(force, one_saber_type) {
-            util::store(&mut this._initData, replaced);
+        match SaberManager_InitData::New(one_saber, one_saber_type) {
+            Ok(replaced) => util::store(&mut this._initData, replaced),
+            Err(error) => error!("SaberManager.InitData failed: {error:?}"),
         }
     }
     saber_manager_start.original(this);
