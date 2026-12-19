@@ -146,7 +146,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 [[package]]
 name = "flamingo_rs"
 version = "1.2.1"
-source = "git+https://github.com/QuestPackageManager/flamingo_rs.git#259d6ab4463eaa62534175248bb130d82010e35f"
+source = "git+https://github.com/QuestPackageManager/flamingo_rs.git#6692544667a701fb3b6b8ff20754c24525592a84"
 dependencies = [
  "bindgen",
  "cc",

@@ -74,7 +74,8 @@ specification.
 The mod needs, besides the usual `qpm2` setup:
 
 - the nightly toolchain in `rust/rust-toolchain.toml`,
-- the legacy `qpm` on `PATH`, which `flamingo_rs`'s build script runs,
+- `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
+  quest-hook-rs,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
 ```sh

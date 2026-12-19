@@ -5,10 +5,6 @@ if(SONGCORE_RUST)
     set(Rust_CARGO_TARGET aarch64-linux-android)
     # quest-hook-rs needs nightly. Keep in step with rust/rust-toolchain.toml.
     set(Rust_TOOLCHAIN nightly-2026-08-13)
-    find_program(LEGACY_QPM qpm)
-    if(NOT LEGACY_QPM)
-        message(FATAL_ERROR "flamingo_rs runs the legacy `qpm restore`; put qpm on PATH")
-    endif()
     FetchContent_Declare(Corrosion
         GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
         GIT_TAG v0.6)
