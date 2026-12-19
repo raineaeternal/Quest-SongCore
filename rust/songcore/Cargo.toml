@@ -3,7 +3,7 @@ name = "songcore"
 version = "0.1.0"
 edition = "2024"
 
-# libsongcore.so. build.rs compiles the C++ in cpp into it.
+# libsongcore.so. build.rs adds the C++ in cpp to it.
 [lib]
 name = "songcore"
 crate-type = ["cdylib"]
@@ -15,10 +15,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dependencies]
+anyhow = "1"
+log = "0.4"
+regex = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1.16.7"
 song_load_rs = { path = "../song_load_rs" }
-songcore_core = { path = "../songcore_core" }
-songcore_il2cpp = { path = "../songcore_il2cpp" }
-songcore_ui = { path = "../songcore_ui" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be
 # written the way bs_cordl writes it. Cargo.lock pins the commit.
 quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
@@ -28,78 +31,133 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
+# Only for its types. build.rs links the modloader.
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
 
-# Every class the hooks name needs its feature here.
+# Sends `log` to paper2, which build.rs links.
+[target.'cfg(target_os = "android")'.dependencies]
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
+
+# Every class the Rust code names needs its feature here.
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.0.1"
+tag = "v4700.1.0"
 features = [
+    "Analytics+Model+TelemetryModel",
+    "AnnotatedBeatmapLevelCollectionCell",
     "AudioClipAsyncLoader",
-    "BeatmapCharacteristicCollection",
-    "BeatmapCharacteristicSO",
-    "BeatmapBasicData",
-    "BeatmapDataItem",
-    "BeatmapObjectSpawnController+InitData",
-    "BeatmapObjectsInTimeRowProcessor",
-    "BeatmapObjectsInTimeRowProcessor+SliderTailData",
-    "BeatmapObjectsInTimeRowProcessor+TimeSliceContainer_1",
-    "ColorScheme",
-    "GameplayCoreInstaller",
-    "NoteData",
-    "SaberManager",
-    "SaberManager+InitData",
-    "SliderData",
-    "UnityEngine+Color",
-    "UnityEngine+Mathf",
-    "UnityEngine+Vector3",
-    "VariableMovementDataProvider",
-    "VariableMovementDataProvider+InterpolationData",
+    "BeatGames+Analytics+AnalyticsEventsDispatcher",
     "BGLib+DotnetExtension+Collections+LRUCache_2",
+    "BGLib+Polyglot+Localization",
+    "BeatLineManager",
+    "BeatmapBasicData",
+    "BeatmapCharacteristic",
+    "BeatmapDifficulty",
+    "BeatmapDifficultySerializedMethods",
     "BeatmapKey",
     "BeatmapLevel",
-    "BeatmapLevelDataLoader",
     "BeatmapLevelDataVersion",
     "BeatmapLevelLoader",
     "BeatmapLevelPack",
+    "BeatmapLevelColorSchemeSaveData",
+    "BeatmapLevelsEntitlementModel",
     "BeatmapLevelsModel",
     "BeatmapLevelsRepository",
+    "BeatmapLevelSaveDataVersion4+AudioSaveData",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+BeatmapAuthors",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+ColorScheme",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+DifficultyBeatmap",
+    "BeatmapObjectSpawnController+InitData",
+    "BeatmapObjectSpawnMovementData+NoteJumpValueType",
     "BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
     "BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
+    "BeatmapSaveDataVersion3+BasicEventData",
+    "BeatmapSaveDataVersion3+BeatmapSaveData",
+    "BeatmapSaveDataVersion3+ColorNoteData",
+    "BeatmapSaveDataVersion4+BeatIndex",
+    "BeatmapSaveDataVersion4+BeatmapBeatIndex",
+    "BeatmapSaveDataVersion4+BeatmapSaveData",
+    "BeatmapSaveDataVersion4+LightshowSaveData",
+    "BpmTimeProcessor",
+    "ColorScheme",
     "EntitlementStatus",
     "EnvironmentInfoSO",
+    "EnvironmentName",
+    "EnvironmentType",
     "EnvironmentsListModel",
+    "FileDifficultyBeatmap",
+    "FileHelpers",
     "FileSystemBeatmapLevelData",
+    "FileSystemPreviewMediaData",
+    "GameplayCoreInstaller",
     "GameplayCoreSceneSetupData",
+    "GameplayModifiers",
+    "GameplayType",
+    "HMUI+ViewController",
     "IBeatmapLevelData",
+    "IEntitlementModel",
+    "IPreviewMediaData",
     "IReadonlyBeatmapData",
+    "LeaderboardViewController",
     "LevelBar",
     "LevelFilter",
     "LevelFilteringNavigationController",
+    "LevelListTableCell",
     "LevelSearchViewController",
-    "LoadBeatmapLevelDataResult",
-    "LoadBeatmapLevelDataResult+ErrorType",
+    "LoadingControl",
+    "Newtonsoft+Json+JsonConvert",
     "PlatformLeaderboardViewController",
-    "ReferenceCountingCache_2",
+    "PlayerSaveData+ColorScheme",
+    "PlayerSpecificSettings",
+    "SaberManager",
+    "SaberManager+InitData",
+    "SaberType",
     "SelectLevelCategoryViewController+LevelCategory",
+    "SinglePlayerLevelSelectionFlowCoordinator",
+    "SpriteAsyncLoader",
+    "StandardLevelInfoSaveData",
+    "StandardLevelInfoSaveData+DifficultyBeatmap",
+    "StandardLevelInfoSaveData+DifficultyBeatmapSet",
+    "System+Collections+Generic+Dictionary_2",
     "System+Collections+Generic+List_1",
     "System+Nullable_1",
     "System+Threading+CancellationToken",
-    "System+Threading+CancellationTokenSource",
-    "System+Threading+Tasks+Task",
     "System+Threading+Tasks+TaskCompletionSource_1",
     "System+Threading+Tasks+Task_1",
+    "System+ValueTuple_2",
+    "System+ValueTuple_3",
     "System+Version",
-    "UnityEngine+AudioClip",
-    "AnnotatedBeatmapLevelCollectionCell",
-    "BeatmapCharacteristicSegmentedControlController",
-    "BeatmapDifficultySegmentedControlController",
-    "HMUI+IconSegmentedControl",
-    "HMUI+IconSegmentedControl+DataItem",
-    "HMUI+TextSegmentedControl",
-    "LevelListTableCell",
-    "StandardLevelDetailView",
-    "StandardLevelDetailViewController",
-    "StandardLevelDetailViewController+ContentType",
-    "System+Collections+Generic+IReadOnlyList_1",
+    "TMPro+TMP_Text",
+    "TMPro+TextMeshProUGUI",
+    "UnityEngine+Behaviour",
+    "UnityEngine+Color",
+    "UnityEngine+Component",
+    "UnityEngine+EventSystems+UIBehaviour",
+    "UnityEngine+JsonUtility",
+    "UnityEngine+Mathf",
+    "UnityEngine+MonoBehaviour",
+    "UnityEngine+Object",
+    "UnityEngine+RectTransform",
+    "UnityEngine+Transform",
+    "UnityEngine+UI+Graphic",
+    "UnityEngine+UI+Image",
+    "UnityEngine+UI+MaskableGraphic",
     "UnityEngine+Vector2",
+    "UnityEngine+Vector3",
+    "VariableMovementDataProvider",
+    "VariableMovementDataProvider+InterpolationData",
+    "Zenject+ConcreteBinderGeneric_1",
+    "Zenject+DiContainer",
+    "Zenject+FromBinderGeneric_1",
+    "Zenject+Installer",
+    "Zenject+InstallerBase",
+    "Zenject+MonoInstaller",
+    "Zenject+MonoInstallerBase",
+    "Zenject+ScopeConcreteIdArgConditionCopyNonLazyBinder",
+    # for copies of plain data and Nullable_1's default.
+    "derive_Clone",
+    "derive_Copy",
+    "derive_Copy",
+    "derive_Default",
 ]

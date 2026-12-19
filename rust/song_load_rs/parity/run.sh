@@ -20,10 +20,11 @@ git -C "$root" archive "${SONGCORE_REFERENCE:-origin/main}" src/Utils include/Ut
 flags=(-std=c++23 -O2 -w -I parity/stubs -I parity)
 sources=(OggVorbis WavRiff Hashing)
 
+build=(cargo build --release -p song_load_rs --features parity)
 if [[ ${1:-} == arm64 ]]; then
     triple=aarch64-linux-android
-    cargo build --release --target $triple
-    library=target/$triple/release/libsong_load_rs.a
+    "${build[@]}" --target $triple
+    library=$root/target/$triple/release/libsong_load_rs.a
     cxx=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${triple}30-clang++
     flags+=(-march=armv8-a+crypto)
     # Android's static libc bundles a Rust std of its own.
@@ -31,9 +32,9 @@ if [[ ${1:-} == arm64 ]]; then
     sources+=(Sha1Neon)
     runner=(qemu-aarch64-static)
 else
-    cargo test --release
-    cargo build --release
-    library=target/release/libsong_load_rs.a
+    cargo test --release -p song_load_rs
+    "${build[@]}"
+    library=$root/target/release/libsong_load_rs.a
     cxx=${CXX:-g++}
     flags+=(-I parity/host)
     libs=(-lcrypto -lpthread -ldl)

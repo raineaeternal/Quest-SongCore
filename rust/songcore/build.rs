@@ -17,10 +17,9 @@ use serde::de::DeserializeOwned;
 /// The modloader ID of existing SongCore installations, not the QPM package's ID.
 const MOD_ID: &str = "SongCore";
 
-/// The C entry points `cpp/src/main.cpp` defines. rustc's version script
-/// exports only Rust's symbols, so these C names are added by build.rs; the
-/// `songcore_*` C ABI is Rust and needs nothing.
-const EXPORTED_C: &[&str] = &["setup", "late_load"];
+/// What the headers in `shared` declare, as mangled scopes. Only these C++
+/// symbols are exported. A custom type also needs its registration.
+const EXPORTED_NAMESPACES: &[&str] = &["8SongCore3API", "8SongCore14CustomJSONData"];
 const EXPORTED_TYPES: &[(&str, &str)] = &[
     ("8SongCore", "Capabilities"),
     ("8SongCore", "Characteristics"),
@@ -247,9 +246,22 @@ fn link_dependencies(root: &Path, toolchain: &Toolchain, package: &PackageConfig
 /// rustc's version script hides everything that is not Rust's. The linker
 /// merges this one into it. Symbols compiled as hidden stay hidden.
 fn export_symbols(out_dir: &Path) {
+    let mut scopes: Vec<String> = EXPORTED_NAMESPACES.iter().map(|&s| s.to_owned()).collect();
+    for (namespace, name) in EXPORTED_TYPES {
+        let registration = format!("___TypeRegistration_{name}");
+        scopes.push(format!("{namespace}{}{name}", name.len()));
+        scopes.push(format!(
+            "{namespace}23__custom_types_internal{}{registration}",
+            registration.len()
+        ));
+    }
+
     let mut script = String::from("{\nglobal:\n");
-    for name in EXPORTED_C {
-        script.push_str(&format!("  {name};\n"));
+    for scope in scopes {
+        // Members, const members, vtables and type info, and guard variables.
+        for prefix in ["_ZN", "_ZNK", "_ZT?N", "_ZGVN"] {
+            script.push_str(&format!("  {prefix}{scope}*;\n"));
+        }
     }
     script.push_str("};\n");
 
