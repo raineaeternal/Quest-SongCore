@@ -23,8 +23,8 @@ macro_rules! install {
         // SAFETY: called once, from the mod's load, before the game runs the
         // hooked methods.
         match $hook.install() {
-            Ok(_) => log_info(concat!("Installed Rust hook ", stringify!($hook))),
-            Err(error) => log_error(&format!(
+            Ok(_) => songcore_il2cpp::log_info(concat!("Installed Rust hook ", stringify!($hook))),
+            Err(error) => songcore_il2cpp::log_error(&format!(
                 "Failed to install Rust hook {}: {error}",
                 stringify!($hook)
             )),
@@ -32,7 +32,16 @@ macro_rules! install {
     )*};
 }
 
+mod characteristics;
+pub mod gameplay;
+mod loading;
+mod ui;
+
 pub fn install() {
+    characteristics::install();
+    gameplay::install();
+    loading::install();
+    ui::install();
     install!(
         send_telemetry_event,
         send_app_loading_event,
@@ -106,7 +115,6 @@ fn create_transformed_beatmap_data(
 ) -> Gc<IReadonlyBeatmapData> {
     let custom = is_custom_level(level);
     BYPASS_OBSTACLE_MERGING.store(custom, Ordering::Relaxed);
-    NOTE_SPAWN_LEVEL_IS_CUSTOM.store(custom, Ordering::Relaxed);
     create_transformed_beatmap_data.original(
         data,
         key,
@@ -206,8 +214,9 @@ fn convert_pre_v2_5(this: &mut BeatmapSaveData) {
 // NoteSpawnLinesHooks.cpp. quest-hook cannot mark a hook final, so this one
 // goes to flamingo directly. Final makes it run after other mods' hooks.
 
-static NOTE_SPAWN_LEVEL_IS_CUSTOM: AtomicBool = AtomicBool::new(false);
-static SHOW_ROTATION_SPAWN_LINES: AtomicBool = AtomicBool::new(true);
+/// Set by the GameCore rotation spawn lines override.
+pub static NOTE_SPAWN_LEVEL_IS_CUSTOM: AtomicBool = AtomicBool::new(false);
+pub static SHOW_ROTATION_SPAWN_LINES: AtomicBool = AtomicBool::new(true);
 
 /// Trampoline to the original method.
 static NOTE_WAS_SPAWNED: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
@@ -216,7 +225,7 @@ type NoteWasSpawned = extern "C" fn(*mut c_void, *mut c_void);
 
 extern "C" fn note_was_spawned(this: *mut c_void, note: *mut c_void) {
     if NOTE_SPAWN_LEVEL_IS_CUSTOM.load(Ordering::Relaxed)
-        &&!SHOW_ROTATION_SPAWN_LINES.load(Ordering::Relaxed)
+        && !SHOW_ROTATION_SPAWN_LINES.load(Ordering::Relaxed)
     {
         return;
     }
@@ -234,32 +243,48 @@ fn install_note_was_spawned() {
             .find_method_callee::<&mut Il2CppObject, (AnyObject,), ()>("HandleNoteWasSpawned")
             .ok()
     });
+    raw_hook(
+        "note_was_spawned",
+        method,
+        note_was_spawned as NoteWasSpawned as *mut c_void,
+        &NOTE_WAS_SPAWNED,
+        true,
+    );
+}
+
+/// Hooks `method` through flamingo directly, for methods `#[hook]` cannot
+/// name or hooks that must be final. `original` receives the trampoline.
+pub(crate) fn raw_hook(
+    name: &str,
+    method: Option<&'static quest_hook::libil2cpp::MethodInfo>,
+    replacement: *mut c_void,
+    original: &AtomicPtr<c_void>,
+    final_hook: bool,
+) {
     let Some(target) = method.and_then(|method| method.raw().methodPointer) else {
-        log_error("Failed to find BeatLineManager.HandleNoteWasSpawned");
+        log_error(&format!("Failed to find the method for Rust hook {name}"));
         return;
     };
-    let Ok(name) = HookName::namespaced("songcore", "note_was_spawned") else {
+    let Ok(hook_name) = HookName::namespaced("songcore", name) else {
         return;
     };
-    // SAFETY: the signature was checked against the method above.
+    // SAFETY: callers pass a replacement with the method's signature.
     let installed = unsafe {
-        HookBuilder::new().name(name).final_hook(true).install(
-            target as *mut Instruction,
-            note_was_spawned as NoteWasSpawned as *mut c_void,
-        )
+        HookBuilder::new()
+            .name(hook_name)
+            .final_hook(final_hook)
+            .install(target as *mut Instruction, replacement)
     };
     match installed {
         Ok(hook) => {
-            if let Some(original) = hook.original() {
-                NOTE_WAS_SPAWNED.store(original.cast_mut().cast(), Ordering::Release);
+            if let Some(trampoline) = hook.original() {
+                original.store(trampoline.cast_mut().cast(), Ordering::Release);
             }
             // Dropping the handle would uninstall the hook.
             std::mem::forget(hook);
-            log_info("Installed Rust hook note_was_spawned");
+            log_info(&format!("Installed Rust hook {name}"));
         }
-        Err(error) => log_error(&format!(
-            "Failed to install Rust hook note_was_spawned: {error}"
-        )),
+        Err(error) => log_error(&format!("Failed to install Rust hook {name}: {error}")),
     }
 }
 
