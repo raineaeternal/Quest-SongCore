@@ -1,0 +1,44 @@
+[package]
+name = "songcore"
+version = "0.1.0"
+edition = "2024"
+
+# The one static library linked into libsongcore.so, so Rust's std appears once.
+[lib]
+name = "songcore_rust"
+crate-type = ["staticlib"]
+
+[dependencies]
+song_load_rs = { path = "../song_load_rs" }
+songcore_il2cpp = { path = "../songcore_il2cpp" }
+songcore_ui = { path = "../songcore_ui" }
+# Cargo treats a different URL or `rev` as a different crate, so this must be
+# written the way bs_cordl writes it. Cargo.lock pins the commit.
+quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
+    "il2cpp_v39",
+    "cache",
+    "flamingo",
+    "retour",
+] }
+flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
+
+# Every class the hooks name needs its feature here.
+[dependencies.bs_cordl]
+git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
+tag = "v4700.0.1"
+features = [
+    "AnnotatedBeatmapLevelCollectionCell",
+    "BeatmapKey",
+    "BeatmapLevel",
+    "BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
+    "BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
+    "IEntitlementModel",
+    "IReadonlyBeatmapData",
+    "LevelBar",
+    "System+Collections+Generic+List_1",
+]
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
