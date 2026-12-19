@@ -101,11 +101,12 @@ if(SONGCORE_RUST)
         GIT_TAG v0.6)
     FetchContent_MakeAvailable(Corrosion)
     corrosion_import_crate(MANIFEST_PATH rust/songcore/Cargo.toml CRATE_TYPES staticlib LOCKED)
-    # For quest-hook-rs's bindgen over the il2cpp headers.
+    # For bindgen in quest-hook-rs and flamingo_rs. flamingo_rs reads only the clang
+    # arguments, so without --sysroot there it picks up the host's headers.
     corrosion_set_env_vars(songcore_rust
         "ANDROID_NDK_HOME=${ANDROID_NDK}"
         "CARGO_NDK_SYSROOT_PATH=${ANDROID_TOOLCHAIN_ROOT}/sysroot"
-        "BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-linux-android${ANDROID_PLATFORM_LEVEL}")
+        "BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-linux-android${ANDROID_PLATFORM_LEVEL} --sysroot=${ANDROID_TOOLCHAIN_ROOT}/sysroot")
     target_compile_definitions(${COMPILE_ID} PRIVATE SONGCORE_RUST)
     target_link_libraries(${COMPILE_ID} PRIVATE songcore_rust)
 endif()
