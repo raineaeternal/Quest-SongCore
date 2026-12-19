@@ -32,9 +32,8 @@ The UI crate still reaches the game through the bridge.
 [bs-cordl-rust](https://github.com/QuestPackageManager/bs-cordl-rust). The tag there picks the
 game version, and Cargo fetches it.
 
-`bs_cordl` turns on quest-hook-rs's `inline_hook` backend, and quest-hook-rs rejects
-`inline_hook` together with `flamingo`. So `#[hook]` uses `inline_hook`, which does not
-chain with other mods' Flamingo hooks on the same method.
+`#[hook]` uses quest-hook-rs's `flamingo` backend, so it chains with other mods' Flamingo
+hooks on the same method. PC builds use `retour`.
 
 - The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
   with no `rev` in either, so that Cargo builds one copy. It also needs
