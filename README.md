@@ -17,6 +17,7 @@ after building to package the public headers and library.
 
 ## Using SongCore
 
-Declare `songcore`, `beatsaber-hook` and `paper2_scotland2` as direct QPM2 dependencies
-and include `<songcore/SongCore.hpp>`. The public headers reference Hook and Paper symbols,
-and QPM2 only stages binaries for direct dependencies.
+Declare `songcore` as a QPM2 dependency and include `<songcore/songcore.h>`, or only the
+headers you need, such as `<songcore/loading.h>`. The headers are a C ABI, so they need no
+other library. See `docs/rust-interop.md` for how levels, strings
+and events cross it.
