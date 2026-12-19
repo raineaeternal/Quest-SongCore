@@ -4,9 +4,27 @@
 
 #include "beatsaber-hook/find.hpp"
 #include "bsml/BSML.hpp"
+#include "bsml/BSML-Lite/Creation/Image.hpp"
+#include "bsml/BSML-Lite/Creation/Text.hpp"
+#include "bsml/BSML/Components/ButtonIconImage.hpp"
+#include "bsml/BSML/Components/CustomListTableData.hpp"
+#include "bsml/BSML/Components/ModalView.hpp"
+#include "bsml/BSML/Components/TextGradientUpdater.hpp"
+#include "bsml/BSML/MainThreadScheduler.hpp"
 #include "bsml/BSML/MenuButtons/MenuButton.hpp"
+#include "bsml/Helpers/utilities.hpp"
+#include "custom-types/delegate.hpp"
 #include "custom-types/register.hpp"
+#include "lapiz/zenject/Zenjector.hpp"
+#include "System/Type.hpp"
+#include "Zenject/ConcreteIdArgConditionCopyNonLazyBinder.hpp"
+#include "Zenject/ConcreteIdBinderNonGeneric.hpp"
+#include "Zenject/DiContainer.hpp"
+#include "Zenject/FromBinderNonGeneric.hpp"
+#include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
+#include "UnityEngine/RectTransform.hpp"
 
+#include <cstring>
 #include <list>
 #include <string>
 #include <vector>
@@ -119,6 +137,16 @@ int32_t sc_field_offset(Il2CppObject* object, char const* name) {
     return field ? field->offset : -1;
 }
 
+Il2CppObject* sc_static_field_object(Il2CppClass* klass, char const* name) {
+    if (!klass) return nullptr;
+    i2c::functions::Class_Init(klass);
+    auto field = i2c::functions::class_get_field_from_name(klass, name);
+    if (!field) return nullptr;
+    Il2CppObject* value = nullptr;
+    i2c::functions::field_static_get_value(field, &value);
+    return value;
+}
+
 bool sc_is_instance(Il2CppObject* object, Il2CppClass* klass) {
     return object && klass && i2c::functions::class_is_assignable_from(klass, object->klass);
 }
@@ -149,6 +177,20 @@ void* sc_register_class(sc_class_desc const* desc) {
     return registration;
 }
 
+void* sc_register_class_now(sc_class_desc const* desc) {
+    auto registration = new DataClass(*desc);
+    custom_types::Register::ExplicitRegister({registration});
+    return registration;
+}
+
+Il2CppObject* sc_object_new(Il2CppClass* klass) {
+    return klass ? i2c::functions::object_new(klass) : nullptr;
+}
+
+Il2CppObject* sc_bsml_cell_new() {
+    return reinterpret_cast<Il2CppObject*>(BSML::CustomCellInfo::New_ctor());
+}
+
 Il2CppClass* sc_registered_class(void* registration) {
     return static_cast<DataClass*>(registration)->created;
 }
@@ -161,5 +203,119 @@ void sc_menu_button_register(Il2CppObject* button, bool registered) {
     auto menuButton = reinterpret_cast<BSML::MenuButton*>(button);
     if (registered) BSML::Register::RegisterMenuButton(menuButton);
     else BSML::Register::UnRegisterMenuButton(menuButton);
+}
+
+void sc_zenject_install(int32_t location, void (*install)(void*, Il2CppObject*), void* context) {
+    Lapiz::Zenject::Zenjector::Get()->Install(static_cast<Lapiz::Zenject::Location>(location), [install, context](Zenject::DiContainer* container) {
+        install(context, reinterpret_cast<Il2CppObject*>(container));
+    });
+}
+
+static System::Type* system_type(Il2CppClass* klass) {
+    return reinterpret_cast<System::Type*>(i2c::get_system_type(klass));
+}
+
+void sc_zenject_bind(Il2CppObject* container, Il2CppClass* klass) {
+    auto diContainer = reinterpret_cast<Zenject::DiContainer*>(container);
+    diContainer->BindInterfacesAndSelfTo(system_type(klass))->AsSingle()->NonLazy();
+}
+
+void sc_zenject_bind_instance(Il2CppObject* container, Il2CppClass* klass, Il2CppObject* instance) {
+    auto diContainer = reinterpret_cast<Zenject::DiContainer*>(container);
+    diContainer->Bind(ArrayW<System::Type*>({system_type(klass)}))->FromInstance(reinterpret_cast<System::Object*>(instance))->AsSingle();
+}
+
+Il2CppObject* sc_zenject_try_resolve(Il2CppObject* container, Il2CppClass* klass) {
+    auto diContainer = reinterpret_cast<Zenject::DiContainer*>(container);
+    return reinterpret_cast<Il2CppObject*>(diContainer->TryResolve(system_type(klass)));
+}
+
+void sc_main_thread_schedule(void (*run)(void*), void* context) {
+    BSML::MainThreadScheduler::Schedule([run, context]() { run(context); });
+}
+
+void sc_main_thread_schedule_until(bool (*until)(void*), void (*run)(void*), void* context) {
+    BSML::MainThreadScheduler::ScheduleUntil([until, context]() { return until(context); }, [run, context]() { run(context); });
+}
+
+bool sc_bsml_parse(char const* text, size_t length, Il2CppObject* parent, Il2CppObject* host) {
+    auto parser = BSML::parse_and_construct(std::string_view(text, length), reinterpret_cast<UnityEngine::Transform*>(parent), reinterpret_cast<System::Object*>(host));
+    return parser != nullptr;
+}
+
+static ArrayW<uint8_t> byte_array(uint8_t const* data, size_t length) {
+    ArrayW<uint8_t> array(length);
+    if (length) std::memcpy(array.begin(), data, length);
+    return array;
+}
+
+Il2CppObject* sc_sprite_load_raw(uint8_t const* data, size_t length) {
+    return reinterpret_cast<Il2CppObject*>(BSML::Utilities::LoadSpriteRaw(byte_array(data, length)));
+}
+
+Il2CppObject* sc_sprite_from_array(uint8_t const* data, size_t length) {
+    return reinterpret_cast<Il2CppObject*>(BSML::Lite::ArrayToSprite(byte_array(data, length)));
+}
+
+Il2CppObject* sc_text_create(Il2CppObject* parent, char const* text, size_t length, float font_size, float x, float y) {
+    auto transform = reinterpret_cast<UnityEngine::RectTransform*>(parent);
+    return reinterpret_cast<Il2CppObject*>(BSML::Lite::CreateText(transform, StringW(std::string_view(text, length)), font_size, UnityEngine::Vector2(x, y)));
+}
+
+void* sc_gradient_parse(char const* text, size_t length) {
+    return BSML::Gradient::Parse(std::string_view(text, length));
+}
+
+void sc_gradient_sample(void* gradient, float time, uint8_t* out) {
+    auto color = static_cast<BSML::Gradient*>(gradient)->Sample(time);
+    out[0] = color.r;
+    out[1] = color.g;
+    out[2] = color.b;
+    out[3] = color.a;
+}
+
+bool sc_parse_html_color(char const* text, size_t length, float* out) {
+    auto color = BSML::Utilities::ParseHTMLColorOpt(std::string_view(text, length));
+    if (!color) return false;
+    out[0] = color->r;
+    out[1] = color->g;
+    out[2] = color->b;
+    out[3] = color->a;
+    return true;
+}
+
+void sc_modal_set_on_hide(Il2CppObject* modal, void (*run)(void*), void* context) {
+    auto view = reinterpret_cast<BSML::ModalView*>(modal);
+    if (run) view->onHide = [run, context]() { run(context); };
+    else view->onHide = nullptr;
+}
+
+void sc_button_icon_set(Il2CppObject* button_icon_image, Il2CppObject* sprite) {
+    reinterpret_cast<BSML::ButtonIconImage*>(button_icon_image)->SetIcon(reinterpret_cast<UnityEngine::Sprite*>(sprite));
+}
+
+Il2CppObject* sc_delegate_new(Il2CppClass* delegate_class, sc_delegate_shape shape, void (*run)(void*, void**), void* context) {
+    switch (shape) {
+        case SC_DELEGATE_VOID:
+            return reinterpret_cast<Il2CppObject*>(custom_types::MakeDelegate<Il2CppObject*>(delegate_class, std::function<void()>([run, context]() {
+                run(context, nullptr);
+            })));
+        case SC_DELEGATE_OBJECT:
+            return reinterpret_cast<Il2CppObject*>(custom_types::MakeDelegate<Il2CppObject*>(delegate_class, std::function<void(Il2CppObject*)>([run, context](Il2CppObject* a) {
+                void* args[] = {&a};
+                run(context, args);
+            })));
+        case SC_DELEGATE_OBJECT_INT:
+            return reinterpret_cast<Il2CppObject*>(custom_types::MakeDelegate<Il2CppObject*>(delegate_class, std::function<void(Il2CppObject*, int32_t)>([run, context](Il2CppObject* a, int32_t b) {
+                void* args[] = {&a, &b};
+                run(context, args);
+            })));
+        case SC_DELEGATE_INT_FLOAT:
+            return reinterpret_cast<Il2CppObject*>(custom_types::MakeDelegate<Il2CppObject*>(delegate_class, std::function<void(int32_t, float)>([run, context](int32_t a, float b) {
+                void* args[] = {&a, &b};
+                run(context, args);
+            })));
+    }
+    return nullptr;
 }
 }

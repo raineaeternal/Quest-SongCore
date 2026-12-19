@@ -2,10 +2,15 @@
 //! come from `cpp/src/RustBridge.cpp` when the mod is linked.
 //!
 //! Objects are raw pointers into the game's heap. The garbage collector cannot
-//! see Rust's heap, so never store one anywhere but a managed field.
+//! see Rust's heap, so store one only in a managed field or behind
+//! quest_hook's `SafePtr`.
 
+pub mod bsml;
 pub mod class;
+pub mod delegate;
 pub mod ffi;
+pub mod main_thread;
+pub mod zenject;
 
 use std::ffi::{CStr, c_void};
 
@@ -40,6 +45,10 @@ pub type Invoker = unsafe extern "C" fn(
 
 pub fn log_info(message: &str) {
     unsafe { ffi::sc_log(0, message.as_ptr(), message.len()) }
+}
+
+pub fn log_warn(message: &str) {
+    unsafe { ffi::sc_log(1, message.as_ptr(), message.len()) }
 }
 
 pub fn log_error(message: &str) {
@@ -82,4 +91,25 @@ pub unsafe fn invoke(method: Method, object: Object, args: &mut [*mut c_void]) -
     }
     let mut result = Object::NULL;
     unsafe { ffi::sc_invoke(method, object, args.as_mut_ptr(), &mut result) }.then_some(result)
+}
+
+/// Reads a static reference field by name. Null if it is missing.
+pub fn get_static_object(class: Class, name: &CStr) -> Object {
+    unsafe { ffi::sc_static_field_object(class, name.as_ptr()) }
+}
+
+/// Reads a reference field by name. Null if the object or field is missing.
+pub fn get_object(object: Object, name: &CStr) -> Object {
+    // SAFETY: the field holds a reference, read as a pointer.
+    unsafe { field::<Object>(object, name) }
+        .map(|slot| unsafe { *slot })
+        .unwrap_or(Object::NULL)
+}
+
+/// Writes a reference field by name, with the GC write barrier.
+pub fn set_object(object: Object, name: &CStr, value: Object) {
+    // SAFETY: the field holds a reference.
+    if let Some(slot) = unsafe { field::<Object>(object, name) } {
+        unsafe { ffi::sc_store_reference(object, slot, value) }
+    }
 }
