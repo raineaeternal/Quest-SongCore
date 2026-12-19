@@ -208,7 +208,9 @@ Ported C++ is deleted; git history has the originals.
 The mod needs, besides the usual `qpm2` setup:
 
 - the nightly toolchain in `rust-toolchain.toml`, with its Cranelift component,
-- [cargo-ndk](https://github.com/bbqsrc/cargo-ndk),
+- [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), installed from git until the next release:
+  `cargo install --git https://github.com/bbqsrc/cargo-ndk`. The NDK r30 sysroot `#error`s on
+  bindgen runs without a versioned `--target`, which released 4.1.2 does not pass,
 - [wild](https://github.com/wild-linker/wild), `cargo binstall wild-linker`;
   `.cargo/config.toml` selects it as the linker and `scripts/wild-merged` merges
   rustc's version script with the C++ API map, which wild does not do itself,
