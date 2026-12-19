@@ -1,4 +1,4 @@
-//! Ports of the self-contained hooks in `cpp/src/Hooks`.
+//! Ports of the self-contained hooks in `src/Hooks` on `main`.
 //!
 //! `bs_cordl` types appear only where a hook reads something. Arguments that
 //! are only forwarded and are classes, strings or arrays are `Il2CppObject`,
@@ -10,14 +10,11 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use bs_cordl::BeatmapSaveDataVersion2_6_0AndEarlier::{BeatmapSaveData, EventData};
-use bs_cordl::GlobalNamespace::{
-    AnnotatedBeatmapLevelCollectionCell, BeatmapKey, BeatmapLevel, IEntitlementModel,
-    IReadonlyBeatmapData, LevelBar,
-};
+use bs_cordl::GlobalNamespace::{BeatmapKey, BeatmapLevel, IReadonlyBeatmapData, LevelBar};
 use flamingo_rs::{HookBuilder, HookName, Instruction};
 use quest_hook::hook;
 use quest_hook::libil2cpp::{Gc, Il2CppClass, Il2CppObject, Il2CppString, WrapRaw};
-use songcore_il2cpp::{Object, ffi, log_error, log_info};
+use songcore_il2cpp::{log_error, log_info};
 
 type AnyObject = Gc<Il2CppObject>;
 
@@ -44,7 +41,6 @@ pub fn install() {
         create_transformed_beatmap_data,
         create_merged_obstacles,
         level_bar_on_destroy,
-        refresh_availability,
         convert_pre_v2_5,
     );
     install_note_was_spawned();
@@ -108,7 +104,9 @@ fn create_transformed_beatmap_data(
     environment: AnyObject,
     screen_displacement: bool,
 ) -> Gc<IReadonlyBeatmapData> {
-    BYPASS_OBSTACLE_MERGING.store(is_custom_level(level), Ordering::Relaxed);
+    let custom = is_custom_level(level);
+    BYPASS_OBSTACLE_MERGING.store(custom, Ordering::Relaxed);
+    NOTE_SPAWN_LEVEL_IS_CUSTOM.store(custom, Ordering::Relaxed);
     create_transformed_beatmap_data.original(
         data,
         key,
@@ -166,24 +164,6 @@ fn unload_cover_sprite(media: &mut Il2CppObject) {
     }
 }
 
-/// Hides the download icon on SongCore's packs.
-#[hook("", "AnnotatedBeatmapLevelCollectionCell", "RefreshAvailabilityAsync")]
-fn refresh_availability(
-    this: &mut AnnotatedBeatmapLevelCollectionCell,
-    entitlement_model: Gc<IEntitlementModel>,
-) {
-    refresh_availability.original(this, entitlement_model);
-
-    let mut pack = this._beatmapLevelPack;
-    let pack = Object(pack.get_pointer_mut().cast());
-    // SAFETY: `pack` is null or a live object, and the class is SongCore's.
-    if unsafe { ffi::sc_is_instance(pack, ffi::sc_custom_level_pack_class()) }
-        && let Err(error) = this.SetDownloadIconVisible(false)
-    {
-        log_error(&format!("SetDownloadIconVisible failed: {error:?}"));
-    }
-}
-
 const LEGACY_BPM_EVENT: i32 = 10;
 const PLACEHOLDER_EVENT: i32 = 999;
 
@@ -226,16 +206,18 @@ fn convert_pre_v2_5(this: &mut BeatmapSaveData) {
 // NoteSpawnLinesHooks.cpp. quest-hook cannot mark a hook final, so this one
 // goes to flamingo directly. Final makes it run after other mods' hooks.
 
+static NOTE_SPAWN_LEVEL_IS_CUSTOM: AtomicBool = AtomicBool::new(false);
+static SHOW_ROTATION_SPAWN_LINES: AtomicBool = AtomicBool::new(true);
+
 /// Trampoline to the original method.
 static NOTE_WAS_SPAWNED: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 type NoteWasSpawned = extern "C" fn(*mut c_void, *mut c_void);
 
 extern "C" fn note_was_spawned(this: *mut c_void, note: *mut c_void) {
-    let (mut custom, mut show) = (false, false);
-    // SAFETY: both out-pointers are valid for the call.
-    unsafe { ffi::sc_note_spawn_lines(&mut custom, &mut show) };
-    if custom && !show {
+    if NOTE_SPAWN_LEVEL_IS_CUSTOM.load(Ordering::Relaxed)
+        &&!SHOW_ROTATION_SPAWN_LINES.load(Ordering::Relaxed)
+    {
         return;
     }
     let original = NOTE_WAS_SPAWNED.load(Ordering::Acquire);
@@ -280,3 +262,4 @@ fn install_note_was_spawned() {
         )),
     }
 }
+

@@ -1,8 +1,5 @@
-#ifdef SONGCORE_RUST
 #include "songcore_bridge.h"
 
-#include "SongLoader/CustomLevelPack.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
 #include "logging.hpp"
 
 #include "beatsaber-hook/find.hpp"
@@ -13,9 +10,6 @@
 #include <list>
 #include <string>
 #include <vector>
-
-extern bool NoteSpawnLinesOverrideLevelIsCustom;
-extern bool NoteSpawnLinesOverrideShowLines;
 
 namespace {
     struct DataField : custom_types::FieldRegistrator {
@@ -159,27 +153,6 @@ Il2CppClass* sc_registered_class(void* registration) {
     return static_cast<DataClass*>(registration)->created;
 }
 
-Il2CppClass* sc_custom_level_pack_class() {
-    return i2c::class_of<SongCore::SongLoader::CustomLevelPack*>();
-}
-
-Il2CppClass* sc_runtime_song_loader_class() {
-    return i2c::class_of<SongCore::SongLoader::RuntimeSongLoader*>();
-}
-
-void sc_note_spawn_lines(bool* level_is_custom, bool* show_lines) {
-    *level_is_custom = NoteSpawnLinesOverrideLevelIsCustom;
-    *show_lines = NoteSpawnLinesOverrideShowLines;
-}
-
-bool sc_songs_refreshing(Il2CppObject* loader) {
-    return reinterpret_cast<SongCore::SongLoader::RuntimeSongLoader*>(loader)->get_AreSongsRefreshing();
-}
-
-void sc_refresh_songs(Il2CppObject* loader) {
-    reinterpret_cast<SongCore::SongLoader::RuntimeSongLoader*>(loader)->RefreshSongs(false);
-}
-
 Il2CppObject* sc_menu_button_new(char const* text, char const* hover_hint, void (*on_click)(void*), void* context) {
     return reinterpret_cast<Il2CppObject*>(BSML::MenuButton::Make_new(text, hover_hint, [on_click, context]() { on_click(context); }));
 }
@@ -190,4 +163,3 @@ void sc_menu_button_register(Il2CppObject* button, bool registered) {
     else BSML::Register::UnRegisterMenuButton(menuButton);
 }
 }
-#endif

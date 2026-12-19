@@ -1,4 +1,4 @@
-//! Literal ports of `cpp/src/Utils/OggVorbis.cpp` and `cpp/src/Utils/WavRiff.cpp`.
+//! Literal ports of `src/Utils/OggVorbis.cpp` and `src/Utils/WavRiff.cpp` on `main`.
 //!
 //! These are deliberately not replaced with an audio crate: a more correct
 //! parser would report different durations for some songs.

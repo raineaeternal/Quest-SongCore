@@ -47,8 +47,4 @@ unsafe extern "C" {
 
     pub fn sc_register_class(desc: *const ClassDesc) -> *mut c_void;
     pub fn sc_registered_class(registration: *mut c_void) -> Class;
-
-    pub fn sc_custom_level_pack_class() -> Class;
-    pub fn sc_runtime_song_loader_class() -> Class;
-    pub fn sc_note_spawn_lines(level_is_custom: *mut bool, show_lines: *mut bool);
 }
