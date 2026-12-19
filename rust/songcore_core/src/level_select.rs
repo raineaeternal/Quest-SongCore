@@ -96,9 +96,12 @@ pub fn initialize(controller: Gc<StandardLevelDetailViewController>) {
         error!("Failed to create level select delegates");
         return;
     }
-    let object = crate::util::object(controller_ref);
-    let _: Option<()> = crate::util::call(object, "add_didChangeDifficultyBeatmapEvent", (difficulty_changed,));
-    let _: Option<()> = crate::util::call(object, "add_didChangeContentEvent", (content_changed,));
+    if let Err(error) = controller_ref.add_didChangeDifficultyBeatmapEvent(crate::util::cast(difficulty_changed)) {
+        error!("add_didChangeDifficultyBeatmapEvent threw: {error:?}");
+    }
+    if let Err(error) = controller_ref.add_didChangeContentEvent(crate::util::cast(content_changed)) {
+        error!("add_didChangeContentEvent threw: {error:?}");
+    }
     *SERVICE.lock().unwrap() = Some(Service {
         controller: SafePtr::new(controller),
         difficulty_changed: SafePtr::new(difficulty_changed),
@@ -112,9 +115,14 @@ pub fn dispose() {
     };
     let mut controller = service.controller.as_weak();
     if let Some(controller) = controller.as_mut() {
-        let object = crate::util::object(controller);
-        let _: Option<()> = crate::util::call(object, "remove_didChangeDifficultyBeatmapEvent", (service.difficulty_changed.as_weak(),));
-        let _: Option<()> = crate::util::call(object, "remove_didChangeContentEvent", (service.content_changed.as_weak(),));
+        if let Err(error) =
+            controller.remove_didChangeDifficultyBeatmapEvent(crate::util::cast(service.difficulty_changed.as_weak()))
+        {
+            error!("remove_didChangeDifficultyBeatmapEvent threw: {error:?}");
+        }
+        if let Err(error) = controller.remove_didChangeContentEvent(crate::util::cast(service.content_changed.as_weak())) {
+            error!("remove_didChangeContentEvent threw: {error:?}");
+        }
     }
 }
 
@@ -124,10 +132,13 @@ pub fn selected_level_pack() -> Gc<BeatmapLevelPack> {
 
 pub fn selected_beatmap_level() -> Gc<BeatmapLevel> {
     let mut controller = controller();
-    controller
-        .as_mut()
-        .and_then(|controller| crate::util::call(crate::util::object(controller), "get_beatmapLevel", ()))
-        .unwrap_or_default()
+    let Some(controller) = controller.as_mut() else {
+        return Gc::null();
+    };
+    controller.get_beatmapLevel().unwrap_or_else(|error| {
+        error!("StandardLevelDetailViewController.get_beatmapLevel threw: {error:?}");
+        Gc::null()
+    })
 }
 
 pub fn selected_beatmap_key() -> Option<BeatmapKey> {

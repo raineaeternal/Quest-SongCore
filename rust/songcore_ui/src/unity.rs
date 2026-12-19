@@ -3,7 +3,7 @@
 
 use std::ffi::CStr;
 
-use bs_cordl::UnityEngine::{Vector2, Vector3};
+use bs_cordl::UnityEngine::{Object as UnityObject, Vector2, Vector3};
 use log::error;
 use quest_hook::libil2cpp::{Arguments, Gc, Il2CppClass, Il2CppString, Returned, SafePtr};
 use songcore_core::util::{self, Any};
@@ -83,12 +83,23 @@ pub fn get_component(game_object: Obj, namespace: &CStr, name: &CStr) -> Obj {
 /// `UnityEngine.Object`'s implicit bool: false once destroyed.
 pub fn alive(object: Obj) -> bool {
     !object.is_null()
-        && util::call_static::<_, bool, 1>("UnityEngine", "Object", "op_Implicit", (object,)).unwrap_or(false)
+        && UnityObject::op_Implicit(util::cast(object)).unwrap_or_else(|error| {
+            error!("Object.op_Implicit threw: {error:?}");
+            false
+        })
 }
 
 pub fn destroy(object: Obj) {
-    if alive(object) {
-        let _: Option<()> = util::call_static("UnityEngine", "Object", "Destroy", (object,));
+    if alive(object)
+        && let Err(error) = UnityObject::Destroy_Object1(util::cast(object))
+    {
+        error!("Object.Destroy threw: {error:?}");
+    }
+}
+
+pub fn dont_destroy_on_load(object: Obj) {
+    if let Err(error) = UnityObject::DontDestroyOnLoad(util::cast(object)) {
+        error!("Object.DontDestroyOnLoad threw: {error:?}");
     }
 }
 

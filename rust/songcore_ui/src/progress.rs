@@ -5,7 +5,8 @@ use std::sync::Mutex;
 
 use bs_cordl::TMPro::TextAlignmentOptions;
 use bs_cordl::UnityEngine::UI::{Image_FillMethod, Image_Type};
-use bs_cordl::UnityEngine::{Color, Rect, RenderMode, Sprite, Texture2D, Vector2, Vector3};
+use bs_cordl::UnityEngine::{Color, Rect, RenderMode, Sprite, Texture2D, Time, Vector2, Vector3};
+use log::error;
 use songcore_core::{songs, util};
 use songcore_il2cpp::bsml::Gradient;
 use songcore_il2cpp::delegate;
@@ -97,7 +98,10 @@ fn color(r: f32, g: f32, b: f32, a: f32) -> Color {
 }
 
 fn delta_time() -> f32 {
-    util::call_static("UnityEngine", "Time", "get_deltaTime", ()).unwrap_or(0.0)
+    Time::get_deltaTime().unwrap_or_else(|error| {
+        error!("Time.get_deltaTime threw: {error:?}");
+        0.0
+    })
 }
 
 fn set_enabled(component: Obj, enabled: bool) {
@@ -145,7 +149,7 @@ pub fn initialize(game_scenes_manager: Obj) {
     unity::call_void(game_scenes_manager, "add_transitionDidStartEvent", (transition_action,));
 
     let game_object = unity::new_unnamed_game_object();
-    let _: Option<()> = util::call_static("UnityEngine", "Object", "DontDestroyOnLoad", (game_object,));
+    unity::dont_destroy_on_load(game_object);
     let transform = unity::transform(game_object);
     unity::call_void(transform, "set_position", (vector3(0.0, 0.05, 3.0),));
     unity::call_void(transform, "set_eulerAngles", (vector3(90.0, 0.0, 0.0),));

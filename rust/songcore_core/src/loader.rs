@@ -11,7 +11,8 @@ use bs_cordl::BeatmapLevelSaveDataVersion4::{AudioSaveData, BeatmapLevelSaveData
 use bs_cordl::BeatmapSaveDataVersion3::BeatmapSaveData as BeatmapSaveDataV3;
 use bs_cordl::BeatmapSaveDataVersion4::{BeatmapSaveData as BeatmapSaveDataV4, LightshowSaveData};
 use bs_cordl::GlobalNamespace::{
-    AudioClipAsyncLoader, BeatmapBasicData, BeatmapLevel, BpmTimeProcessor, ColorScheme,
+    AudioClipAsyncLoader, BeatmapBasicData, BeatmapDifficulty, BeatmapDifficultySerializedMethods, BeatmapLevel,
+    BpmTimeProcessor, ColorScheme,
     EnvironmentInfoSO, EnvironmentName, EnvironmentType, EnvironmentsListModel,
     FileDifficultyBeatmap, FileSystemBeatmapLevelData, FileSystemPreviewMediaData,
     PlayerSensitivityFlag, SpriteAsyncLoader, StandardLevelInfoSaveData,
@@ -203,14 +204,14 @@ fn white() -> Color {
 }
 
 fn parse_difficulty(name: Gc<Il2CppString>) -> Option<Difficulty> {
-    let mut difficulty = Difficulty(0);
-    let parsed: bool = crate::util::call_static(
-        "",
-        "BeatmapDifficultySerializedMethods",
-        "BeatmapDifficultyFromSerializedName",
-        (name, ByRefMut::new(&mut difficulty)),
-    )?;
-    parsed.then_some(difficulty)
+    let mut difficulty = BeatmapDifficulty::Easy;
+    match BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(name, ByRefMut::new(&mut difficulty)) {
+        Ok(parsed) => parsed.then_some(Difficulty(difficulty as i32)),
+        Err(error) => {
+            error!("BeatmapDifficultyFromSerializedName threw: {error:?}");
+            None
+        }
+    }
 }
 
 /// `HasLegacyColorOverrides`: up to four non-negative integer parts. With at

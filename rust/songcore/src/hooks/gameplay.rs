@@ -79,12 +79,22 @@ fn before_jump_note_layer(note: Gc<NoteData>) -> NoteLineLayer {
     NoteLineLayer(note.as_ref().map_or(0, |note| layer(&note._beforeJumpNoteLineLayer_k__BackingField)))
 }
 
-fn call<T>(target: Gc<T>, name: &str, args: impl quest_hook::libil2cpp::Arguments<1>) {
-    let _: Option<()> = util::call_on(target, name, args);
+/// For the setters that take a `NoteLineLayer`: custom maps pass values past
+/// the declared ones, which the bs_cordl enum cannot hold.
+fn set_line_layer<T>(target: Gc<T>, name: &str, layer: NoteLineLayer) {
+    let _: Option<()> = util::call_on(target, name, (layer,));
 }
 
-fn call0<T>(target: Gc<T>, name: &str) {
-    let _: Option<()> = util::call_on(target, name, ());
+fn log_error<T>(name: &str, result: quest_hook::libil2cpp::Result<T>) {
+    if let Err(error) = result {
+        error!("{name} threw: {error:?}");
+    }
+}
+
+fn set_has_head_note(mut slider: Gc<SliderData>) {
+    if let Some(slider) = slider.as_mut() {
+        log_error("SliderData.SetHasHeadNote", slider.SetHasHeadNote(true));
+    }
 }
 
 pub(crate) fn list_items<T>(list: Gc<List_1<T>>) -> Vec<T>
@@ -148,7 +158,7 @@ fn handle_all_notes_and_sliders_did_finish_time_slice(
         let mut line_layer = 0;
         for note in list_items(column) {
             if !note.is_null() {
-                call(note, "SetBeforeJumpNoteLineLayer", (NoteLineLayer(line_layer),));
+                set_line_layer(note, "SetBeforeJumpNoteLineLayer", NoteLineLayer(line_layer));
                 line_layer += 1;
             }
         }
@@ -157,18 +167,20 @@ fn handle_all_notes_and_sliders_did_finish_time_slice(
     for &item in &items {
         let Some(slider) = slider(item) else { continue };
         for &other in &items {
-            let Some(note) = note(other) else { continue };
+            let Some(mut note) = note(other) else { continue };
             if BeatmapObjectsInTimeRowProcessor::SliderHeadPositionOverlapsWithNote(slider, note).unwrap_or(false) {
-                call(slider, "SetHasHeadNote", (true,));
-                call(slider, "SetHeadBeforeJumpLineLayer", (before_jump_note_layer(note),));
+                set_has_head_note(slider);
+                set_line_layer(slider, "SetHeadBeforeJumpLineLayer", before_jump_note_layer(note));
                 let burst = slider.as_ref().is_some_and(|slider| {
                     // SAFETY: `SliderData.Type` is an `int` in memory.
                     unsafe { *std::ptr::from_ref(&slider._sliderType_k__BackingField).cast::<i32>() == 1 }
                 });
-                if burst {
-                    call0(note, "ChangeToBurstSliderHead");
-                } else {
-                    call0(note, "MarkAsSliderHead");
+                if let Some(note) = note.as_mut() {
+                    if burst {
+                        log_error("NoteData.ChangeToBurstSliderHead", note.ChangeToBurstSliderHead());
+                    } else {
+                        log_error("NoteData.MarkAsSliderHead", note.MarkAsSliderHead());
+                    }
                 }
             }
         }
@@ -185,27 +197,31 @@ fn handle_all_notes_and_sliders_did_finish_time_slice(
                 continue;
             }
             if BeatmapObjectsInTimeRowProcessor::SliderHeadPositionOverlapsWithBurstTail(first, second).unwrap_or(false) {
-                call(first, "SetHasHeadNote", (true,));
-                call(first, "SetHeadBeforeJumpLineLayer", (tail_layer(second),));
+                set_has_head_note(first);
+                set_line_layer(first, "SetHeadBeforeJumpLineLayer", tail_layer(second));
             }
         }
         for &other in &items {
             let Some(tail) = slider_tail(other) else { continue };
             if BeatmapObjectsInTimeRowProcessor::SliderHeadPositionOverlapsWithBurstTail(first, tail).unwrap_or(false) {
-                call(first, "SetHasHeadNote", (true,));
-                call(first, "SetHeadBeforeJumpLineLayer", (tail_layer(tail),));
+                set_has_head_note(first);
+                set_line_layer(first, "SetHeadBeforeJumpLineLayer", tail_layer(tail));
             }
         }
     }
 
     for &item in &items {
-        let Some(slider) = slider_tail(item) else { continue };
+        let Some(mut slider) = slider_tail(item) else { continue };
         for &other in &items {
-            let Some(note) = note(other) else { continue };
+            let Some(mut note) = note(other) else { continue };
             if BeatmapObjectsInTimeRowProcessor::SliderTailPositionOverlapsWithNote(slider, note).unwrap_or(false) {
-                call(slider, "SetHasTailNote", (true,));
-                call(slider, "SetTailBeforeJumpLineLayer", (before_jump_note_layer(note),));
-                call0(note, "MarkAsSliderTail");
+                if let Some(slider) = slider.as_mut() {
+                    log_error("SliderData.SetHasTailNote", slider.SetHasTailNote(true));
+                }
+                set_line_layer(slider, "SetTailBeforeJumpLineLayer", before_jump_note_layer(note));
+                if let Some(note) = note.as_mut() {
+                    log_error("NoteData.MarkAsSliderTail", note.MarkAsSliderTail());
+                }
             }
         }
     }
@@ -306,7 +322,13 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
     let Some((_, level, key)) = setup_data(this) else {
         return;
     };
-    let container: Gc<Any> = util::call(util::object(this), "get_Container", ()).unwrap_or_default();
+    let container: Gc<Any> = match this.get_Container() {
+        Ok(container) => util::cast(container),
+        Err(error) => {
+            error!("MonoInstallerBase.get_Container threw: {error:?}");
+            Gc::null()
+        }
+    };
     negative_njs_patch(container, level, &key);
     // PC SongCore's BindBeatmapLevelHook.
     zenject::bind_instance(
@@ -334,8 +356,18 @@ fn color(color: song_load_rs::details::Color) -> Color {
     Color { r: color.r, g: color.g, b: color.b, a: color.a }
 }
 
-fn get_color(scheme: Gc<ColorScheme>, getter: &str) -> Color {
-    util::call_on(scheme, getter, ()).unwrap_or(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+fn get_color(
+    mut scheme: Gc<ColorScheme>,
+    getter: fn(&mut ColorScheme) -> quest_hook::libil2cpp::Result<Color>,
+) -> Color {
+    let black = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
+    let Some(scheme) = scheme.as_mut() else {
+        return black;
+    };
+    getter(scheme).unwrap_or_else(|error| {
+        error!("ColorScheme getter threw: {error:?}");
+        black
+    })
 }
 
 fn is_default(color: &Color) -> bool {
@@ -356,15 +388,15 @@ fn override_color_scheme(base: Gc<ColorScheme>, level: Gc<Any>, key: &BeatmapKey
         return Gc::null();
     };
 
-    let mut saber_a = get_color(base, "get_saberAColor");
-    let mut saber_b = get_color(base, "get_saberBColor");
-    let mut environment_0 = get_color(base, "get_environmentColor0");
-    let mut environment_1 = get_color(base, "get_environmentColor1");
-    let mut environment_w = get_color(base, "get_environmentColorW");
-    let mut environment_0_boost = get_color(base, "get_environmentColor0Boost");
-    let mut environment_1_boost = get_color(base, "get_environmentColor1Boost");
-    let mut environment_w_boost = get_color(base, "get_environmentColorWBoost");
-    let mut obstacles = get_color(base, "get_obstaclesColor");
+    let mut saber_a = get_color(base, ColorScheme::get_saberAColor);
+    let mut saber_b = get_color(base, ColorScheme::get_saberBColor);
+    let mut environment_0 = get_color(base, ColorScheme::get_environmentColor0);
+    let mut environment_1 = get_color(base, ColorScheme::get_environmentColor1);
+    let mut environment_w = get_color(base, ColorScheme::get_environmentColorW);
+    let mut environment_0_boost = get_color(base, ColorScheme::get_environmentColor0Boost);
+    let mut environment_1_boost = get_color(base, ColorScheme::get_environmentColor1Boost);
+    let mut environment_w_boost = get_color(base, ColorScheme::get_environmentColorWBoost);
+    let mut obstacles = get_color(base, ColorScheme::get_obstaclesColor);
 
     let set = |target: &mut Color, value: Option<song_load_rs::details::Color>| {
         if let Some(value) = value {

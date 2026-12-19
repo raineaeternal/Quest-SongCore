@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use bs_cordl::BGLib::DotnetExtension::Collections::LRUCache_2;
+use bs_cordl::BGLib::Polyglot::Localization;
 use bs_cordl::GlobalNamespace::{
     AudioClipAsyncLoader, BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelPack,
     BeatmapLevelsRepository, EntitlementStatus, EnvironmentInfoSO, EnvironmentsListModel,
@@ -25,7 +26,7 @@ use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRef, ByRefMut, Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, SafePtr};
 use songcore_core::util::{self, Any};
 use songcore_core::{CUSTOM_LEVEL_PACK_PREFIX, songs};
-use log::{info, warn};
+use log::{error, info, warn};
 
 use super::raw_hook;
 
@@ -64,8 +65,16 @@ fn starts_with(id: Gc<Il2CppString>, prefix: &str) -> bool {
 }
 
 fn is_cancelled(token: &CancellationToken) -> bool {
-    let source: Gc<Any> = util::cast(token._source);
-    !source.is_null() && util::call_on(source, "get_IsCancellationRequested", ()).unwrap_or(false)
+    is_cancellation_requested(token._source)
+}
+
+fn is_cancellation_requested(mut source: Gc<CancellationTokenSource>) -> bool {
+    source.as_mut().is_some_and(|source| {
+        source.get_IsCancellationRequested().unwrap_or_else(|error| {
+            error!("CancellationTokenSource.get_IsCancellationRequested threw: {error:?}");
+            false
+        })
+    })
 }
 
 // The custom songs tab is off on Quest.
@@ -287,7 +296,7 @@ fn reload_custom_level_pack_collection_async(
         let cancelled = || {
             source
                 .as_ref()
-                .is_some_and(|source| util::call_on(source.as_weak(), "get_IsCancellationRequested", ()).unwrap_or(false))
+                .is_some_and(|source| is_cancellation_requested(source.as_weak()))
         };
         while songs::are_songs_refreshing() && !cancelled() {
             std::thread::sleep(Duration::from_millis(100));
@@ -431,17 +440,21 @@ fn leaderboard_refresh(
     if !custom_id(this._beatmapKey.levelId) {
         return leaderboard_refresh.original(this, show_loading_indicator, clear);
     }
-    let object = util::object(this);
-    let _: Option<()> = util::call(object, "StopAllCoroutines", ());
-    let _: Option<()> = util::call(object, "ClearContent", ());
-    let text: Gc<Il2CppString> = util::call_static(
-        "BGLib.Polyglot",
-        "Localization",
-        "Get",
-        (util::string("CUSTOM_LEVELS_LEADERBOARDS_NOT_SUPPORTED"),),
-    )
-    .unwrap_or_default();
-    let _: Option<()> = util::call_on(this._loadingControl, "ShowText", (text, false));
+    if let Err(error) = this.StopAllCoroutines() {
+        error!("PlatformLeaderboardViewController.StopAllCoroutines threw: {error:?}");
+    }
+    if let Err(error) = this.ClearContent() {
+        error!("PlatformLeaderboardViewController.ClearContent threw: {error:?}");
+    }
+    let text = Localization::Get(util::string("CUSTOM_LEVELS_LEADERBOARDS_NOT_SUPPORTED")).unwrap_or_else(|error| {
+        error!("Localization.Get threw: {error:?}");
+        Gc::null()
+    });
+    if let Some(loading_control) = this._loadingControl.as_mut()
+        && let Err(error) = loading_control.ShowText(text, false)
+    {
+        error!("LoadingControl.ShowText threw: {error:?}");
+    }
 }
 
 // Keeps the level search and filters through a refresh.

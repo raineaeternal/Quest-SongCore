@@ -4,7 +4,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use bs_cordl::GlobalNamespace::ColorSchemeView;
-use bs_cordl::UnityEngine::{Color, Object as UnityObject, Transform};
+use bs_cordl::UnityEngine::{Color, Object as UnityObject, Resources, Transform};
 use log::error;
 
 use song_load_rs::details::{self, CustomColors};
@@ -170,15 +170,17 @@ pub fn parse() {
 }
 
 fn post_parse(host: Obj) -> Obj {
-    let prefabs: Option<quest_hook::libil2cpp::Gc<quest_hook::libil2cpp::Il2CppArray<Obj>>> = util::call_static(
-        "UnityEngine",
-        "Resources",
-        "FindObjectsOfTypeAll",
-        (unity::system_type(c"", c"ColorSchemeView"),),
-    );
-    let prefab = prefabs
-        .and_then(|prefabs| prefabs.as_ref().and_then(|prefabs| prefabs.as_slice().first().copied()))
-        .unwrap_or_default();
+    let prefab: Obj = match Resources::FindObjectsOfTypeAll_Type0(util::cast(unity::system_type(c"", c"ColorSchemeView"))) {
+        Ok(prefabs) => prefabs
+            .as_ref()
+            .and_then(|prefabs| prefabs.as_slice().first().copied())
+            .map(util::cast)
+            .unwrap_or_default(),
+        Err(error) => {
+            error!("Resources.FindObjectsOfTypeAll threw: {error:?}");
+            Obj::null()
+        }
+    };
     let mut view = Obj::null();
     if !prefab.is_null() {
         let instance = UnityObject::Instantiate_Object_Transform6(

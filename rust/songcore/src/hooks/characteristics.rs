@@ -2,12 +2,13 @@
 //! SongCore's characteristics by name and by value.
 
 use bs_cordl::GlobalNamespace::BeatmapCharacteristicSO;
+use bs_cordl::UnityEngine::Object as UnityObject;
+use log::{error, info, warn};
 use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppObject, Il2CppString};
 use songcore_core::registry;
 use songcore_core::types::Characteristic;
 use songcore_core::util;
-use log::{info, warn};
 
 /// The characteristic used when none is found.
 const MISSING_CHARACTERISTIC: &str = "MissingCharacteristic";
@@ -87,5 +88,8 @@ fn get_beatmap_characteristic_by_serialized_name(
 /// `UnityW`'s truth: not null and not destroyed.
 fn alive<T>(object: Gc<T>) -> bool {
     !object.is_null()
-        && util::call_static::<_, bool, 1>("UnityEngine", "Object", "op_Implicit", (util::any(object),)).unwrap_or(false)
+        && UnityObject::op_Implicit(util::cast(object)).unwrap_or_else(|error| {
+            error!("Object.op_Implicit threw: {error:?}");
+            false
+        })
 }
