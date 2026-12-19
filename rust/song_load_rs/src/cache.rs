@@ -65,7 +65,9 @@ pub trait SongCache: Send + Sync {
     }
 }
 
-fn current(
+/// The beatmap's entry, or a blank one if there is none or it was stored under
+/// another fingerprint, which means the files have changed since.
+fn get_or_new(
     cache: &(impl SongCache + ?Sized),
     beatmap: &BeatmapSource,
     fingerprint: i32,
@@ -85,7 +87,7 @@ pub fn get_metadata<C: SongCache + ?Sized>(
 ) -> Option<BeatmapMetadata> {
     let fingerprint = beatmap.get_fingerprint()?;
     let cache = cache.read().expect("the cache lock is never poisoned");
-    Some(current(&*cache, beatmap, fingerprint))
+    Some(get_or_new(&*cache, beatmap, fingerprint))
 }
 
 /// Changes the beatmap's metadata. `fingerprint` is the one from
@@ -97,7 +99,7 @@ pub fn update_metadata<C: SongCache + ?Sized>(
     change: impl FnOnce(&mut BeatmapMetadata),
 ) {
     let mut cache = cache.write().expect("the cache lock is never poisoned");
-    let mut song = current(&*cache, beatmap, fingerprint);
+    let mut song = get_or_new(&*cache, beatmap, fingerprint);
     change(&mut song);
     cache.cache_song(song);
 }
