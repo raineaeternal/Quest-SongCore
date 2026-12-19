@@ -37,6 +37,16 @@ void songcore_rs_cache_save(void);
 // Deletes the temporary copies of zipped levels. Call before loading levels.
 void songcore_rs_clear_unpacked(void);
 
+// What the mods support. Case and whitespace are ignored. Text is not
+// NUL-terminated, here and for the play button.
+void songcore_rs_capability_register(char const* capability, size_t length);
+void songcore_rs_capability_unregister(char const* capability, size_t length);
+bool songcore_rs_capability_is_registered(char const* capability, size_t length);
+
+// Which mods keep the play button disabled.
+void songcore_rs_play_button_disable(char const* mod_id, size_t mod_id_length, char const* reason, size_t reason_length);
+void songcore_rs_play_button_enable(char const* mod_id, size_t mod_id_length);
+
 // The game objects level loading needs, none of them null.
 struct songcore_rs_loader {
     void* sprites;         // GlobalNamespace::SpriteAsyncLoader

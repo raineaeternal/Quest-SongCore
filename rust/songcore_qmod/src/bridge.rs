@@ -34,6 +34,15 @@ pub struct LevelArgs {
     pub basic_data: Gc<Il2CppObject>,
 }
 
+/// `sc_disabling_mod`
+#[repr(C)]
+pub struct CDisablingMod {
+    pub mod_id: *const u8,
+    pub mod_id_length: usize,
+    pub reason: *const u8,
+    pub reason_length: usize,
+}
+
 unsafe extern "C" {
     fn sc_log(level: i32, message: *const u8, length: usize);
 
@@ -61,6 +70,16 @@ unsafe extern "C" {
         json: Gc<Il2CppString>,
     ) -> Gc<BeatmapLevelSaveData>;
     pub fn sc_new_level(args: *const LevelArgs) -> Gc<Il2CppObject>;
+
+    // These update the copies the C++ API hands out, and run its events.
+    pub fn sc_capability_changed(
+        capability: *const u8,
+        length: usize,
+        sanitized: *const u8,
+        sanitized_length: usize,
+        registered: bool,
+    );
+    pub fn sc_play_button_changed(mods: *const CDisablingMod, count: usize);
 }
 
 pub fn log_info(message: &str) {

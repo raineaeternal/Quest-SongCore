@@ -14,6 +14,7 @@ use song_load_rs::cache::SongCache;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 
+use crate::api::{capabilities, play_button};
 use crate::bridge::{log_error, log_warning};
 use crate::config::CONFIG;
 use crate::loader::{self, CACHE, Loader};
@@ -265,6 +266,60 @@ pub unsafe extern "C" fn songcore_rs_load_level_v4(
             save_data,
         ),
     )
+}
+
+/// # Safety
+/// `text` must point to `length` bytes valid for `'a`, or `length` be 0.
+unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
+    if length == 0 {
+        return &[];
+    }
+    unsafe { std::slice::from_raw_parts(text, length) }
+}
+
+/// # Safety
+/// `capability` must point to `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_capability_register(capability: *const u8, length: usize) {
+    capabilities::register(unsafe { bytes(capability, length) });
+}
+
+/// # Safety
+/// As `songcore_rs_capability_register`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_capability_unregister(capability: *const u8, length: usize) {
+    capabilities::unregister(unsafe { bytes(capability, length) });
+}
+
+/// # Safety
+/// As `songcore_rs_capability_register`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_capability_is_registered(
+    capability: *const u8,
+    length: usize,
+) -> bool {
+    capabilities::is_registered(unsafe { bytes(capability, length) })
+}
+
+/// # Safety
+/// Both texts must point to as many bytes as their length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_play_button_disable(
+    mod_id: *const u8,
+    mod_id_length: usize,
+    reason: *const u8,
+    reason_length: usize,
+) {
+    play_button::disable(unsafe { bytes(mod_id, mod_id_length) }, unsafe {
+        bytes(reason, reason_length)
+    });
+}
+
+/// # Safety
+/// `mod_id` must point to `mod_id_length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_play_button_enable(mod_id: *const u8, mod_id_length: usize) {
+    play_button::enable(unsafe { bytes(mod_id, mod_id_length) });
 }
 
 // The rest is only for the deprecated C++ `LevelLoader` functions, and goes

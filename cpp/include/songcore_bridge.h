@@ -46,4 +46,15 @@ bool sc_characteristic(void* characteristics, char const* name, size_t length, i
 void* sc_custom_save_data_v3(void* data, Il2CppString* json);
 void* sc_custom_save_data_v4(void* data, Il2CppString* json);
 void* sc_new_level(sc_level_args const* args);
+
+// Update the copies the C++ API hands out, and run its events. `sanitized` is
+// how the capability is stored.
+void sc_capability_changed(char const* capability, size_t length, char const* sanitized, size_t sanitized_length, bool registered);
+struct sc_disabling_mod {
+    char const* mod_id;
+    size_t mod_id_length;
+    char const* reason;
+    size_t reason_length;
+};
+void sc_play_button_changed(sc_disabling_mod const* mods, size_t count);
 }

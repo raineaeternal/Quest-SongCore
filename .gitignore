@@ -23,6 +23,3 @@ target/
 *.txt
 *.log
 *.html
-
-# Exceptions
-!CMakeLists.txt

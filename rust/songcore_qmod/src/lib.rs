@@ -1,5 +1,6 @@
-//! The static library linked into the mod.
+//! The mod, `libsongcore.so`. `build.rs` compiles the C++ part.
 
+mod api;
 mod bridge;
 mod config;
 mod ffi;

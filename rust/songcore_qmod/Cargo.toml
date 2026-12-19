@@ -3,10 +3,16 @@ name = "songcore_qmod"
 version = "0.1.0"
 edition = "2024"
 
-# The one static library linked into libsongcore.so, so Rust's std appears once.
+# libsongcore.so. build.rs adds the C++ in cpp to it.
 [lib]
-name = "songcore_rust"
-crate-type = ["staticlib"]
+name = "songcore"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+cc = { version = "1.14", features = ["compile-commands", "parallel"] }
+qpm_package = { git = "https://github.com/QuestPackageManager/QPM.Package.git", branch = "main" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dependencies]
 anyhow = "1"

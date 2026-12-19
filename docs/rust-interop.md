@@ -7,9 +7,10 @@
 | `cpp` | The C++ mod: sources and private headers. |
 | `shared` | The public C++ API. Its path is part of the published package. |
 | `rust/song_load_rs` | Beatmap sources, hashing, audio length, level files, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
-| `rust/songcore_qmod` | Level loading, hooks, il2cpp and the C ABI. The one static library linked into the mod. |
-| `rust/songcore.cmake` | Builds the Rust library and links it into the mod. |
-| `cpp/src/RustBridge.cpp` | The few C++ functions Rust calls. |
+| `rust/songcore_qmod` | The mod, `libsongcore.so`: level loading, hooks, il2cpp and the C ABI. |
+| `rust/songcore_qmod/build.rs` | Compiles `cpp` and links it into the mod. |
+| `cpp/src/RustBridge.cpp` | Most of the few C++ functions Rust calls. |
+| `cpp/src/Compat.cpp` | The C++ API over state that Rust owns. |
 
 ## Beatmap sources
 
@@ -91,6 +92,25 @@ C++ owns what Rust cannot do itself. Custom types are declared in C++ with the
 
 The public API in `shared/` also stays C++, because other mods link against it.
 
+## C++ API over Rust
+
+Where Rust owns the state, the C++ API only forwards to it, and Rust code uses the Rust version:
+
+| C++ | Rust |
+| --- | --- |
+| `API::Capabilities` | `api::capabilities` |
+| `API::PlayButton` | `api::play_button` |
+
+`cpp/src/Compat.cpp` holds these shims. The API returns spans of `std::string` and runs C++ events,
+so the file also keeps copies of the lists. Rust updates them through `sc_capability_changed` and
+`sc_play_button_changed`, whichever side made the change. Move further parts of `API` the same way.
+Copy an implementation into C++ only if its types cannot cross, as in the next section.
+
+Only the C++ symbols that the headers in `shared` declare are exported, besides `setup` and
+`late_load` for the modloader. A new namespace or custom type there has to be added to the lists
+in `build.rs`. The `songcore_rs_*` functions are visible too, because rustc exports every
+`no_mangle` function, but they are internal and may change.
+
 ## Deprecated C++
 
 `RuntimeSongLoader` loads levels through Rust. The C++ functions of `LevelLoader` that take a
@@ -120,18 +140,26 @@ Rust's heap.
 
 | Ported | Not ported |
 | --- | --- |
-| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects, config | Song list and refreshing |
+| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects, config, capabilities, play button | Song list and refreshing |
 | Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines, negative NJS, one saber hooks | Other hooks |
 
 Custom types, UI and the public API stay in C++ for good.
 
 ## Building and checking
 
-Rust is always built. Ported C++ is deleted; git history has the originals.
+Cargo builds everything. `build.rs` compiles the C++ with the `cc` crate, using the include paths,
+flags and libraries in `toolchain.json`, which `qpm2 restore` writes. `qpm2 s build` runs `cargo ndk`
+with the NDK from `qpm2.json`, then `scripts/strip.py`, which puts the stripped library in `build`
+and the unstripped one in `build/debug`. The build also writes `build/compile_commands.json` for clangd.
+
+A change to any C++ file recompiles all of them, because `cc` is not incremental.
+
+Ported C++ is deleted; git history has the originals.
 
 The mod needs, besides the usual `qpm2` setup:
 
 - the nightly toolchain in `rust-toolchain.toml`,
+- [cargo-ndk](https://github.com/bbqsrc/cargo-ndk),
 - `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
   quest-hook-rs,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
@@ -195,4 +223,5 @@ Parallel loading was not ported.
 ## Not verified
 
 Nothing that touches il2cpp has been run on a headset: the bridge, the
-level loader and the hooks are only known to compile and link.
+level loader and the hooks were only known to compile and link with the former CMake build. The
+Cargo build and the shims in `Compat.cpp` have not been built yet.

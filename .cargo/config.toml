@@ -1,0 +1,3 @@
+[env]
+# rust/songcore_qmod/build.rs writes this for clangd, which looks in build.
+SONGCORE_COMPILE_COMMANDS = { value = "build/compile_commands.json", relative = true }

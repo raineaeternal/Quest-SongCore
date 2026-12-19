@@ -6,6 +6,7 @@
 #include "SongLoader/SaveDataFactory.hpp"
 #include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
 #include "GlobalNamespace/FileSystemPreviewMediaData.hpp"
+#include "Utils/Guard.hpp"
 #include "logging.hpp"
 
 #include <string_view>
@@ -17,19 +18,6 @@ extern bool NoteSpawnLinesOverrideShowLines;
 
 using namespace SongCore::CustomJSONData;
 using SongCore::SongLoader::CustomBeatmapLevel;
-
-// An exception must not unwind into Rust, which aborts.
-template <typename F>
-static auto Guard(char const* what, F&& function) -> decltype(function()) {
-    try {
-        return function();
-    } catch (std::exception const& e) {
-        ERROR("{} failed: {}", what, e.what());
-    } catch (...) {
-        ERROR("{} failed with an unknown error", what);
-    }
-    return {};
-}
 
 extern "C" {
 void sc_log(int32_t level, char const* message, size_t length) {

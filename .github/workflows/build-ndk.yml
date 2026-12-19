@@ -72,6 +72,9 @@ jobs:
     - name: Setup Rust
       run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android
 
+    - name: Setup cargo-ndk
+      run: cargo install cargo-ndk --locked
+
     - name: Tests
       run: cargo +nightly-2026-08-13 test --locked -p song_load_rs
 
