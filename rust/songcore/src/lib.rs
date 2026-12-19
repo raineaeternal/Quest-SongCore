@@ -1,5 +1,6 @@
 //! The entry points `cpp/src/main.cpp` calls.
 
+mod api;
 mod hooks;
 mod services;
 

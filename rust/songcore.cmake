@@ -15,3 +15,9 @@ corrosion_set_env_vars(songcore_rust
     "CARGO_NDK_SYSROOT_PATH=${ANDROID_TOOLCHAIN_ROOT}/sysroot"
     "BINDGEN_EXTRA_CLANG_ARGS=--target=aarch64-linux-android${ANDROID_PLATFORM_LEVEL} --sysroot=${ANDROID_TOOLCHAIN_ROOT}/sysroot")
 target_link_libraries(${COMPILE_ID} PRIVATE songcore_rust)
+# Export the loader entry points and the C ABI in shared/songcore.h, nothing
+# else. The glob keeps the archive members that only other mods call.
+target_link_options(${COMPILE_ID} PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/rust/exports.map"
+    "-Wl,--undefined-glob=songcore_*")
+set_property(TARGET ${COMPILE_ID} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rust/exports.map")
