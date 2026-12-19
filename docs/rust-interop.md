@@ -8,7 +8,6 @@
 | `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
 | `rust/songcore_ui` | UI classes and their logic. |
 | `rust/songcore` | Hooks, entry points, and the one static library that links the rest. |
-| `rust/bs_cordl` | Generated game bindings. Not committed. |
 | `src/RustBridge.cpp` | What has only a C++ interface: `custom-types`, BSML, SongCore's classes. |
 
 ## Game access
@@ -24,22 +23,15 @@ arrays are `Il2CppObject`, which the check accepts for them. The note spawn line
 
 The UI crate still reaches the game through the bridge.
 
-## Supplying `bs_cordl`
+## `bs_cordl`
 
-```sh
-rust/fetch-bs-cordl.sh
-```
+`rust/songcore/Cargo.toml` takes the bindings from
+[bs-cordl-rust](https://github.com/QuestPackageManager/bs-cordl-rust). The tag there picks the
+game version, and Cargo fetches it.
 
-This fetches the Beat Saber 1.47.0 bindings from
-[bs-cordl-rust#1](https://github.com/QuestPackageManager/bs-cordl-rust/pull/1) at a pinned
-commit, and CI runs it too. The script removes `inline_hook` and `retour` from the crate's
-`quest_hook` features: SongCore uses `flamingo`, and quest-hook-rs allows one backend.
-When the pull request is merged, point the script at the official repository.
-
-The script leaves an existing `rust/bs_cordl` alone, so you can put your own generation, or
-a symlink to it, there instead. The build runs Cargo with `--locked`, so a crate with
-different dependencies also needs `rust/songcore/Cargo.lock` updated. Remove the directory to
-fetch again after the pin changes.
+`bs_cordl` turns on quest-hook-rs's `inline_hook` backend, and quest-hook-rs rejects
+`inline_hook` together with `flamingo`. So `#[hook]` uses `inline_hook`, which does not
+chain with other mods' Flamingo hooks on the same method.
 
 - The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
   with no `rev` in either, so that Cargo builds one copy. It also needs

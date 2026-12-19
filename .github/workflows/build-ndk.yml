@@ -83,9 +83,6 @@ jobs:
         chmod +x "$dir/bin/qpm"
         echo "$dir/bin" >> "$GITHUB_PATH"
 
-    - name: Fetch bs_cordl
-      run: rust/fetch-bs-cordl.sh
-
     - name: Check Rust matches the C++ implementation
       run: song_load_rs/parity/run.sh
 
