@@ -72,8 +72,8 @@ jobs:
     - name: Setup Rust
       run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android
 
-    - name: Check Rust matches the C++ implementation
-      run: rust/song_load_rs/parity/run.sh
+    - name: Tests
+      run: cargo +nightly-2026-08-13 test --locked --manifest-path rust/song_load_rs/Cargo.toml
 
     - name: Build and package SongCore
       run: qpm2 qmod zip

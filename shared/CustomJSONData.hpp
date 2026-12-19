@@ -15,8 +15,8 @@
 
 #include "_config.h"
 
-namespace SongCore::SongLoader { class LevelLoader; }
 namespace SongCore::CustomJSONData {
+	struct SaveDataFactory;
 	using ValueUTF16 = rapidjson::GenericValue<rapidjson::UTF16<char16_t>>;
 	using DocumentUTF16 = rapidjson::GenericDocument<rapidjson::UTF16<char16_t>>;
 
@@ -273,7 +273,7 @@ DECLARE_CLASS_CODEGEN(SongCore::CustomJSONData, CustomLevelInfoSaveDataV2, Globa
 		}
 		__declspec(property(get=get_CustomSaveDataInfo)) std::optional<std::reference_wrapper<CustomSaveDataInfo>> CustomSaveDataInfo;
 	private:
-		friend class ::SongCore::SongLoader::LevelLoader;
+		friend struct ::SongCore::CustomJSONData::SaveDataFactory;
 		std::optional<CustomJSONData::CustomSaveDataInfo> _customSaveDataInfo;
 };
 
@@ -318,7 +318,7 @@ DECLARE_CLASS_CODEGEN(SongCore::CustomJSONData, CustomBeatmapLevelSaveDataV4, Be
 		}
 		__declspec(property(get=get_CustomSaveDataInfo)) std::optional<std::reference_wrapper<CustomSaveDataInfo>> CustomSaveDataInfo;
 	private:
-		friend class ::SongCore::SongLoader::LevelLoader;
+		friend struct ::SongCore::CustomJSONData::SaveDataFactory;
 		std::optional<CustomJSONData::CustomSaveDataInfo> _customSaveDataInfo;
 };
 

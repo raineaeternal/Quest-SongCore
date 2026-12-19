@@ -1,7 +1,0 @@
-[package]
-name = "songcore_ui"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-songcore_il2cpp = { path = "../songcore_il2cpp" }

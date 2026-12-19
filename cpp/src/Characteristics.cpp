@@ -17,6 +17,16 @@ namespace SongCore {
         return _instance;
     }
 
+    GlobalNamespace::BeatmapCharacteristicSO* Characteristics::CreateCharacteristic(UnityEngine::Sprite* icon, StringW characteristicName, StringW hintText, StringW serializedName, StringW compoundIdPartName, bool requires360Movement, bool containsRotationEvents, int sortingOrder) {
+        std::string name(serializedName);
+        API::Characteristics::RegisterCustomCharacteristic(API::Characteristics::CharacteristicInfo(
+            icon, std::string(characteristicName), std::string(hintText), name, std::string(compoundIdPartName),
+            requires360Movement, containsRotationEvents, sortingOrder
+        ));
+        auto registered = API::Characteristics::GetCharacteristicBySerializedName(name);
+        return registered ? registered->characteristicSO.ptr() : nullptr;
+    }
+
     void Characteristics::ctor(GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::AppStaticSettingsSO* appStaticSettings) {
         _beatmapCharacteristicCollection = beatmapCharacteristicCollection;
         _appStaticSettings = appStaticSettings;

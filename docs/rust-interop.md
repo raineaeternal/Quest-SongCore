@@ -6,12 +6,10 @@
 | --- | --- |
 | `cpp` | The C++ mod: sources and private headers. |
 | `shared` | The public C++ API. Its path is part of the published package. |
-| `rust/song_load_rs` | Hashing and audio length. No il2cpp, so it is tested on a PC. |
-| `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
-| `rust/songcore_ui` | UI classes and their logic. |
-| `rust/songcore` | Hooks, entry points, and the one static library that links the rest. |
+| `rust/song_load_rs` | Hashing, audio length, level files, colors and the song info cache. No il2cpp or UI, so it is tested on a PC. |
+| `rust/songcore_qmod` | Level loading, hooks, il2cpp and the C ABI. The one static library linked into the mod. |
 | `rust/songcore.cmake` | Builds the Rust library and links it into the mod. |
-| `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types`, BSML, SongCore's classes. |
+| `cpp/src/RustBridge.cpp` | The few C++ functions Rust calls. |
 
 ## Game access
 
@@ -24,52 +22,71 @@ A hook types only what it reads, plus interface parameters. Forwarded classes, s
 arrays are `Il2CppObject`, which the check accepts for them. The note spawn lines hook calls
 `flamingo_rs` itself, because quest-hook-rs cannot mark a hook final.
 
-The UI crate still reaches the game through the bridge.
-
 ## `bs_cordl`
 
-`rust/songcore/Cargo.toml` takes the bindings from
+`rust/songcore_qmod/Cargo.toml` takes the bindings from
 [bs-cordl-rust](https://github.com/QuestPackageManager/bs-cordl-rust). The tag there picks the
 game version, and Cargo fetches it.
 
 `#[hook]` uses quest-hook-rs's `flamingo` backend, so it chains with other mods' Flamingo
 hooks on the same method. PC builds use `retour`.
 
-- The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
+- The crate's `quest_hook` dependency must use the same URL as `rust/songcore_qmod/Cargo.toml`,
   with no `rev` in either, so that Cargo builds one copy. It also needs
   `default-features = false` and `il2cpp_v39`.
-- Each class a hook names needs its feature in `rust/songcore/Cargo.toml`.
+- Each class a hook names needs its feature in `rust/songcore_qmod/Cargo.toml`.
 
-## Custom types and BSML
+- `bs_cordl` maps C# enums to Rust enums, and an unlisted value in one is undefined
+  behaviour. Never let Rust hold one that mods extend, such as `BeatmapCharacteristic` or
+  `NoteLineLayer`. `loader.rs` shows the way around it: its dictionary keys hold plain `i32`s
+  and name the game's tuple as their C# class. The characteristic and `ClampPatches` hooks are
+  still C++, and need the same treatment.
 
-`custom-types` builds classes from abstract registrators, so `RustBridge.cpp` implements
-those once from data Rust passes in. A Rust class needs no C++ of its own. BSML stays a
-C++ library with a small function in the bridge for each thing Rust needs from it.
+## Custom types and UI
 
-The bridge supports what has been needed so far: classes deriving from `System.Object`,
-private reference fields, and `void` methods. Value-type fields, return values,
-coroutines and destructors need adding before the other UI classes can move.
+C++ owns what Rust cannot do itself. Custom types are declared in C++ with the
+`custom-types` macros, and the single `AutoRegister` call in `main.cpp` registers them all.
+`SongCore::UI::RegisterUI` binds all the menu UI. Rust describes no classes.
 
-Rules:
+The public API in `shared/` also stays C++, because other mods link against it.
 
-- Never keep an il2cpp object outside a managed field. The garbage collector cannot see
-  Rust's heap.
-- Store references with `sc_store_reference`, which applies the write barrier.
-- Register Rust classes after the C++ ones they mention, then run `AutoRegister` again.
-- The public API in `shared/` stays C++, because other mods link against it.
+## Deprecated C++
+
+`RuntimeSongLoader` loads levels through Rust. The C++ functions of `LevelLoader` that take a
+`std::filesystem::path` are a frozen copy marked `[[deprecated]]`, kept for mods built against
+them. Do not change them. When they go, so does the part of `songcore_rs.h` marked for them.
+
+APIs Rust mods cannot call because of their C++ types have versions taking only il2cpp types,
+registered with il2cpp:
+
+| il2cpp method | Instead of |
+| --- | --- |
+| `LevelLoader.LoadCustomBeatmapLevel(path, wip)`, optionally with save data | The deprecated overloads |
+| `LevelLoader.GetSaveDataFromV3(path)`, `GetSaveDataFromV4(path)` | The deprecated overloads |
+| `Characteristics.CreateCharacteristic(...)`, static, also registers it | `API::Characteristics::CreateCharacteristic` |
+
+The deprecated `Deserialize` functions have none: they fill C++ structs of `std::` types.
+
+Between our own C++ and Rust, pass text as `char const*`. Pass an `Il2CppString` only if the
+other side needs one.
+
+`SaveDataFactory` stays C++, because the custom save data types hold rapidjson values.
+
+Never keep an il2cpp object outside a managed field. The garbage collector cannot see
+Rust's heap.
 
 ## Port status
 
 | Ported | Not ported |
 | --- | --- |
-| Level hashing, Ogg and WAV length | Level loading, song loader, cache, config |
-| Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines hooks | Other hooks |
-| `RefreshSongButton` | Other UI classes, overrides, characteristics, capabilities |
+| Level hashing, Ogg and WAV length, song info cache, finding, reading and checking level files, creating the level objects | Song list and refreshing, config |
+| Telemetry, obstacle merging, cover release, download icon, legacy BPM events, note spawn lines, negative NJS, one saber hooks | Other hooks |
+
+Custom types, UI and the public API stay in C++ for good.
 
 ## Building and checking
 
-`-DSONGCORE_RUST=OFF` builds the original C++, which stays in the tree as the
-specification.
+Rust is always built. Ported C++ is deleted; git history has the originals.
 
 The mod needs, besides the usual `qpm2` setup:
 
@@ -79,42 +96,45 @@ The mod needs, besides the usual `qpm2` setup:
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
 ```sh
-rust/song_load_rs/parity/run.sh          # host
-rust/song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
+cargo test --manifest-path rust/song_load_rs/Cargo.toml
 ```
 
-The parity run compiles the files in `cpp/src/Utils` twice, with and without Rust, and
-compares results bit for bit on generated input. CI runs the host version. It does not
-cover anything that uses il2cpp.
+CI runs these tests. They cover that crate, and nothing that uses il2cpp.
 
-Known limits of "identical" for hashing and audio:
+Before the C++ hashing and audio code was deleted, a generated-input comparison found no
+difference from Rust. Known exceptions:
 
-- Where the C++ reads uninitialized memory (Ogg files under 4096 bytes, WAV files under
+- Where the C++ read uninitialized memory (Ogg files under 4096 bytes, WAV files under
   44 bytes), Rust reads zeros.
-- A zero WAV block size is undefined behaviour in C++. Rust copies what AArch64 does.
-- If `is_regular_file` fails on an OS error such as denied permission, C++ throws.
+- A zero WAV block size was undefined behaviour in C++. Rust copies what AArch64 does.
+- If `is_regular_file` failed on an OS error such as denied permission, C++ threw.
   Rust treats the file as missing.
 - Log messages are not all identical.
+
+The level loader was not part of that comparison. It differs from the C++ copy on purpose:
+
+- A level the C++ threw on, such as one with a bad environment index, is logged and skipped.
+- `#RGBA` colors get the alpha they spell. BSML's parser divides the single digit by 255.
 
 ## Hash parity with PC
 
 The level ID must match [PC SongCore](https://github.com/Kylemc1413/SongCore), so shared
-playlists and leaderboards find the same map. The parity run includes a transcription of
-PC's `Hashing.cs` (commit `6033363`) and requires PC, C++ and Rust to agree on every
-generated level that has all its referenced files. It does not run the C# itself.
+playlists and leaderboards find the same map. The deleted
+comparison also matched a transcription of PC's `Hashing.cs` (commit `6033363`) on every
+generated level that had all its referenced files. It did not run the C# itself.
 
-PC and Quest C++ differ on incomplete V4 maps:
+PC and Quest differ on incomplete V4 maps:
 
-| Case | PC | Quest C++ and Rust |
+| Case | PC | Quest |
 | --- | --- | --- |
 | Audio data file missing | Hashes the rest | No hash |
 | Beatmap missing, lightshow present | Hashes the lightshow | Skips the lightshow |
 
-`BasicVerifyMap` rejects both before hashing, so Quest never produces a differing ID.
-If that check is ever relaxed, change both implementations to follow PC.
+`LevelFiles::missing_file` rejects both before hashing, so Quest never produces a differing ID.
+If that check is ever relaxed, change the Rust to follow PC.
 
 Windows also resolves filenames that Quest may not: different casing on a case-sensitive
-filesystem, or `\` as a separator. `BasicVerifyMap` treats those files as missing.
+filesystem, or `\` as a separator. `LevelFiles::missing_file` treats those files as missing.
 
 ## Differences from `dev/rust`
 
@@ -129,10 +149,9 @@ crate layout and Corrosion setup. Its hashing and audio code would have changed 
 - Info.dat was parsed again with `serde`, separately from the game's parser.
 - Audio length came from `symphonia`, which is a different algorithm from ours.
 
-Level loading, the metadata cache and parallel loading were not ported. Level loading
-mostly builds il2cpp objects, so it gains the least.
+Parallel loading was not ported.
 
 ## Not verified
 
-Nothing that touches il2cpp has been run on a headset: the bridge, the hooks and
-`RefreshSongButton` are only known to compile and link.
+Nothing that touches il2cpp has been run on a headset: the bridge, the
+level loader and the hooks are only known to compile and link.

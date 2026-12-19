@@ -8,8 +8,9 @@
 
 DEFINE_TYPE(SongCore::Overrides, RotationSpawnLinesOverride);
 
-extern bool NoteSpawnLinesOverrideLevelIsCustom;
-extern bool NoteSpawnLinesOverrideShowLines;
+// Read by the Rust note spawn lines hook through sc_note_spawn_lines.
+bool NoteSpawnLinesOverrideLevelIsCustom = false;
+bool NoteSpawnLinesOverrideShowLines = false;
 
 namespace SongCore::Overrides {
 

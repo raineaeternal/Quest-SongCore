@@ -1,20 +1,12 @@
 #include "SongCore.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
 #include "SongLoader/LevelLoader.hpp"
-#include "SongLoader/NavigationControllerUpdater.hpp"
-#include "UI/PlayButtonsUpdater.hpp"
 #include "UI/IconCache.hpp"
-#ifndef SONGCORE_RUST
-#include "UI/RefreshSongButton.hpp"
-#endif
-#include "UI/RequirementsListManager.hpp"
-#include "UI/ColorsOptions.hpp"
+#include "UI/Register.hpp"
 #include "Overrides/RotationSpawnLinesOverride.hpp"
 #include "Overrides/OneSaberOverride.hpp"
-#include "UI/DeleteLevelButton.hpp"
-#include "Utils/Cache.hpp"
+#include "songcore_rs.h"
 
-#include "UI/ProgressBar.hpp"
 #include "_config.h"
 #include "config.hpp"
 #include "lapiz/zenject/Zenjector.hpp"
@@ -29,11 +21,9 @@
 #include "lapiz/utilities/ZenjectExtensions.hpp"
 #include "lapiz/AttributeRegistration.hpp"
 
-#include "LevelSelect.hpp"
 #include "Capabilities.hpp"
 #include "Characteristics.hpp"
 #include "PlayButtonInteractable.hpp"
-#include "UI/ProgressBar.hpp"
 #include "config.hpp"
 #include <filesystem>
 #include <fstream>
@@ -41,12 +31,6 @@
 void RegisterDefaultCharacteristics();
 void EnsureNoMedia();
 void SongLoaderInstalled();
-
-#ifdef SONGCORE_RUST
-extern "C" void songcore_rs_register_types();
-extern "C" void songcore_rs_install_hooks();
-extern "C" Il2CppReflectionType* songcore_rs_refresh_song_button_type();
-#endif
 
 static modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};
 
@@ -63,23 +47,15 @@ SONGCORE_EXPORT_FUNC void late_load() {
 
     srand(time(nullptr));
     custom_types::Register::AutoRegister();
-#ifdef SONGCORE_RUST
-    // A second pass: Rust classes refer to the C++ ones by Il2CppClass, which
-    // only exists once those are registered.
-    songcore_rs_register_types();
-    custom_types::Register::AutoRegister();
-#endif
     BSML::Init();
     if (!LoadConfig()) SaveConfig();
 
     Hooks::InstallHooks();
-#ifdef SONGCORE_RUST
     songcore_rs_install_hooks();
-#endif
     auto z = Lapiz::Zenject::Zenjector::Get();
 
     // load cached hashes n stuff
-    if (!SongCore::Utils::LoadSongInfoCache()) SongCore::Utils::SaveSongInfoCache();
+    if (!songcore_rs_cache_load()) songcore_rs_cache_save();
 
     EnsureNoMedia();
 
@@ -98,20 +74,7 @@ SONGCORE_EXPORT_FUNC void late_load() {
         container->BindInterfacesAndSelfTo<SongCore::UI::IconCache*>()->AsSingle()->NonLazy();
     });
 
-    z->Install(Lapiz::Zenject::Location::Menu, [](::Zenject::DiContainer* container) {
-        container->BindInterfacesAndSelfTo<SongCore::SongLoader::NavigationControllerUpdater*>()->AsSingle()->NonLazy();
-        container->BindInterfacesAndSelfTo<SongCore::UI::PlayButtonsUpdater*>()->AsSingle()->NonLazy();
-        container->BindInterfacesAndSelfTo<SongCore::UI::RequirementsListManager*>()->AsSingle()->NonLazy();
-        container->BindInterfacesAndSelfTo<SongCore::UI::ColorsOptions*>()->AsSingle()->NonLazy();
-        container->BindInterfacesAndSelfTo<SongCore::UI::ProgressBar*>()->AsSingle()->NonLazy();
-        container->BindInterfacesAndSelfTo<SongCore::UI::DeleteLevelButton*>()->AsSingle()->NonLazy();
-#ifdef SONGCORE_RUST
-        container->BindInterfacesAndSelfTo(reinterpret_cast<System::Type*>(songcore_rs_refresh_song_button_type()))->AsSingle()->NonLazy();
-#else
-        container->BindInterfacesAndSelfTo<SongCore::UI::RefreshSongButton*>()->AsSingle()->NonLazy();
-#endif
-        container->BindInterfacesAndSelfTo<SongCore::LevelSelect*>()->AsSingle()->NonLazy();
-    });
+    SongCore::UI::RegisterUI();
 
     z->Install(Lapiz::Zenject::Location::GameCore, [](::Zenject::DiContainer* container) {
         container->BindInterfacesAndSelfTo<SongCore::Overrides::RotationSpawnLinesOverride*>()->AsSingle()->NonLazy();

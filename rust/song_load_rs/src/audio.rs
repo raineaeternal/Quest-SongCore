@@ -1,4 +1,4 @@
-//! Literal ports of `cpp/src/Utils/OggVorbis.cpp` and `cpp/src/Utils/WavRiff.cpp`.
+//! Ogg and WAV length, ported literally from the original C++.
 //!
 //! These are deliberately not replaced with an audio crate: a more correct
 //! parser would report different durations for some songs.
@@ -11,16 +11,14 @@ const PAGE_HEADER: usize = 27;
 const HEAD: usize = 4096;
 const TAIL: u64 = 65536 * 2;
 
-/// Discriminants are offset by one from the C++ `ScanError`, leaving 0 for success.
-#[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanError {
-    FileNotFound = 1,
-    InvalidOggPageMagic = 2,
-    NotVorbisStream = 3,
-    InvalidIdentificationHeader = 4,
-    StreamNotFoundAtEnd = 5,
-    SeekFailed = 6,
+    FileNotFound,
+    InvalidOggPageMagic,
+    NotVorbisStream,
+    InvalidIdentificationHeader,
+    StreamNotFoundAtEnd,
+    SeekFailed,
 }
 
 fn bytes<const N: usize>(buffer: &[u8], offset: usize) -> [u8; N] {
@@ -62,6 +60,14 @@ fn vorbis_sample_rate(payload: &[u8]) -> Result<u32, ScanError> {
     Ok(u32::from_le_bytes(bytes(payload, 12)))
 }
 
+/// The length of an Ogg Vorbis or WAV file in seconds.
+pub fn length(path: &Path) -> Option<f32> {
+    ogg_vorbis_length(path)
+        .ok()
+        // The comparison also rejects NaN.
+        .or_else(|| Some(wav_riff_length(path)).filter(|&length| length >= 0.0))
+}
+
 pub fn ogg_vorbis_length(path: &Path) -> Result<f32, ScanError> {
     const BOS: u8 = 0x02;
     const EOS: u8 = 0x04;
@@ -72,7 +78,7 @@ pub fn ogg_vorbis_length(path: &Path) -> Result<f32, ScanError> {
         return Err(ScanError::InvalidOggPageMagic);
     }
 
-    // C++ leaves the bytes past a short file uninitialized; zero them here.
+    // The bytes past a short file stay zero.
     let mut head = [0u8; HEAD];
     file.read_exact(&mut head[..size.min(HEAD as u64) as usize])
         .map_err(|_| ScanError::SeekFailed)?;
@@ -100,7 +106,7 @@ pub fn ogg_vorbis_length(path: &Path) -> Result<f32, ScanError> {
         file.read_exact(&mut tail)
             .map_err(|_| ScanError::SeekFailed)?;
 
-        // Offset 0 is never examined, matching the C++ loop bound.
+        // Offset 0 is never examined, as in the original.
         let granule = (1..=tail.len() - PAGE_HEADER)
             .rev()
             .filter_map(|i| Page::parse(&tail[i..]))
@@ -116,7 +122,7 @@ pub fn ogg_vorbis_length(path: &Path) -> Result<f32, ScanError> {
 
 /// Returns -1 when the header is not RIFF/WAVE.
 pub fn wav_riff_length(path: &Path) -> f32 {
-    // Zero-filled where C++ would leave a short file's fields uninitialized.
+    // A short file's missing fields stay zero.
     let mut header = [0u8; 44];
     if let Ok(file) = File::open(path) {
         let mut data = Vec::with_capacity(header.len());
@@ -149,7 +155,6 @@ pub fn wav_riff_length(path: &Path) -> f32 {
 mod tests {
     use super::*;
 
-    // x86 traps on these divisions, so the C++ comparison cannot cover them.
     #[test]
     fn zero_block_size_divides_like_aarch64() {
         let path = std::env::temp_dir().join(format!("songcore-wav-{}", std::process::id()));
@@ -161,5 +166,54 @@ mod tests {
         std::fs::write(&path, header).unwrap();
         assert_eq!(wav_riff_length(&path), 0.0);
         std::fs::remove_file(path).unwrap();
+    }
+
+    fn page(flags: u8, granule: i64, serial: u32, body: &[u8]) -> Vec<u8> {
+        let mut page = b"OggS\0".to_vec();
+        page.push(flags);
+        page.extend(granule.to_le_bytes());
+        page.extend(serial.to_le_bytes());
+        page.extend([0; 8]);
+        page.extend([1, body.len() as u8]);
+        page.extend(body);
+        page
+    }
+
+    fn vorbis_id(rate: u32) -> Vec<u8> {
+        let mut id = b"\x01vorbis\0\0\0\0\x02".to_vec();
+        id.extend(rate.to_le_bytes());
+        id.resize(30, 0);
+        id
+    }
+
+    fn ogg_length(name: &str, file: &[u8]) -> Result<f32, ScanError> {
+        let path = std::env::temp_dir().join(format!("songcore-{name}-{}", std::process::id()));
+        std::fs::write(&path, file).unwrap();
+        let length = ogg_vorbis_length(&path);
+        std::fs::remove_file(path).unwrap();
+        length
+    }
+
+    #[test]
+    fn ogg_length_uses_last_page_of_the_vorbis_stream() {
+        let mut file = page(2, 0, 9, &[0; 40]); // another stream comes first
+        file.extend(page(2, 0, 7, &vorbis_id(44100)));
+        file.extend(page(0, 44100, 7, &[0; 50]));
+        file.extend(page(4, 88200, 7, &[0; 50]));
+        file.extend(page(0, -1, 7, &[0; 50])); // no granule, so skipped
+        file.extend(page(4, 99999, 9, &[0; 50]));
+        assert_eq!(ogg_length("ogg", &file), Ok(2.0));
+    }
+
+    #[test]
+    fn ogg_rejects_other_files() {
+        assert_eq!(
+            ogg_length("not-ogg", &[b'x'; 100]),
+            Err(ScanError::InvalidOggPageMagic)
+        );
+        assert_eq!(
+            ogg_vorbis_length(Path::new("/nonexistent")),
+            Err(ScanError::FileNotFound)
+        );
     }
 }

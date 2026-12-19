@@ -1,22 +1,22 @@
-//! Port of `GetCustomLevelHash` in `cpp/src/Utils/Hashing.cpp`.
-//!
-//! Filenames come from the save data C++ has already parsed, so Info.dat is
-//! never parsed a second time.
+//! Level hashing.
 
 use std::fs::File;
 use std::io::{ErrorKind, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use sha1::{Digest, Sha1};
 
+use crate::level::info_path;
+
 /// One entry of `difficultyBeatmaps` in a V4 Info.dat.
+#[derive(Clone, Copy)]
 pub struct DifficultyFiles<'a> {
     pub beatmap: &'a Path,
     /// Empty when the difficulty has no lightshow.
     pub lightshow: &'a Path,
 }
 
-/// Matches `SHA1_NEON::updateFile`: an unreadable file contributes whatever was
+/// An unreadable file contributes whatever was
 /// read before the failure, and hashing carries on.
 fn update_file(sha: &mut Sha1, path: &Path) {
     let Ok(mut file) = File::open(path) else {
@@ -33,15 +33,7 @@ fn update_file(sha: &mut Sha1, path: &Path) {
     }
 }
 
-/// `info.dat` takes priority over `Info.dat`.
-fn info_path(level: &Path) -> Option<PathBuf> {
-    ["info.dat", "Info.dat"]
-        .into_iter()
-        .map(|name| level.join(name))
-        .find(|path| path.is_file())
-}
-
-/// Level IDs embed this string, and C++ writes it in uppercase.
+/// Level IDs embed this string, so it must stay uppercase.
 fn finalize(sha: Sha1) -> String {
     sha.finalize()
         .iter()
@@ -89,7 +81,7 @@ pub fn hash_v4<'a>(
         let beatmap = level.join(difficulty.beatmap);
         if !beatmap.is_file() {
             missing(&beatmap);
-            // Also skips this entry's lightshow, as C++ does.
+            // Also skips this entry's lightshow.
             continue;
         }
         update_file(&mut sha, &beatmap);
@@ -106,4 +98,66 @@ pub fn hash_v4<'a>(
     }
 
     Some(finalize(sha))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    fn v2(level: &Folder, beatmaps: &[&str]) -> Option<String> {
+        hash_v2(&level.0, beatmaps.iter().map(Path::new), |_| {})
+    }
+
+    fn v4(level: &Folder, audio: &str, difficulties: &[(&str, &str)]) -> Option<String> {
+        let difficulties = difficulties
+            .iter()
+            .map(|(beatmap, lightshow)| DifficultyFiles {
+                beatmap: Path::new(beatmap),
+                lightshow: Path::new(lightshow),
+            });
+        hash_v4(&level.0, Path::new(audio), difficulties, |_| {})
+    }
+
+    /// PC SongCore hashes the files' bytes back to back, in listed order.
+    fn sha(content: &str) -> Option<String> {
+        Some(finalize(Sha1::new_with_prefix(content)))
+    }
+
+    #[test]
+    fn hash_is_uppercase_sha1() {
+        assert_eq!(
+            sha("abc").unwrap(),
+            "A9993E364706816ABA3E25717850C26C9CD0D89D"
+        );
+    }
+
+    #[test]
+    fn v2_hashes_info_then_beatmaps() {
+        let level = Folder::new("v2", &["Info.dat", "a", "b"]);
+        assert_eq!(v2(&level, &["b", "a", "b"]), sha("Info.datbab"));
+        assert_eq!(v2(&level, &["a", "missing", "b"]), sha("Info.datab"));
+    }
+
+    #[test]
+    fn v4_hashes_info_audio_then_difficulties() {
+        let level = Folder::new("v4", &["Info.dat", "audio", "a", "b", "light"]);
+        assert_eq!(
+            v4(&level, "audio", &[("a", "light"), ("b", "")]),
+            sha("Info.dataudioalightb")
+        );
+        // A missing beatmap skips its lightshow too.
+        assert_eq!(
+            v4(&level, "audio", &[("missing", "light"), ("b", "missing")]),
+            sha("Info.dataudiob")
+        );
+        assert_eq!(v4(&level, "missing", &[("a", "light")]), None);
+    }
+
+    #[test]
+    fn lowercase_info_wins_and_info_is_required() {
+        let level = Folder::new("info", &["info.dat", "Info.dat"]);
+        assert_eq!(v2(&level, &[]), sha("info.dat"));
+        assert_eq!(v2(&Folder::new("no-info", &["a"]), &["a"]), None);
+    }
 }

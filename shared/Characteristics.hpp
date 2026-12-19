@@ -33,6 +33,11 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore, Characteristics, System::Object, Zenj
         DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::AppStaticSettingsSO*, _appStaticSettings);
 
         DECLARE_CTOR(ctor, GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::AppStaticSettingsSO* appStaticSettings);
+        /// @brief creates and registers a custom characteristic, taking only il2cpp types so Rust mods can call it
+        /// through il2cpp. C++ mods should use SongCore::API::Characteristics::RegisterCustomCharacteristic.
+        /// This has to be ran at late_load at the latest to work correctly.
+        /// @return the characteristic registered under serializedName, which SongCore keeps alive
+        DECLARE_STATIC_METHOD(GlobalNamespace::BeatmapCharacteristicSO*, CreateCharacteristic, UnityEngine::Sprite* icon, StringW characteristicName, StringW hintText, StringW serializedName, StringW compoundIdPartName, bool requires360Movement, bool containsRotationEvents, int sortingOrder);
     public:
         /// @brief gets the current instance, for use from places that can't get it through Zenject injection (e.g. hooks). May be null if not yet initialized.
         static Characteristics* get_instance();

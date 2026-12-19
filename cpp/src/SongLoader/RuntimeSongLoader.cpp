@@ -1,4 +1,5 @@
 #include "SongLoader/RuntimeSongLoader.hpp"
+#include "songcore_rs.h"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
@@ -14,9 +15,6 @@
 #include "bsml/BSML/MainThreadScheduler.hpp"
 #include "bsml/Helpers/utilities.hpp"
 
-#include "Utils/Hashing.hpp"
-#include "Utils/File.hpp"
-#include "Utils/Cache.hpp"
 
 #include "System/Collections/Generic/ICollection_1.hpp"
 #include "System/Collections/Generic/IEnumerable_1.hpp"
@@ -24,7 +22,6 @@
 #include "System/Collections/IEnumerator.hpp"
 #include "System/IDisposable.hpp"
 
-#include "Utils/SaveDataVersion.hpp"
 
 DEFINE_TYPE(SongCore::SongLoader, RuntimeSongLoader);
 
@@ -223,7 +220,7 @@ namespace SongCore::SongLoader {
         }
 
         // save cache to file after all songs are loaded
-        Utils::SaveSongInfoCache();
+        songcore_rs_cache_save();
 
         // anonymous function to get the values from a songdict into a vector
         static auto GetValues = [](SongDict* dict){
@@ -318,30 +315,7 @@ namespace SongCore::SongLoader {
                     level = targetDict->get_Item(levelPath.string());
                 }
 
-                // if the level is not yet set, attempt loading levelinfosavedata from the song path, then load custom preview beatmap level from that
-                if (!level) {
-                    static Version v4(4);
-                    static auto GetSaveDataVersion = [](std::filesystem::path const& levelPath) {
-                        std::filesystem::path infoPath = levelPath / "info.dat";
-                        if (!std::filesystem::is_regular_file(infoPath)) infoPath = levelPath / "Info.dat";
-                        return VersionFromFilePath(infoPath);
-                    };
-
-                    auto v = GetSaveDataVersion(levelPath);
-                    if (v < v4) { // v3
-                        auto saveData = _levelLoader->GetSaveDataFromV3(levelPath);
-                        if (saveData) {
-                            std::string hash;
-                            level = _levelLoader->LoadCustomBeatmapLevel(levelPath, isWip, saveData, hash);
-                        }
-                    } else { // v4
-                        auto saveData = _levelLoader->GetSaveDataFromV4(levelPath);
-                        if (saveData) {
-                            std::string hash;
-                            level = _levelLoader->LoadCustomBeatmapLevel(levelPath, isWip, saveData, hash);
-                        }
-                    }
-                }
+                if (!level) level = _levelLoader->LoadCustomBeatmapLevel(csLevelPath, isWip);
 
                 // if we now have a level, add it to the target dictionary, else log a failure
                 if (level) {

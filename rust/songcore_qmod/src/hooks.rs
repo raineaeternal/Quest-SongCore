@@ -1,4 +1,4 @@
-//! Ports of the self-contained hooks in `cpp/src/Hooks`.
+//! The self-contained hooks. The rest are in `cpp/src/Hooks`.
 //!
 //! `bs_cordl` types appear only where a hook reads something. Arguments that
 //! are only forwarded and are classes, strings or arrays are `Il2CppObject`,
@@ -11,13 +11,18 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use bs_cordl::BeatmapSaveDataVersion2_6_0AndEarlier::{BeatmapSaveData, EventData};
 use bs_cordl::GlobalNamespace::{
-    AnnotatedBeatmapLevelCollectionCell, BeatmapKey, BeatmapLevel, IEntitlementModel,
-    IReadonlyBeatmapData, LevelBar,
+    AnnotatedBeatmapLevelCollectionCell, BeatmapKey, BeatmapLevel,
+    BeatmapObjectSpawnMovementData_NoteJumpValueType, IEntitlementModel, IReadonlyBeatmapData,
+    LevelBar, SaberManager, SaberManager_InitData, SaberType, VariableMovementDataProvider,
 };
+use bs_cordl::UnityEngine::{Mathf, Vector3};
 use flamingo_rs::{HookBuilder, HookName, Instruction};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppClass, Il2CppObject, Il2CppString, WrapRaw};
-use songcore_il2cpp::{Object, ffi, log_error, log_info};
+use quest_hook::libil2cpp::{Gc, Il2CppClass, Il2CppObject, Il2CppString, WrapRaw, write_barrier};
+
+use crate::bridge::{
+    log_error, log_info, sc_is_custom_level_pack, sc_note_spawn_lines, sc_one_saber_override,
+};
 
 type AnyObject = Gc<Il2CppObject>;
 
@@ -46,11 +51,13 @@ pub fn install() {
         level_bar_on_destroy,
         refresh_availability,
         convert_pre_v2_5,
+        saber_manager_start,
+        movement_manual_update,
     );
     install_note_was_spawned();
 }
 
-// TelemetryHooks.cpp: every replacement does nothing. `#[hook]` only treats a
+// Telemetry: every replacement does nothing. `#[hook]` only treats a
 // parameter as the receiver when it is named `this`, hence the `allow`s.
 
 #[hook(
@@ -175,9 +182,8 @@ fn refresh_availability(
     refresh_availability.original(this, entitlement_model);
 
     let mut pack = this._beatmapLevelPack;
-    let pack = Object(pack.get_pointer_mut().cast());
-    // SAFETY: `pack` is null or a live object, and the class is SongCore's.
-    if unsafe { ffi::sc_is_instance(pack, ffi::sc_custom_level_pack_class()) }
+    // SAFETY: `pack` is null or a live object.
+    if unsafe { sc_is_custom_level_pack(pack.get_pointer_mut().cast()) }
         && let Err(error) = this.SetDownloadIconVisible(false)
     {
         log_error(&format!("SetDownloadIconVisible failed: {error:?}"));
@@ -223,7 +229,82 @@ fn convert_pre_v2_5(this: &mut BeatmapSaveData) {
     retype_events(this, PLACEHOLDER_EVENT, LEGACY_BPM_EVENT);
 }
 
-// NoteSpawnLinesHooks.cpp. quest-hook cannot mark a hook final, so this one
+/// Applies a map's one saber override before the sabers are set up.
+#[hook("", "SaberManager", "Start")]
+fn saber_manager_start(this: &mut SaberManager) {
+    let mut one_saber = false;
+    // SAFETY: the out-pointer is valid for the call.
+    if unsafe { sc_one_saber_override(&mut one_saber) }
+        && let Some(current) = this._initData.as_ref()
+    {
+        #[allow(clippy::needless_match)] // `SaberType` is not `Copy`
+        let saber_type = match current.oneSaberType {
+            SaberType::SaberA => SaberType::SaberA,
+            SaberType::SaberB => SaberType::SaberB,
+        };
+        match SaberManager_InitData::New(one_saber, saber_type) {
+            Ok(data) => {
+                this._initData = data;
+                write_barrier(&mut this._initData);
+            }
+            Err(error) => log_error(&format!("SaberManager.InitData failed: {error:?}")),
+        }
+    }
+    saber_manager_start.original(this);
+}
+
+/// The game's method, except that a negative jump speed stays negative.
+#[hook("", "VariableMovementDataProvider", "ManualUpdate")]
+fn movement_manual_update(this: &mut VariableMovementDataProvider, song_time: f32) {
+    const MIN_SPEED: f32 = VariableMovementDataProvider::kMinNoteJumpMovementSpeed;
+
+    let initial = this._initNoteJumpMovementSpeed;
+    let Ok(relative) = this._relativeNoteJumpSpeedInterpolation.GetValue(song_time) else {
+        return movement_manual_update.original(this, song_time);
+    };
+    let speed = initial + relative;
+    let target = if initial > 0.0 {
+        speed.max(MIN_SPEED)
+    } else {
+        speed.min(-MIN_SPEED)
+    };
+    let Ok(unchanged) = Mathf::Approximately(this._prevNoteJumpMovementSpeed, target) else {
+        return movement_manual_update.original(this, song_time);
+    };
+
+    this._targetNoteJumpMovementSpeed = target;
+    this._wasUpdatedThisFrame_k__BackingField = !unchanged;
+    if unchanged {
+        return;
+    }
+    this._prevNoteJumpMovementSpeed = this._noteJumpMovementSpeed;
+    this._noteJumpMovementSpeed = target;
+    if matches!(
+        this._noteJumpValueType,
+        BeatmapObjectSpawnMovementData_NoteJumpValueType::BeatOffset
+    ) {
+        let ratio = (target / initial).min(1.0);
+        this._halfJumpDuration = this._initOneBeatDuration * this._halfJumpDurationInBeats / ratio;
+        this._jumpDuration = this._halfJumpDuration * 2.0;
+    }
+    this._waitingDuration = this._spawnAheadTime - 0.5 - this._halfJumpDuration;
+    this._jumpDistance = target * this._jumpDuration;
+    this._halfJumpDistance = this._jumpDistance * 0.5;
+
+    let (center, forward) = (&this._centerPosition, &this._forwardVector);
+    let along = |distance: f32| Vector3 {
+        x: center.x + forward.x * distance,
+        y: center.y + forward.y * distance,
+        z: center.z + forward.z * distance,
+    };
+    let half = this._halfJumpDistance;
+    let (start, end, jump_end) = (along(100.0 + half), along(half), along(-half));
+    this._moveStartPosition = start;
+    this._moveEndPosition = end;
+    this._jumpEndPosition = jump_end;
+}
+
+// Note spawn lines. quest-hook cannot mark a hook final, so this one
 // goes to flamingo directly. Final makes it run after other mods' hooks.
 
 /// Trampoline to the original method.
@@ -234,7 +315,7 @@ type NoteWasSpawned = extern "C" fn(*mut c_void, *mut c_void);
 extern "C" fn note_was_spawned(this: *mut c_void, note: *mut c_void) {
     let (mut custom, mut show) = (false, false);
     // SAFETY: both out-pointers are valid for the call.
-    unsafe { ffi::sc_note_spawn_lines(&mut custom, &mut show) };
+    unsafe { sc_note_spawn_lines(&mut custom, &mut show) };
     if custom && !show {
         return;
     }

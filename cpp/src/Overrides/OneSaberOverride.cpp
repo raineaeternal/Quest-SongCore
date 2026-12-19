@@ -7,8 +7,9 @@
 
 DEFINE_TYPE(SongCore::Overrides, OneSaberOverride);
 
-extern bool OneSaberOverrideActive;
-extern bool OneSaberOverrideForceOneSaber;
+// Read by the Rust SaberManager.Start hook through sc_one_saber_override.
+bool OneSaberOverrideActive = false;
+bool OneSaberOverrideForceOneSaber = false;
 
 namespace SongCore::Overrides {
 

@@ -1,4 +1,8 @@
+// The deprecated functions here are a frozen copy of the Rust loader, kept so
+// mods built against them still work. Change rust/songcore_qmod/src/loader.rs
+// instead.
 #include "SongLoader/LevelLoader.hpp"
+#include "SongLoader/SaveDataFactory.hpp"
 #include "BeatmapLevelSaveDataVersion4/AudioSaveData.hpp"
 #include "BeatmapLevelSaveDataVersion4/BeatmapLevelSaveData.hpp"
 #include "Characteristics.hpp"
@@ -6,15 +10,8 @@
 #include "GlobalNamespace/ColorScheme.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
 #include "UnityEngine/Color.hpp"
-#include "Utils/WavRiff.hpp"
 #include "logging.hpp"
-#include "Utils/Hashing.hpp"
-#include "Utils/File.hpp"
-#include "Utils/OggVorbis.hpp"
-#include "Utils/WavRiff.hpp"
-#include "Utils/Cache.hpp"
-#include "Utils/Errors.hpp"
-#include "Utils/SaveDataVersion.hpp"
+#include "songcore_rs.h"
 
 #include "bsml/Helpers/utilities.hpp"
 #include "GlobalNamespace/BeatmapDifficultySerializedMethods.hpp"
@@ -36,7 +33,6 @@
 #include "Newtonsoft/Json/JsonConvert.hpp"
 #include "utf8.h"
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -50,6 +46,73 @@
 DEFINE_TYPE(SongCore::SongLoader, LevelLoader);
 
 namespace SongCore::SongLoader {
+    // Receives text from songcore_rs_read_text and songcore_rs_read_info.
+    static void StoreText(void* context, char16_t const* text, size_t length) {
+        static_cast<std::u16string*>(context)->assign(text, length);
+    }
+
+    // Empty if the file can't be read.
+    static std::u16string ReadText(std::filesystem::path const& path) {
+        std::u16string text;
+        songcore_rs_read_text(path.c_str(), StoreText, &text);
+        return text;
+    }
+
+    // Owns the filenames from a savedata that Rust works with.
+    class LevelFiles {
+    public:
+        LevelFiles(std::filesystem::path const& levelPath, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) :
+            folder(levelPath), song(saveData->songFilename), cover(saveData->coverImageFilename) {
+            for (auto set : saveData->difficultyBeatmapSets) {
+                if (!set || !set->difficultyBeatmaps) continue;
+                for (auto diff : set->difficultyBeatmaps) Add(diff->beatmapFilename, nullptr);
+            }
+            Finish();
+        }
+
+        LevelFiles(std::filesystem::path const& levelPath, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData) :
+            folder(levelPath), song(saveData->audio.songFilename), cover(saveData->coverImageFilename), audioData(std::string(saveData->audio.audioDataFilename)) {
+            for (auto diff : saveData->difficultyBeatmaps) {
+                if (diff) Add(diff->beatmapDataFilename, diff->lightshowDataFilename);
+            }
+            Finish();
+        }
+
+        LevelFiles(LevelFiles const&) = delete;
+
+        bool Verify() const { return songcore_rs_level_verify(&files); }
+
+        std::optional<std::string> Hash() const {
+            char hash[41];
+            if (!songcore_rs_level_hash(&files, hash)) return std::nullopt;
+            return hash;
+        }
+
+        /// @brief nullopt if the length has to come from the map
+        std::optional<float> Length() const {
+            float seconds;
+            if (!songcore_rs_level_length(&files, &seconds)) return std::nullopt;
+            return seconds;
+        }
+
+    private:
+        std::string folder, song, cover;
+        std::optional<std::string> audioData;
+        std::vector<std::pair<std::string, std::string>> names;
+        std::vector<songcore_rs_difficulty_files> difficulties;
+        songcore_rs_level_files files;
+
+        void Add(StringW beatmap, StringW lightshow) {
+            names.emplace_back(beatmap ? std::string(beatmap) : std::string(), lightshow ? std::string(lightshow) : std::string());
+        }
+
+        // The pointers are only stable once every name has been added.
+        void Finish() {
+            for (auto const& [beatmap, lightshow] : names) difficulties.push_back({beatmap.c_str(), lightshow.c_str()});
+            files = {folder.c_str(), song.c_str(), cover.c_str(), audioData ? audioData->c_str() : nullptr, difficulties.data(), difficulties.size()};
+        }
+    };
+
     void LevelLoader::ctor(GlobalNamespace::SpriteAsyncLoader* spriteAsyncLoader, GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::IAdditionalContentModel* additionalContentModel, GlobalNamespace::EnvironmentsListModel* environmentsListModel, SongCore::Characteristics* characteristics) {
         INVOKE_CTOR();
         _spriteAsyncLoader = spriteAsyncLoader;
@@ -58,6 +121,33 @@ namespace SongCore::SongLoader {
         _environmentsListModel = environmentsListModel;
         _clipLoader = GlobalNamespace::AudioClipAsyncLoader::CreateDefault();
         _characteristics = characteristics;
+    }
+
+    songcore_rs_loader LevelLoader::RustLoader() {
+        return {_spriteAsyncLoader, _clipLoader, _environmentsListModel, _characteristics};
+    }
+
+    CustomBeatmapLevel* LevelLoader::LoadLevel(StringW levelPath, bool wip) {
+        auto loader = RustLoader();
+        return static_cast<CustomBeatmapLevel*>(songcore_rs_load_level(&loader, std::string(levelPath).c_str(), wip));
+    }
+
+    CustomBeatmapLevel* LevelLoader::LoadLevelV3(StringW levelPath, bool wip, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) {
+        auto loader = RustLoader();
+        return static_cast<CustomBeatmapLevel*>(songcore_rs_load_level_v3(&loader, std::string(levelPath).c_str(), wip, saveData));
+    }
+
+    CustomBeatmapLevel* LevelLoader::LoadLevelV4(StringW levelPath, bool wip, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData) {
+        auto loader = RustLoader();
+        return static_cast<CustomBeatmapLevel*>(songcore_rs_load_level_v4(&loader, std::string(levelPath).c_str(), wip, saveData));
+    }
+
+    CustomJSONData::CustomLevelInfoSaveDataV2* LevelLoader::ReadSaveDataV3(StringW levelPath) {
+        return static_cast<CustomJSONData::CustomLevelInfoSaveDataV2*>(songcore_rs_save_data_v3(std::string(levelPath).c_str()));
+    }
+
+    CustomJSONData::CustomBeatmapLevelSaveDataV4* LevelLoader::ReadSaveDataV4(StringW levelPath) {
+        return static_cast<CustomJSONData::CustomBeatmapLevelSaveDataV4*>(songcore_rs_save_data_v4(std::string(levelPath).c_str()));
     }
 
     SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* LevelLoader::GetStandardSaveData(std::filesystem::path const& path) {
@@ -70,18 +160,11 @@ namespace SongCore::SongLoader {
             return nullptr;
         }
 
-        auto infoPath = path / "info.dat";
-        if (!std::filesystem::is_regular_file(infoPath)) {
-            infoPath = path / "Info.dat";
-            if (!std::filesystem::is_regular_file(infoPath)) {
-                ERROR("no info.dat found for song @ '{}', returning null!", path.string());
-                return nullptr;
-            }
-        }
+        std::u16string text;
+        if (!songcore_rs_read_info(path.c_str(), StoreText, &text)) return nullptr;
 
         try {
-            auto text = Utils::ReadText(infoPath);
-            auto standardSaveData = LoadCustomSaveData(GlobalNamespace::StandardLevelInfoSaveData::DeserializeFromJSONString(text), text);
+            auto standardSaveData = CustomJSONData::SaveDataFactory::Create(GlobalNamespace::StandardLevelInfoSaveData::DeserializeFromJSONString(text), text);
 
             if (!standardSaveData) {
                 ERROR("Cannot load file from path: {}!", path.string());
@@ -109,18 +192,11 @@ namespace SongCore::SongLoader {
             return nullptr;
         }
 
-        auto infoPath = path / "info.dat";
-        if (!std::filesystem::is_regular_file(infoPath)) {
-            infoPath = path / "Info.dat";
-            if (!std::filesystem::is_regular_file(infoPath)) {
-                ERROR("no info.dat found for song @ '{}', returning null!", path.string());
-                return nullptr;
-            }
-        }
+        std::u16string infoText;
+        if (!songcore_rs_read_info(path.c_str(), StoreText, &infoText)) return nullptr;
 
         try {
-            auto infoText = Utils::ReadText(infoPath);
-            auto beatmapLevelSaveData = LoadCustomSaveData(Newtonsoft::Json::JsonConvert::DeserializeObject<BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData*>(infoText), infoText);
+            auto beatmapLevelSaveData = CustomJSONData::SaveDataFactory::Create(Newtonsoft::Json::JsonConvert::DeserializeObject<BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData*>(infoText), infoText);
 
             if (!beatmapLevelSaveData) {
                 ERROR("Cannot load file from path: {}!", path.string());
@@ -162,7 +238,8 @@ namespace SongCore::SongLoader {
             #endif
         }
 
-        if (!BasicVerifyMap(levelPath, saveData)) {
+        LevelFiles files(levelPath, saveData);
+        if (!files.Verify()) {
             #ifdef THROW_ON_MISSING_DATA
             throw std::runtime_error(fmt::format("Map {} was missing files!", levelPath.string()));
             #else
@@ -171,7 +248,11 @@ namespace SongCore::SongLoader {
             #endif
         }
 
-        auto hashOpt = Utils::GetCustomLevelHash(levelPath, saveData);
+        auto hashOpt = files.Hash();
+        if (!hashOpt) {
+            WARNING("Could not hash level @ {}", levelPath.string());
+            return nullptr;
+        }
         hashOut = *hashOpt;
 
         std::string levelId = fmt::format("{}{}{}", RuntimeSongLoader::CUSTOM_LEVEL_PREFIX_ID, hashOut, wip ? " WIP" : "");
@@ -200,7 +281,12 @@ namespace SongCore::SongLoader {
         auto colorSchemes = GetColorSchemes(saveData->colorSchemes);
         if (!saveData->difficultyBeatmapSets) saveData->_difficultyBeatmapSets = ArrayW<GlobalNamespace::StandardLevelInfoSaveData::DifficultyBeatmapSet*>::New();
 
-        float songDuration = GetLengthForLevel(levelPath, saveData);
+        auto songLength = files.Length();
+        if (!songLength) {
+            songLength = GetLengthFromMap(levelPath, saveData);
+            songcore_rs_level_set_length(levelPath.c_str(), *songLength);
+        }
+        float songDuration = *songLength;
 
         std::vector<GlobalNamespace::EnvironmentName> environmentNameList;
         if (environmentInfos.size() == 0) {
@@ -265,7 +351,8 @@ namespace SongCore::SongLoader {
             #endif
         }
 
-        if (!BasicVerifyMap(levelPath, saveData)) {
+        LevelFiles files(levelPath, saveData);
+        if (!files.Verify()) {
             WARNING("Map {} was missing files!", levelPath.string());
             #ifdef THROW_ON_MISSING_DATA
             throw std::runtime_error(fmt::format("Map {} was missing files!", levelPath.string()));
@@ -274,7 +361,11 @@ namespace SongCore::SongLoader {
             #endif
         }
 
-        auto hashOpt = Utils::GetCustomLevelHash(levelPath, saveData);
+        auto hashOpt = files.Hash();
+        if (!hashOpt) {
+            WARNING("Could not hash level @ {}", levelPath.string());
+            return nullptr;
+        }
         hashOut = *hashOpt;
 
         std::string levelId = fmt::format("{}{}{}", RuntimeSongLoader::CUSTOM_LEVEL_PREFIX_ID, hashOut, wip ? " WIP" : "");
@@ -289,7 +380,12 @@ namespace SongCore::SongLoader {
         auto previewStartTime = saveData->audio.previewStartTime;
         auto previewDuration = saveData->audio.previewDuration;
 
-        float songDuration = GetLengthForLevel(levelPath, saveData);
+        auto songLength = files.Length();
+        if (!songLength) {
+            songLength = GetLengthFromMap(levelPath, saveData);
+            songcore_rs_level_set_length(levelPath.c_str(), *songLength);
+        }
+        float songDuration = *songLength;
 
         auto previewFilename = saveData->songPreviewFilename;
         if (!previewFilename || previewFilename.empty()) previewFilename = saveData->audio.songFilename;
@@ -443,27 +539,6 @@ namespace SongCore::SongLoader {
         };
     }
 
-    static bool HasLegacyColorOverrides(StringW versionString) {
-        if (!versionString) return false;
-
-        const auto text = std::string(versionString);
-        const char* next = text.data();
-        const char* end = next + text.size();
-        std::array<int, 4> components{};
-        for (std::size_t i = 0; i < components.size(); ++i) {
-            const auto [separator, error] = std::from_chars(next, end, components[i]);
-            if (error != std::errc{} || components[i] < 0) return false;
-            if (separator == end) {
-                // The game enables both overrides when migrating pre-4.0.1 schemes.
-                const Version version{components[0], components[1], components[2]};
-                return i > 0 && version < Version{4, 0, 1};
-            }
-            if (*separator != '.') return false;
-            next = separator + 1;
-        }
-        return false;
-    }
-
     // V4
     // implementation of CustomLevelLoader.CreateBeatmapLevelDataFromV4
     std::pair<GlobalNamespace::FileSystemBeatmapLevelData*, LevelLoader::BeatmapBasicDataDict*> LevelLoader::GetBeatmapLevelAndBasicData(std::filesystem::path const& levelPath, std::string_view levelID, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData) {
@@ -499,7 +574,7 @@ namespace SongCore::SongLoader {
             return color.value();
         };
         if (saveData->colorSchemes && !saveData->colorSchemes.empty()) {
-            const bool legacyColorOverrides = HasLegacyColorOverrides(saveData->version);
+            const bool legacyColorOverrides = saveData->version && songcore_rs_has_legacy_color_overrides(std::string(saveData->version).c_str());
             for (int i = 0; i < saveData->colorSchemes.size(); i++) {
                 auto colorScheme = saveData->colorSchemes[i];
                 auto name = colorScheme->colorSchemeName;
@@ -718,78 +793,6 @@ namespace SongCore::SongLoader {
         return colorSchemes->ToArray();
     }
 
-    float LevelLoader::GetLengthForLevel(std::filesystem::path const& levelPath, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) {
-        // check the cached info
-        auto cachedInfoOpt = Utils::GetCachedInfo(levelPath);
-        if (cachedInfoOpt.has_value() && cachedInfoOpt->songDuration.has_value()) {
-            return cachedInfoOpt->songDuration.value();
-        } else {
-            // try to get the info from the ogg file
-            std::string songFilePath = levelPath / static_cast<std::string>(saveData->songFilename);
-            if (std::filesystem::is_regular_file(songFilePath)) {
-                auto oggDuration = Utils::GetLengthFromOggVorbis(songFilePath);
-                if (oggDuration.has_value()) { // found duration was valid
-                    // update cache with new duration
-                    auto info = cachedInfoOpt.value_or(Utils::CachedSongData());
-                    info.songDuration = *oggDuration;
-                    Utils::SetCachedInfo(levelPath, info);
-                    return *oggDuration;
-                }
-                float songDuration = Utils::GetLengthFromWavRiff(songFilePath);
-                if (songDuration >= 0 && !std::isnan(songDuration)) { // found duration was valid
-                    // update cache with new duration
-                    auto info = cachedInfoOpt.value_or(Utils::CachedSongData());
-                    info.songDuration = songDuration;
-                    Utils::SetCachedInfo(levelPath, info);
-                    return songDuration;
-                }
-            }
-
-            // if the file didn't exist or we didn't get a valid length from the ogg, we go and get it from the map
-            float songDuration = GetLengthFromMap(levelPath, saveData);
-            auto info = cachedInfoOpt.value_or(Utils::CachedSongData());
-            info.songDuration = songDuration;
-            Utils::SetCachedInfo(levelPath, info);
-            return songDuration;
-        }
-    }
-
-    float LevelLoader::GetLengthForLevel(std::filesystem::path const& levelPath, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData) {
-        // check the cached info
-        auto cachedInfoOpt = Utils::GetCachedInfo(levelPath);
-        if (cachedInfoOpt.has_value() && cachedInfoOpt->songDuration.has_value()) {
-            return cachedInfoOpt->songDuration.value();
-        } else {
-            // try to get the info from the ogg file
-            std::string songFilePath = levelPath / static_cast<std::string>(saveData->audio.songFilename);
-            if (std::filesystem::is_regular_file(songFilePath)) {
-                auto oggDuration = Utils::GetLengthFromOggVorbis(songFilePath);
-                if (oggDuration.has_value()) { // found duration was valid
-                    // update cache with new duration
-                    auto info = cachedInfoOpt.value_or(Utils::CachedSongData());
-                    info.songDuration = *oggDuration;
-                    Utils::SetCachedInfo(levelPath, info);
-                    return *oggDuration;
-                }
-                float songDuration = Utils::GetLengthFromWavRiff(songFilePath);
-                if (songDuration >= 0 && !std::isnan(songDuration)) { // found duration was valid
-                    // update cache with new duration
-                    auto info = cachedInfoOpt.value_or(Utils::CachedSongData());
-                    info.songDuration = songDuration;
-                    Utils::SetCachedInfo(levelPath, info);
-                    return songDuration;
-                }
-            }
-
-            // if the file didn't exist or we didn't get a valid length from the ogg, we go and get it from the map
-            float songDuration = GetLengthFromMap(levelPath, saveData);
-            auto info = cachedInfoOpt.value_or(Utils::CachedSongData());
-            info.songDuration = songDuration;
-            Utils::SetCachedInfo(levelPath, info);
-            return songDuration;
-        }
-    }
-
     float LevelLoader::GetLengthFromMap(std::filesystem::path const& levelPath, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) {
         try {
             static auto GetFirstAvailableDiffFile = [](std::filesystem::path const& levelPath, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) -> GlobalNamespace::StandardLevelInfoSaveData::DifficultyBeatmap* {
@@ -813,7 +816,7 @@ namespace SongCore::SongLoader {
             }
 
             auto beatmapFilePath = levelPath / std::string(diff->beatmapFilename);
-            auto saveDataString = Utils::ReadText(beatmapFilePath);
+            auto saveDataString = ReadText(beatmapFilePath);
             auto beatmapSaveData = UnityEngine::JsonUtility::FromJson<BeatmapSaveDataVersion3::BeatmapSaveData*>(saveDataString);
 
             if (!beatmapSaveData) {
@@ -869,7 +872,7 @@ namespace SongCore::SongLoader {
             }
 
             auto beatmapFilePath = levelPath / std::string(diff->beatmapDataFilename);
-            auto saveDataString = Utils::ReadText(beatmapFilePath);
+            auto saveDataString = ReadText(beatmapFilePath);
             auto beatmapSaveData = UnityEngine::JsonUtility::FromJson<BeatmapSaveDataVersion4::BeatmapSaveData*>(saveDataString);
 
             if (!beatmapSaveData) {
@@ -886,7 +889,7 @@ namespace SongCore::SongLoader {
                 }
             }
             if (auto filename = diff->lightshowDataFilename; filename && !filename.empty()) {
-                auto lightshowText = Utils::ReadText(levelPath / std::string(filename));
+                auto lightshowText = ReadText(levelPath / std::string(filename));
                 auto lightshowSaveData = UnityEngine::JsonUtility::FromJson<BeatmapSaveDataVersion4::LightshowSaveData*>(lightshowText);
                 if (lightshowSaveData && lightshowSaveData->basicEvents) {
                     for (auto event : ListW<::BeatmapSaveDataVersion4::BeatIndex*>(lightshowSaveData->basicEvents.ref_to())) {
@@ -896,7 +899,7 @@ namespace SongCore::SongLoader {
             }
 
             auto audioFilePath = levelPath / std::string(saveData->audio.audioDataFilename);
-            auto audioSaveDataString = Utils::ReadText(audioFilePath);
+            auto audioSaveDataString = ReadText(audioFilePath);
             auto audioSaveData = UnityEngine::JsonUtility::FromJson<BeatmapLevelSaveDataVersion4::AudioSaveData*>(audioSaveDataString);
 
             auto bmpInTimeProcessor = GlobalNamespace::BpmTimeProcessor::New_ctor(audioSaveData);
@@ -910,249 +913,5 @@ namespace SongCore::SongLoader {
         WARNING("Getting length from map failed, so duration will be 0");
         // we somehow failed, so we return 0
         return 0;
-    }
-
-    bool LevelLoader::BasicVerifyMap(std::filesystem::path const& levelPath, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) {
-        std::string songFile(saveData->songFilename);
-        std::string coverFile(saveData->coverImageFilename);
-
-        if (!std::filesystem::is_regular_file(levelPath / songFile)) return false;
-        if (!std::filesystem::is_regular_file(levelPath / coverFile)) return false;
-
-        for (auto set : saveData->difficultyBeatmapSets) {
-            for (auto diff : set->difficultyBeatmaps) {
-                std::string diffFile(diff->beatmapFilename);
-                if (!std::filesystem::is_regular_file(levelPath / diffFile)) return false;
-            }
-        }
-
-        // no files were found to be missing, return success
-        return true;
-    }
-
-    bool LevelLoader::BasicVerifyMap(std::filesystem::path const& levelPath, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData) {
-        std::string songFile(saveData->audio.songFilename);
-        std::string coverFile(saveData->coverImageFilename);
-        std::string audioFile(saveData->audio.audioDataFilename);
-
-        if (!std::filesystem::is_regular_file(levelPath / songFile)) return false;
-        if (!std::filesystem::is_regular_file(levelPath / coverFile)) return false;
-
-        if (!std::filesystem::is_regular_file(levelPath / audioFile)) return false;
-
-        for (auto diff : saveData->difficultyBeatmaps) {
-            if (!diff->beatmapDataFilename) return false;
-            std::string diffFile(diff->beatmapDataFilename);
-            const auto lightshowFilename = diff->lightshowDataFilename;
-            std::string lightFile = lightshowFilename ? std::string(lightshowFilename) : std::string{};
-            if (!std::filesystem::is_regular_file(levelPath / diffFile)) return false;
-            if (!lightFile.empty() && !std::filesystem::is_regular_file(levelPath / lightFile)) return false;
-        }
-
-        // no files were found to be missing, return success
-        return true;
-    }
-
-    SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* LevelLoader::LoadCustomSaveData(GlobalNamespace::StandardLevelInfoSaveData* saveData, std::u16string_view stringData) {
-        if (!saveData) {
-            WARNING("Save Data is not valid!");
-            return nullptr;
-        }
-        if (!saveData->difficultyBeatmapSets) {
-            WARNING("Save Data has no difficulty beatmaps!");
-            return nullptr;
-        }
-
-        auto customBeatmapSets = ArrayW<GlobalNamespace::StandardLevelInfoSaveData::DifficultyBeatmapSet*>(saveData->difficultyBeatmapSets.size());
-
-        SongCore::CustomJSONData::CustomLevelInfoSaveDataV2 *customSaveData =
-                SongCore::CustomJSONData::CustomLevelInfoSaveDataV2::New_ctor(
-                    saveData->songName,
-                    saveData->songSubName,
-                    saveData->songAuthorName,
-                    saveData->levelAuthorName,
-                    saveData->beatsPerMinute,
-                    saveData->songTimeOffset,
-                    saveData->shuffle,
-                    saveData->shufflePeriod,
-                    saveData->previewStartTime,
-                    saveData->previewDuration,
-                    saveData->songFilename,
-                    saveData->coverImageFilename,
-                    saveData->environmentName,
-                    saveData->allDirectionsEnvironmentName,
-                    saveData->environmentNames,
-                    saveData->colorSchemes,
-                    customBeatmapSets
-                );
-
-
-        auto sharedDoc = std::make_shared<SongCore::CustomJSONData::DocumentUTF16>();
-        customSaveData->_customSaveDataInfo = SongCore::CustomJSONData::CustomSaveDataInfo();
-        customSaveData->_customSaveDataInfo->saveDataVersion = SongCore::CustomJSONData::CustomSaveDataInfo::SaveDataVersion::V3;
-        customSaveData->_customSaveDataInfo->doc = sharedDoc;
-
-        rapidjson::GenericDocument<rapidjson::UTF16<char16_t>> &doc = *sharedDoc;
-        doc.Parse(stringData.data());
-        if (doc.HasParseError()) {
-            Utils::PrintJSONError<rapidjson::UTF16<char16_t>>(doc, "loading custom level info v2", stringData);
-            return nullptr;
-        }
-
-        // The game has already parsed these colors, but defaults missing alpha to 0.
-        // Grouped lights multiply brightness by alpha, leaving RGB-only colors unlit.
-        // Use the original JSON to distinguish missing alpha from an intentional 0.
-        auto schemesItr = doc.FindMember(u"_colorSchemes");
-        if (saveData->colorSchemes && schemesItr != doc.MemberEnd() && schemesItr->value.IsArray()) {
-            auto const& schemesJson = schemesItr->value;
-            // Match JSON entries to saved schemes by index, staying within both arrays.
-            for (rapidjson::SizeType i = 0; i < schemesJson.Size() && i < saveData->colorSchemes.size(); ++i) {
-                auto entry = saveData->colorSchemes[i];
-                if (!entry || !entry->colorScheme || !schemesJson[i].IsObject()) continue;
-                // Color fields are nested under _colorSchemes[i].colorScheme.
-                auto schemeItr = schemesJson[i].FindMember(u"colorScheme");
-                if (schemeItr == schemesJson[i].MemberEnd() || !schemeItr->value.IsObject()) continue;
-                auto const& json = schemeItr->value;
-                auto defaultMissingAlpha = [&json](char16_t const* name, UnityEngine::Color& color) {
-                    auto member = json.FindMember(name);
-                    // Match PC SongCore's default of 1 only for a color object without "a".
-                    // Keep explicit alpha values and absent/non-object colors unchanged.
-                    if (member != json.MemberEnd() && member->value.IsObject() && !member->value.HasMember(u"a")) {
-                        color.a = 1.0f;
-                    }
-                };
-                // customSaveData shares these scheme objects, so update their colors in place.
-                auto scheme = entry->colorScheme;
-                defaultMissingAlpha(u"saberAColor", scheme->saberAColor);
-                defaultMissingAlpha(u"saberBColor", scheme->saberBColor);
-                defaultMissingAlpha(u"environmentColor0", scheme->environmentColor0);
-                defaultMissingAlpha(u"environmentColor1", scheme->environmentColor1);
-                defaultMissingAlpha(u"environmentColor0Boost", scheme->environmentColor0Boost);
-                defaultMissingAlpha(u"environmentColor1Boost", scheme->environmentColor1Boost);
-                defaultMissingAlpha(u"obstaclesColor", scheme->obstaclesColor);
-            }
-        }
-
-        auto dataItr = doc.FindMember(u"_customData");
-        if (dataItr != doc.MemberEnd()) {
-            customSaveData->_customSaveDataInfo->customData = dataItr->value;
-        }
-
-        SongCore::CustomJSONData::ValueUTF16 const& beatmapSetsArr = doc.FindMember(u"_difficultyBeatmapSets")->value;
-
-        for (rapidjson::SizeType i = 0; i < beatmapSetsArr.Size(); i++) {
-            SongCore::CustomJSONData::ValueUTF16 const& beatmapSetJson = beatmapSetsArr[i];
-
-            auto originalBeatmapSet = saveData->difficultyBeatmapSets[i];
-            auto customBeatmaps = ArrayW<GlobalNamespace::StandardLevelInfoSaveData::DifficultyBeatmap *>(originalBeatmapSet->difficultyBeatmaps.size());
-
-            auto const& difficultyBeatmaps = beatmapSetJson.FindMember(u"_difficultyBeatmaps")->value;
-
-            for (rapidjson::SizeType j = 0; j < originalBeatmapSet->difficultyBeatmaps.size(); j++) {
-                SongCore::CustomJSONData::ValueUTF16 const& difficultyBeatmapJson = difficultyBeatmaps[j];
-                auto originalBeatmap = originalBeatmapSet->difficultyBeatmaps[j];
-
-                auto customBeatmap =
-                    SongCore::CustomJSONData::CustomDifficultyBeatmap::New_ctor(
-                        originalBeatmap->difficulty,
-                        originalBeatmap->difficultyRank,
-                        originalBeatmap->beatmapFilename,
-                        originalBeatmap->noteJumpMovementSpeed,
-                        originalBeatmap->noteJumpStartBeatOffset,
-                        originalBeatmap->beatmapColorSchemeIdx,
-                        originalBeatmap->environmentNameIdx
-                    );
-
-                auto customDataItr = difficultyBeatmapJson.FindMember(u"_customData");
-                if (customDataItr != difficultyBeatmapJson.MemberEnd()) {
-                    customBeatmap->customData = customDataItr->value;
-                }
-
-                customBeatmaps[j] = customBeatmap;
-            }
-
-            auto customBeatmapSet = SongCore::CustomJSONData::CustomDifficultyBeatmapSet::New_ctor(
-                originalBeatmapSet->beatmapCharacteristicName,
-                customBeatmaps
-            );
-
-            auto customDataItr = beatmapSetJson.FindMember(u"_customData");
-            if (customDataItr != beatmapSetJson.MemberEnd()) {
-                customBeatmapSet->customData = customDataItr->value;
-            }
-
-            customBeatmapSets[i] = customBeatmapSet;
-        }
-        return customSaveData;
-    }
-
-    SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* LevelLoader::LoadCustomSaveData(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* saveData, std::u16string_view stringData) {
-        if (!saveData) {
-            WARNING("Save Data is not valid!");
-            return nullptr;
-        }
-        if (!saveData->difficultyBeatmaps) {
-            WARNING("Save Data has no difficulty beatmaps!");
-            return nullptr;
-        }
-
-        auto customDiffBeatmaps = ArrayW<BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData::DifficultyBeatmap*>(saveData->difficultyBeatmaps.size());
-
-        SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4 *customSaveData =
-                SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4::New_ctor();
-        customSaveData->song = saveData->song;
-        customSaveData->audio = saveData->audio;
-        customSaveData->colorSchemes = saveData->colorSchemes;
-        customSaveData->difficultyBeatmaps = customDiffBeatmaps;
-        customSaveData->coverImageFilename = saveData->coverImageFilename;
-        customSaveData->songPreviewFilename = saveData->songPreviewFilename;
-        customSaveData->environmentNames = saveData->environmentNames;
-        customSaveData->version = saveData->version;
-
-        std::u16string_view str(stringData);
-
-        auto sharedDoc = std::make_shared<SongCore::CustomJSONData::DocumentUTF16>();
-        customSaveData->_customSaveDataInfo = SongCore::CustomJSONData::CustomSaveDataInfo();
-        customSaveData->_customSaveDataInfo->saveDataVersion = SongCore::CustomJSONData::CustomSaveDataInfo::SaveDataVersion::V4;
-        customSaveData->_customSaveDataInfo->doc = sharedDoc;
-
-        rapidjson::GenericDocument<rapidjson::UTF16<char16_t>> &doc = *sharedDoc;
-        doc.Parse(str.data());
-        if (doc.HasParseError()) {
-            Utils::PrintJSONError(doc, "loading custom level info v4", str);
-            return nullptr;
-        }
-
-        auto dataItr = doc.FindMember(u"customData");
-        if (dataItr != doc.MemberEnd()) {
-            customSaveData->_customSaveDataInfo->customData = dataItr->value;
-        }
-
-        SongCore::CustomJSONData::ValueUTF16 const& beatmapsArr = doc.FindMember(u"difficultyBeatmaps")->value;
-
-        for (rapidjson::SizeType i = 0; i < beatmapsArr.Size(); i++) {
-            SongCore::CustomJSONData::ValueUTF16 const& diffBeatmapJson = beatmapsArr[i];
-
-            auto originalDiffBeatmap = saveData->difficultyBeatmaps[i];
-            auto customDiffBeatmap = SongCore::CustomJSONData::CustomDifficultyBeatmapV4::New_ctor(
-                originalDiffBeatmap->beatmapAuthors,
-                originalDiffBeatmap->beatmapColorSchemeIdx,
-                originalDiffBeatmap->beatmapDataFilename,
-                originalDiffBeatmap->characteristic,
-                originalDiffBeatmap->difficulty,
-                originalDiffBeatmap->environmentNameIdx,
-                originalDiffBeatmap->lightshowDataFilename,
-                originalDiffBeatmap->noteJumpMovementSpeed,
-                originalDiffBeatmap->noteJumpStartBeatOffset
-            );
-
-            auto customDataItr = diffBeatmapJson.FindMember(u"customData");
-            if (customDataItr != diffBeatmapJson.MemberEnd()) {
-                customDiffBeatmap->customData = customDataItr->value;
-            }
-
-            customDiffBeatmaps[i] = customDiffBeatmap;
-        }
-        return customSaveData;
     }
 }
