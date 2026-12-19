@@ -5,9 +5,11 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use sha1::{Digest, Sha1};
+
+use crate::collect::info_path;
 
 /// One entry of `difficultyBeatmaps` in a V4 Info.dat.
 pub struct DifficultyFiles<'a> {
@@ -31,14 +33,6 @@ fn update_file(sha: &mut Sha1, path: &Path) {
             Err(_) => break,
         }
     }
-}
-
-/// `info.dat` takes priority over `Info.dat`.
-fn info_path(level: &Path) -> Option<PathBuf> {
-    ["info.dat", "Info.dat"]
-        .into_iter()
-        .map(|name| level.join(name))
-        .find(|path| path.is_file())
 }
 
 /// Level IDs embed this string, and C++ writes it in uppercase.
