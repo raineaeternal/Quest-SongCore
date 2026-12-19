@@ -17,11 +17,7 @@ fn saber_manager_start(this: &mut SaberManager) {
     if let Some(one_saber) = overrides::one_saber()
         && let Some(current) = this._initData.as_ref()
     {
-        #[allow(clippy::needless_match)] // `SaberType` is not `Copy`
-        let saber_type = match current.oneSaberType {
-            SaberType::SaberA => SaberType::SaberA,
-            SaberType::SaberB => SaberType::SaberB,
-        };
+        let saber_type = current.oneSaberType;
         match SaberManager_InitData::New(one_saber, saber_type) {
             Ok(data) => {
                 this._initData = data;

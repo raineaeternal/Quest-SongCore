@@ -10,6 +10,7 @@
 #include "SongCore.hpp"
 #include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 
+#include "BGLib/DotnetExtension/Collections/LRUCache_2.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "GlobalNamespace/BeatmapLevelLoader.hpp"
 #include "GlobalNamespace/BeatmapLevelDataLoader.hpp"
