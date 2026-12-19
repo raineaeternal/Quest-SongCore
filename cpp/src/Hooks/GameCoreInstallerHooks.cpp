@@ -23,7 +23,7 @@ void PostInstallBindings(void(*GameplayCoreInstaller_InstallBindings)(GlobalName
    // Fetches negative NJS from difficultyBeatmapData and updates to BeatmapObjectSpawnController::InitData
 // NOTE: the one saber override used to live here, mutating characteristic->_numberOfColors. That field no longer
 // exists (NumberOfColors is now a computed static BeatmapCharacteristicExtensions method), so it's handled instead
-// by SongCore::Overrides::OneSaberOverride + the SaberManager::Start hook in rust/songcore_qmod/src/hooks.rs.
+// by SongCore::Overrides::OneSaberOverride + the SaberManager::Start hook in rust/songcore_qmod/src/hooks/one_saber.rs.
 MAKE_AUTO_HOOK_MATCH(GameplayCoreInstaller_InstallBindings, &GlobalNamespace::GameplayCoreInstaller::InstallBindings, void, GlobalNamespace::GameplayCoreInstaller* self) {
     PostInstallBindings(GameplayCoreInstaller_InstallBindings, self);
 }

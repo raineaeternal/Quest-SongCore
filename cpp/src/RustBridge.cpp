@@ -1,6 +1,6 @@
 // The C++ that Rust calls because it builds or reads SongCore's own custom
 // types, which cannot cross the FFI. Anything Rust can do or own itself, it
-// does: see overrides.rs and the class checks in hooks.rs.
+// does: see overrides.rs and the class check in hooks/level_packs.rs.
 
 #include "songcore_bridge.h"
 
