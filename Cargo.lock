@@ -80,9 +80,9 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "cc"
-version = "1.14.0"
+version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
+checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -211,7 +211,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -294,7 +294,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hook_backend"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#da2c5ea254b92dc0c02a544091e45ae8a68cdf80"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cc",
  "cfg-if",
@@ -347,9 +347,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jobserver"
-version = "0.1.35"
+version = "0.1.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
 dependencies = [
  "getrandom",
  "libc",
@@ -380,7 +380,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "libil2cpp"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#da2c5ea254b92dc0c02a544091e45ae8a68cdf80"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "bindgen",
  "libloading 0.9.1",
@@ -561,23 +561,25 @@ dependencies = [
 [[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#da2c5ea254b92dc0c02a544091e45ae8a68cdf80"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cc",
+ "serde_json",
 ]
 
 [[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#da2c5ea254b92dc0c02a544091e45ae8a68cdf80"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cc",
+ "serde_json",
 ]
 
 [[package]]
 name = "quest_hook"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#da2c5ea254b92dc0c02a544091e45ae8a68cdf80"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cfg-if",
  "hook_backend",
@@ -589,7 +591,7 @@ dependencies = [
 [[package]]
 name = "quest_hook_proc_macros"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#da2c5ea254b92dc0c02a544091e45ae8a68cdf80"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -691,7 +693,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -908,7 +910,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1060,6 +1062,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
 dependencies = [
  "windows-targets",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link 0.2.1",
 ]
 
 [[package]]
