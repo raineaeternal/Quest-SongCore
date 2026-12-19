@@ -8,16 +8,10 @@ libc = "0.2"
 song_load_rs = { path = "../song_load_rs" }
 songcore_core = { path = "../songcore_core" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }
-quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
-    "il2cpp_v39",
-    "cache",
-    "flamingo",
-    "retour",
-] }
+quest_hook.workspace = true
 
 [dependencies.bs_cordl]
-git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.0.1"
+workspace = true
 features = [
     "ColorSchemeView",
     "HMUI+TableView",

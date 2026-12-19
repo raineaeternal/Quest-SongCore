@@ -3,30 +3,35 @@ name = "songcore"
 version = "0.1.0"
 edition = "2024"
 
-# The one static library linked into libsongcore.so, so Rust's std appears once.
+# libsongcore.so. build.rs adds the C++ in cpp to it.
 [lib]
-name = "songcore_rust"
-crate-type = ["staticlib"]
+name = "songcore"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+cc = { version = "1.14", features = ["compile-commands", "parallel"] }
+qpm_package = { git = "https://github.com/QuestPackageManager/QPM.Package.git", branch = "main" }
+serde.workspace = true
+serde_json.workspace = true
 
 [dependencies]
 song_load_rs = { path = "../song_load_rs" }
 songcore_core = { path = "../songcore_core" }
 songcore_il2cpp = { path = "../songcore_il2cpp" }
 songcore_ui = { path = "../songcore_ui" }
-# Cargo treats a different URL or `rev` as a different crate, so this must be
-# written the way bs_cordl writes it. Cargo.lock pins the commit.
-quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
-    "il2cpp_v39",
-    "cache",
-    "flamingo",
-    "retour",
-] }
-flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
+log.workspace = true
+quest_hook.workspace = true
+flamingo_rs.workspace = true
+# Only for its types. build.rs links the modloader.
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
+
+# Sends `log` to paper2, which build.rs links.
+[target.'cfg(target_os = "android")'.dependencies]
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
 
 # Every class the hooks name needs its feature here.
 [dependencies.bs_cordl]
-git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.0.1"
+workspace = true
 features = [
     "AudioClipAsyncLoader",
     "BeatmapCharacteristicCollection",
@@ -98,7 +103,3 @@ features = [
     "UnityEngine+Vector2",
 ]
 
-[profile.release]
-opt-level = 3
-lto = true
-panic = "abort"

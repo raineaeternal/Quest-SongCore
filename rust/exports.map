@@ -1,8 +1,0 @@
-{
-  global:
-    setup;
-    late_load;
-    songcore_*;
-  local:
-    *;
-};

@@ -8,6 +8,7 @@ pub mod cache;
 pub mod collect;
 pub mod config;
 pub mod details;
+#[cfg(feature = "parity")]
 mod ffi;
 pub mod hash;
 pub mod text;

@@ -44,15 +44,15 @@ pub type Invoker = unsafe extern "C" fn(
 );
 
 pub fn log_info(message: &str) {
-    unsafe { ffi::sc_log(0, message.as_ptr(), message.len()) }
+    log::info!("{message}");
 }
 
 pub fn log_warn(message: &str) {
-    unsafe { ffi::sc_log(1, message.as_ptr(), message.len()) }
+    log::warn!("{message}");
 }
 
 pub fn log_error(message: &str) {
-    unsafe { ffi::sc_log(2, message.as_ptr(), message.len()) }
+    log::error!("{message}");
 }
 
 pub fn class(namespace: &CStr, name: &CStr) -> Class {

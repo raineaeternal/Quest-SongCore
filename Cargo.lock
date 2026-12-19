@@ -12,6 +12,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "beef"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a8241f3ebb85c056b509d4327ad0358fbbba6ffb340bf388f26350aeda225b1"
+
+[[package]]
 name = "bindgen"
 version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -55,7 +61,7 @@ dependencies = [
 [[package]]
 name = "bs_cordl"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/bs-cordl-rust.git?tag=v4700.0.1#5824f4edffc65bcf59488b5bbda2176dabe90099"
+source = "git+https://github.com/QuestPackageManager/bs-cordl-rust.git?tag=v4700.1.0#c7a4b62bf897b17f883ea48373327f3ce0b3d64e"
 dependencies = [
  "quest_hook",
 ]
@@ -67,6 +73,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex 2.0.1",
 ]
 
@@ -121,6 +129,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cursed-semver-parser"
+version = "0.1.0"
+source = "git+https://github.com/raftario/cursed-semver-parser.git#f6a0c23eb65ed9e997d64989ede83e9cddb23d69"
+dependencies = [
+ "logos",
+ "semver",
+ "serde",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -130,6 +149,12 @@ dependencies = [
  "const-oid",
  "crypto-common",
 ]
+
+[[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "either"
@@ -153,6 +178,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fnv"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+
+[[package]]
 name = "generic-array"
 version = "0.14.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -160,6 +191,17 @@ checksum = "4bb6743198531e02858aeaea5398fcc883e71851fcbcb5a2f773e2fb6cb1edf2"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "getrandom"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
 ]
 
 [[package]]
@@ -177,7 +219,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hook_backend"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#d00b909c00307c4ffdc974fe8402e9355a1b1559"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cc",
  "cfg-if",
@@ -219,6 +261,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom",
+ "libc",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -233,14 +285,14 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "libil2cpp"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#d00b909c00307c4ffdc974fe8402e9355a1b1559"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "bindgen",
  "libloading 0.9.1",
  "paste",
- "quest_build_helper",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
  "quest_hook_proc_macros",
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -268,6 +320,29 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "logos"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf8b031682c67a8e3d5446840f9573eb7fe26efe7ec8d195c9ac4c0647c502f1"
+dependencies = [
+ "logos-derive",
+]
+
+[[package]]
+name = "logos-derive"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1d849148dbaf9661a6151d1ca82b13bb4c4c128146a88d05253b38d4e2f496c"
+dependencies = [
+ "beef",
+ "fnv",
+ "proc-macro2",
+ "quote",
+ "regex-syntax 0.6.29",
+ "syn 1.0.109",
+]
 
 [[package]]
 name = "mach2"
@@ -317,6 +392,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "paper2_ffi"
+version = "0.1.0"
+source = "git+https://github.com/Fernthedev/paperlog.git#6f49cf34a2cd386d31ef65d0425cb7941cd2ec7f"
+dependencies = [
+ "bindgen",
+]
+
+[[package]]
+name = "paper2_log"
+version = "0.1.0"
+source = "git+https://github.com/Fernthedev/paperlog.git#6f49cf34a2cd386d31ef65d0425cb7941cd2ec7f"
+dependencies = [
+ "log",
+ "paper2_ffi",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -342,29 +434,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "qpm_package"
+version = "2.0.0"
+source = "git+https://github.com/QuestPackageManager/QPM.Package.git?branch=main#3ee399d519bf0f13fede20b706f4a8e7ecf50398"
+dependencies = [
+ "cursed-semver-parser",
+ "schemars",
+ "semver",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#d00b909c00307c4ffdc974fe8402e9355a1b1559"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cc",
+ "serde_json",
+]
+
+[[package]]
+name = "quest_build_helper"
+version = "0.1.0"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+dependencies = [
+ "cc",
+ "serde_json",
 ]
 
 [[package]]
 name = "quest_hook"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#d00b909c00307c4ffdc974fe8402e9355a1b1559"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "cfg-if",
  "hook_backend",
  "libil2cpp",
  "quest_hook_proc_macros",
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "quest_hook_proc_macros"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#d00b909c00307c4ffdc974fe8402e9355a1b1559"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -382,6 +496,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "r-efi"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -390,7 +510,7 @@ dependencies = [
  "aho-corasick",
  "memchr",
  "regex-automata",
- "regex-syntax",
+ "regex-syntax 0.8.12",
 ]
 
 [[package]]
@@ -401,8 +521,14 @@ checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
 dependencies = [
  "aho-corasick",
  "memchr",
- "regex-syntax",
+ "regex-syntax 0.8.12",
 ]
+
+[[package]]
+name = "regex-syntax"
+version = "0.6.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f162c6dd7b008981e4d40210aca20b4bd0f9b60ca9271061b07f78537722f2e1"
 
 [[package]]
 name = "regex-syntax"
@@ -445,6 +571,50 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
+name = "schemars"
+version = "0.8.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3fbf2ae1b8bc8e02df939598064d22402220cd5bbcca1c76f7d6a310974d5615"
+dependencies = [
+ "dyn-clone",
+ "schemars_derive",
+ "semver",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "0.8.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32e265784ad618884abaea0600a9adf15393368d840e0222d101a072f3f7534d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "scotland2_rs"
+version = "0.1.0"
+source = "git+https://github.com/QuestPackageManager/scotland2_rs.git#bc1ffa0bce60bcc1a1a86929daddd96e2e79de3e"
+dependencies = [
+ "bindgen",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
+]
+
+[[package]]
+name = "semver"
+version = "1.0.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+dependencies = [
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -472,6 +642,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_derive_internals"
+version = "0.29.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18d26a20a969b9e3fdf2fc2d9f21eda6c40e2de84c9408bb5d3b05d499aae711"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -526,6 +707,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "songcore"
+version = "0.1.0"
+dependencies = [
+ "bs_cordl",
+ "cc",
+ "flamingo_rs",
+ "log",
+ "paper2_log",
+ "qpm_package",
+ "quest_hook",
+ "scotland2_rs",
+ "serde",
+ "serde_json",
+ "song_load_rs",
+ "songcore_core",
+ "songcore_il2cpp",
+ "songcore_ui",
+]
+
+[[package]]
 name = "songcore_core"
 version = "0.1.0"
 dependencies = [
@@ -540,6 +741,32 @@ dependencies = [
 [[package]]
 name = "songcore_il2cpp"
 version = "0.1.0"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "songcore_ui"
+version = "0.1.0"
+dependencies = [
+ "bs_cordl",
+ "libc",
+ "quest_hook",
+ "song_load_rs",
+ "songcore_core",
+ "songcore_il2cpp",
+]
+
+[[package]]
+name = "syn"
+version = "1.0.109"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
 
 [[package]]
 name = "syn"
@@ -565,11 +792,31 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
+version = "1.0.69"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
+dependencies = [
+ "thiserror-impl 1.0.69",
+]
+
+[[package]]
+name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
 dependencies = [
- "thiserror-impl",
+ "thiserror-impl 2.0.21",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "1.0.69"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

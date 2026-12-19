@@ -3,6 +3,7 @@
 #include "logging.hpp"
 
 #include "beatsaber-hook/find.hpp"
+#include "beatsaber-hook/utils.hpp"
 #include "bsml/BSML.hpp"
 #include "bsml/BSML-Lite/Creation/Image.hpp"
 #include "bsml/BSML-Lite/Creation/Text.hpp"
@@ -24,7 +25,9 @@
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
 #include "UnityEngine/RectTransform.hpp"
 
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <list>
 #include <string>
 #include <vector>
@@ -117,11 +120,11 @@ namespace {
 }
 
 extern "C" {
-void sc_log(int32_t level, char const* message, size_t length) {
-    std::string_view text(message, length);
-    if (level >= 2) ERROR("{}", text);
-    else if (level == 1) WARNING("{}", text);
-    else INFO("{}", text);
+void sc_install(void) {
+    i2c::functions::initialize();
+    srand(time(nullptr));
+    custom_types::Register::AutoRegister();
+    BSML::Init();
 }
 
 Il2CppClass* sc_class(char const* namespaze, char const* name) {

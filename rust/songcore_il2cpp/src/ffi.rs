@@ -30,7 +30,9 @@ pub struct ClassDesc {
 }
 
 unsafe extern "C" {
-    pub fn sc_log(level: i32, message: *const u8, length: usize);
+    /// Starts il2cpp's function table, custom-types and BSML. Call once, from
+    /// `late_load`, before anything else here.
+    pub fn sc_install();
 
     pub fn sc_class(namespaze: *const c_char, name: *const c_char) -> Class;
     pub fn sc_method(class: Class, name: *const c_char, argc: i32) -> Method;

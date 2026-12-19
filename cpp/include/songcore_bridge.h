@@ -34,7 +34,8 @@ typedef struct {
     size_t method_count;
 } sc_class_desc;
 
-void sc_log(int32_t level, char const* message, size_t length);
+// Startup, from late_load: il2cpp's function table, custom-types and BSML.
+void sc_install(void);
 
 Il2CppClass* sc_class(char const* namespaze, char const* name);
 MethodInfo const* sc_method(Il2CppClass* klass, char const* name, int32_t argc);

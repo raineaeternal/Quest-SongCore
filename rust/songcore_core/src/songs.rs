@@ -145,7 +145,7 @@ fn evil() -> bool {
     if !unsafe { libc::localtime_r(&seconds, &mut local) }.is_null() {
         april_first = local.tm_mday == 1 && local.tm_mon == 3;
     }
-    april_first || now.subsec_nanos() % 20 == 0
+    april_first || now.subsec_nanos().is_multiple_of(20)
 }
 
 impl SongLoader {

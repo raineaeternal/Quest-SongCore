@@ -22,7 +22,6 @@ use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::UnityEngine::{Color, JsonUtility};
 use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppArray, Il2CppString, SafePtr};
 use serde_json::Value;
-use song_load_rs::cache::CachedSongData;
 use song_load_rs::details::{self, LevelDetails, SaveDataVersion};
 use song_load_rs::hash::{self, DifficultyFiles};
 use song_load_rs::version::{self, Version};
@@ -450,7 +449,7 @@ impl LevelLoader {
             return duration;
         }
         let save = |duration: f32| {
-            let mut info = cached.clone().unwrap_or_else(CachedSongData::default);
+            let mut info = cached.clone().unwrap_or_default();
             info.song_duration = Some(duration);
             set_cached_info(level, info);
             duration

@@ -4,15 +4,15 @@
 
 | Path | Contents |
 | --- | --- |
-| `cpp` | The C++ that Rust needs: mod entry points, the bridge and its headers. |
+| `Cargo.toml` | The workspace, the shared dependencies and the build profiles. |
+| `cpp` | The C++ bridge and its headers. `rust/songcore/build.rs` compiles it into the mod. |
 | `shared` | The public C ABI, one header per area. Its path is part of the published package. |
 | `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
 | `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
 | `rust/songcore_core` | Level loader, song loader, characteristics, capabilities, play button and level select. |
 | `rust/songcore_ui` | The UI: buttons, modals, progress bar, icons and pack navigation. |
-| `rust/songcore` | Hooks, Zenject services, the C ABI, entry points, and the one static library that links the rest. |
-| `rust/songcore.cmake` | Builds the Rust library, links it into the mod and exports the C ABI. |
-| `rust/exports.map` | The symbols the mod exports: `setup`, `late_load` and `songcore_*`. |
+| `rust/songcore` | `libsongcore.so`: the entry points, hooks, Zenject services and the C ABI. |
+| `scripts/strip.py` | Puts the stripped library in `build` and the unstripped one in `build/debug`. |
 | `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types` and BSML. |
 
 ## Reference
@@ -33,7 +33,7 @@ hook final; a hook that must be final calls `flamingo_rs` itself.
 
 ## `bs_cordl`
 
-`rust/songcore/Cargo.toml` takes the bindings from
+The workspace `Cargo.toml` takes the bindings from
 [bs-cordl-rust](https://github.com/QuestPackageManager/bs-cordl-rust). The tag there picks the
 game version, and Cargo fetches it.
 
@@ -41,10 +41,9 @@ game version, and Cargo fetches it.
 hooks on the same method. PC builds use `retour`. The note spawn lines hook calls
 `flamingo_rs` itself, because it must be final.
 
-- The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
-  with no `rev` in either, so that Cargo builds one copy. It also needs
-  `default-features = false` and `il2cpp_v39`.
-- Each class a hook names needs its feature in `rust/songcore/Cargo.toml`.
+- Each crate takes `quest_hook` and `bs_cordl` from the workspace, so Cargo builds one
+  copy. bs_cordl's own `quest_hook` uses the same URL with no `rev`.
+- Each class a crate names needs its feature in that crate's `Cargo.toml`.
 
 ## Custom types and BSML
 
@@ -61,7 +60,7 @@ Rules:
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
 - Store references with `sc_store_reference`, which applies the write barrier.
-- Rust classes register with `register_now` at `late_load`, after `main.cpp` runs
+- Rust classes register with `register_now` at `late_load`, after `sc_install` runs
   `custom_types::Register::AutoRegister` and `BSML::Init`.
 - Do not hold a state lock across `bsml::parse`. BSML calls back into the host class.
 
@@ -106,14 +105,41 @@ Everything on `main` is ported. Nothing that uses il2cpp has run on a headset ye
 
 ## Building and checking
 
+Cargo builds everything. `rust/songcore/build.rs` compiles the C++ with the `cc` crate,
+using the include paths, flags and libraries in `toolchain.json`, which `qpm2 restore`
+writes. `qpm2 s build` runs `cargo ndk` with the NDK from `qpm2.json`, then
+`scripts/strip.py`. The build also writes `build/compile_commands.json` for clangd.
+
+The final link goes through [wild](https://github.com/wild-linker/wild), a fast linker.
+`.cargo/config.toml` asks for it by name on every Android link, and clang finds it through
+`PATH`. The mod exports only what rustc exports for a cdylib: `setup`, `late_load` and the
+`#[no_mangle]` functions of the C ABI. rustc writes that version script itself, so wild
+needs no second one.
+
+`qpm2 s build-debug` does the same with the `dev` profile, for faster rebuilds. It compiles
+this repository's crates and `bs_cordl` with
+[Cranelift](https://github.com/rust-lang/rustc_codegen_cranelift) and other dependencies
+with LLVM. Its library replaces the one in `build`, so run `qpm2 s build` before
+packaging. Cranelift does not list Android as supported: if a debug build misbehaves, build
+with `CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm` to rule it out. All builds use rustc's
+parallel front end, `-Zthreads=8` in `.cargo/config.toml`; lower it if memory runs out.
+
+A change to any C++ file recompiles all of them, because `cc` is not incremental.
+
 The mod needs, besides the usual `qpm2` setup:
 
-- the nightly toolchain in `rust/rust-toolchain.toml`,
+- the nightly toolchain in `rust-toolchain.toml`, with its Cranelift component,
+- [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), installed from git until the next
+  release: `cargo install cargo-ndk --git https://github.com/bbqsrc/cargo-ndk --rev 8cffdefb`.
+  The NDK r30 sysroot `#error`s on bindgen runs without a versioned `--target`, which
+  released 4.1.2 does not pass,
+- wild on `PATH`: `cargo binstall wild-linker`,
 - `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
   quest-hook-rs,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
 ```sh
+cargo test -p song_load_rs
 rust/song_load_rs/parity/run.sh          # host
 rust/song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
 ```
@@ -155,8 +181,8 @@ filesystem, or `\` as a separator. `BasicVerifyMap` treats those files as missin
 
 ## Differences from `dev/rust`
 
-That branch predates the QPM2 migration, so this one starts from `main` and takes its
-crate layout and Corrosion setup. Its hashing and audio code would have changed results:
+That branch predates the QPM2 migration, so this one starts from `main` and takes only its
+crate layout. Its hashing and audio code would have changed results:
 
 - The hash was lowercase. C++ writes uppercase, and the hash is part of the level ID.
 - `Info.dat` was tried before `info.dat`.
