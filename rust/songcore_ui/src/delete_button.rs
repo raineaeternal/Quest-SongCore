@@ -52,7 +52,7 @@ static SPEC: HostSpec = HostSpec {
 };
 
 fn host_object() -> Obj {
-    STATE.lock().unwrap().as_ref().map(|state| state.host.as_weak()).unwrap_or_default()
+    STATE.lock().expect("the delete button lock is never poisoned").as_ref().map(|state| state.host.as_weak()).unwrap_or_default()
 }
 
 /// `controller` is the menu's `StandardLevelDetailViewController`.
@@ -62,7 +62,7 @@ pub fn initialize(controller: Obj) {
         return;
     };
     let subscription = level_select::LEVEL_WAS_SELECTED.subscribe(level_was_selected);
-    *STATE.lock().unwrap() = Some(State {
+    *STATE.lock().expect("the delete button lock is never poisoned") = Some(State {
         host: host.clone(),
         delete_button_root: None,
         last_selected_custom_level: None,
@@ -101,13 +101,13 @@ pub fn initialize(controller: Obj) {
 
     bsml::parse(assets::DELETE_MODAL_BSML, unity::handle(parent), unity::handle(host));
 
-    if let Some(state) = STATE.lock().unwrap().as_mut() {
+    if let Some(state) = STATE.lock().expect("the delete button lock is never poisoned").as_mut() {
         state.delete_button_root = unity::safe(delete_button_root);
     }
 }
 
 pub fn dispose() {
-    if let Some(state) = STATE.lock().unwrap().take() {
+    if let Some(state) = STATE.lock().expect("the delete button lock is never poisoned").take() {
         level_select::LEVEL_WAS_SELECTED.unsubscribe(state.subscription);
     }
 }
@@ -115,7 +115,7 @@ pub fn dispose() {
 /// Every menu frame: refreshes once a delete finishes.
 pub fn tick() {
     let finished = {
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE.lock().expect("the delete button lock is never poisoned");
         let Some(state) = state.as_mut() else {
             return;
         };
@@ -136,7 +136,7 @@ fn update_button_state(state: &State) {
 }
 
 fn level_was_selected(selected: &LevelWasSelected) {
-    if let Some(state) = STATE.lock().unwrap().as_mut() {
+    if let Some(state) = STATE.lock().expect("the delete button lock is never poisoned").as_mut() {
         state.last_selected_custom_level = if selected.is_custom { selected.custom_level.clone() } else { None };
         update_button_state(state);
     }
@@ -144,7 +144,7 @@ fn level_was_selected(selected: &LevelWasSelected) {
 
 extern "C" fn attempt_delete_currently_selected_level(_: Object) {
     let level = {
-        let state = STATE.lock().unwrap();
+        let state = STATE.lock().expect("the delete button lock is never poisoned");
         let Some(state) = state.as_ref() else {
             return;
         };
@@ -164,10 +164,10 @@ extern "C" fn attempt_delete_currently_selected_level(_: Object) {
 }
 
 extern "C" fn commit_delete(_: Object) {
-    let level = STATE.lock().unwrap().as_ref().and_then(|state| state.last_selected_custom_level.clone());
+    let level = STATE.lock().expect("the delete button lock is never poisoned").as_ref().and_then(|state| state.last_selected_custom_level.clone());
     if let Some(level) = level {
         let completion = songs::delete_song(level.path.clone());
-        if let Some(state) = STATE.lock().unwrap().as_mut() {
+        if let Some(state) = STATE.lock().expect("the delete button lock is never poisoned").as_mut() {
             state.song_delete = Some(completion);
         }
     }

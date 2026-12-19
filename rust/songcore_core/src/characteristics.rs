@@ -66,7 +66,7 @@ pub fn initialize(collection: Gc<BeatmapCharacteristicCollection>, settings: Gc<
         .as_ref()
         .is_some_and(|settings| settings.enable360DegreeLevels);
 
-    let mut service = SERVICE.lock().unwrap();
+    let mut service = SERVICE.lock().expect("the characteristics lock is never poisoned");
     if service.is_some() {
         return;
     }
@@ -92,13 +92,13 @@ pub fn initialize(collection: Gc<BeatmapCharacteristicCollection>, settings: Gc<
 }
 
 pub fn dispose() {
-    if let Some(service) = SERVICE.lock().unwrap().take() {
+    if let Some(service) = SERVICE.lock().expect("the characteristics lock is never poisoned").take() {
         registry::CHARACTERISTICS_UPDATED.unsubscribe(service.subscription);
     }
 }
 
 fn add(info: CharacteristicInfo) {
-    let mut guard = SERVICE.lock().unwrap();
+    let mut guard = SERVICE.lock().expect("the characteristics lock is never poisoned");
     let Some(service) = guard.as_mut() else {
         return;
     };
@@ -124,7 +124,7 @@ fn add(info: CharacteristicInfo) {
 }
 
 fn remove(info: &CharacteristicInfo) {
-    let mut guard = SERVICE.lock().unwrap();
+    let mut guard = SERVICE.lock().expect("the characteristics lock is never poisoned");
     let Some(service) = guard.as_mut() else {
         return;
     };
@@ -141,7 +141,7 @@ fn remove(info: &CharacteristicInfo) {
 }
 
 fn find(predicate: impl Fn(&CharacteristicInfo) -> bool) -> Option<CharacteristicInfo> {
-    let guard = SERVICE.lock().unwrap();
+    let guard = SERVICE.lock().expect("the characteristics lock is never poisoned");
     let service = guard.as_ref()?;
     service
         .enabled

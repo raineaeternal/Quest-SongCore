@@ -22,12 +22,12 @@ impl<A> Event<A> {
     /// Returns the handle [`Self::unsubscribe`] takes. Never 0.
     pub fn subscribe(&self, callback: impl Fn(&A) + Send + Sync + 'static) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.subscribers.lock().unwrap().push((id, Arc::new(callback)));
+        self.subscribers.lock().expect("the subscribers lock is never poisoned").push((id, Arc::new(callback)));
         id
     }
 
     pub fn unsubscribe(&self, id: u64) -> bool {
-        let mut subscribers = self.subscribers.lock().unwrap();
+        let mut subscribers = self.subscribers.lock().expect("the subscribers lock is never poisoned");
         let before = subscribers.len();
         subscribers.retain(|(other, _)| *other != id);
         subscribers.len() != before

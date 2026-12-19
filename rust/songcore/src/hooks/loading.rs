@@ -94,7 +94,7 @@ type SongAudioTask = Task_1<Gc<AudioClip>>;
 static LEVEL_AUDIO_REQUESTS: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
 
 fn audio_requests<R>(f: impl FnOnce(&mut HashMap<usize, usize>) -> R) -> R {
-    f(LEVEL_AUDIO_REQUESTS.lock().unwrap().get_or_insert_with(HashMap::new))
+    f(LEVEL_AUDIO_REQUESTS.lock().expect("the audio requests lock is never poisoned").get_or_insert_with(HashMap::new))
 }
 
 thread_local! {

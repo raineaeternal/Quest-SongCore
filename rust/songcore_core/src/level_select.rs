@@ -102,7 +102,7 @@ pub fn initialize(controller: Gc<StandardLevelDetailViewController>) {
     if let Err(error) = controller_ref.add_didChangeContentEvent(crate::util::cast(content_changed)) {
         error!("add_didChangeContentEvent threw: {error:?}");
     }
-    *SERVICE.lock().unwrap() = Some(Service {
+    *SERVICE.lock().expect("the level select lock is never poisoned") = Some(Service {
         controller: SafePtr::new(controller),
         difficulty_changed: SafePtr::new(difficulty_changed),
         content_changed: SafePtr::new(content_changed),
@@ -110,7 +110,7 @@ pub fn initialize(controller: Gc<StandardLevelDetailViewController>) {
 }
 
 pub fn dispose() {
-    let Some(service) = SERVICE.lock().unwrap().take() else {
+    let Some(service) = SERVICE.lock().expect("the level select lock is never poisoned").take() else {
         return;
     };
     let mut controller = service.controller.as_weak();

@@ -106,7 +106,7 @@ static SPEC: HostSpec = HostSpec {
 };
 
 fn host_object() -> Obj {
-    STATE.lock().unwrap().as_ref().map(|state| state.host.as_weak()).unwrap_or_default()
+    STATE.lock().expect("the requirements lock is never poisoned").as_ref().map(|state| state.host.as_weak()).unwrap_or_default()
 }
 
 fn new_cell(text: &str, sub_text: &str, icon: Gc<bs_cordl::UnityEngine::Sprite>, action: Action) -> Option<Cell> {
@@ -136,7 +136,7 @@ pub fn initialize(controller: Obj) {
             songcore_il2cpp::main_thread::schedule(move || play_button_disabling_mods_changed(&mods));
         }),
     ];
-    *STATE.lock().unwrap() = Some(State {
+    *STATE.lock().expect("the requirements lock is never poisoned") = Some(State {
         host: host.clone(),
         display_cells,
         display_actions: Vec::new(),
@@ -172,7 +172,7 @@ pub fn initialize(controller: Obj) {
 }
 
 pub fn dispose() {
-    if let Some(state) = STATE.lock().unwrap().take() {
+    if let Some(state) = STATE.lock().expect("the requirements lock is never poisoned").take() {
         level_select::LEVEL_WAS_SELECTED.unsubscribe(state.subscriptions[0]);
         registry::PLAY_BUTTON_DISABLING_MODS_CHANGED.unsubscribe(state.subscriptions[1]);
     }
@@ -181,7 +181,7 @@ pub fn dispose() {
 
 fn update_display(change: impl FnOnce(&mut State)) {
     let button = {
-        let mut guard = STATE.lock().unwrap();
+        let mut guard = STATE.lock().expect("the requirements lock is never poisoned");
         let Some(state) = guard.as_mut() else {
             return;
         };
@@ -336,7 +336,7 @@ fn show_requirements() {
         let button = unity::transform(unity::get(host, c"_requirementButton"));
         bsml::parse(assets::REQUIREMENTS_BSML, unity::handle(button), unity::handle(host));
         let position = unity::position(unity::transform(unity::get(host, c"_requirementModal")));
-        if let Some(state) = STATE.lock().unwrap().as_mut() {
+        if let Some(state) = STATE.lock().expect("the requirements lock is never poisoned").as_mut() {
             state.modal_position = position;
         }
     }
@@ -349,7 +349,7 @@ fn show_requirements() {
 
     let modal = unity::get(host, c"_requirementModal");
     bsml::set_on_hide(unity::handle(modal), None);
-    let position = STATE.lock().unwrap().as_ref().and_then(|state| state.modal_position);
+    let position = STATE.lock().expect("the requirements lock is never poisoned").as_ref().and_then(|state| state.modal_position);
     if let Some(position) = position {
         unity::set_position(unity::transform(modal), position);
     }
@@ -362,7 +362,7 @@ extern "C" fn show_requirements_method(_: Object) {
 
 extern "C" fn requirement_cell_selected(_: Object, _: Object, cell_index: i32) {
     let (action, show_colors_action) = {
-        let state = STATE.lock().unwrap();
+        let state = STATE.lock().expect("the requirements lock is never poisoned");
         let Some(state) = state.as_ref() else {
             return;
         };
@@ -390,6 +390,6 @@ extern "C" fn requirement_cell_selected(_: Object, _: Object, cell_index: i32) {
 }
 
 extern "C" fn get_requirements_cells(_: Object) -> Object {
-    let list = STATE.lock().unwrap().as_ref().map(|state| state.display_cells.as_weak()).unwrap_or_default();
+    let list = STATE.lock().expect("the requirements lock is never poisoned").as_ref().map(|state| state.display_cells.as_weak()).unwrap_or_default();
     unity::handle(list)
 }

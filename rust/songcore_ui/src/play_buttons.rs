@@ -53,7 +53,7 @@ fn set_interactable(button: Obj, interactable: bool) {
 }
 
 fn update(change: impl FnOnce(&mut State)) {
-    if let Some(state) = STATE.lock().unwrap().as_mut() {
+    if let Some(state) = STATE.lock().expect("the play buttons lock is never poisoned").as_mut() {
         change(state);
         state.update_play_buttons_state();
     }
@@ -90,12 +90,12 @@ pub fn initialize(controller: Obj) {
             .subscribe(|mods| update(|state| state.any_disabling_mods = !mods.is_empty())),
         level_select::LEVEL_WAS_SELECTED.subscribe(level_was_selected),
     ];
-    *STATE.lock().unwrap() = Some(state);
+    *STATE.lock().expect("the play buttons lock is never poisoned") = Some(state);
     update(|_| {});
 }
 
 pub fn dispose() {
-    let Some(state) = STATE.lock().unwrap().take() else {
+    let Some(state) = STATE.lock().expect("the play buttons lock is never poisoned").take() else {
         return;
     };
     let [will_refresh, loaded, disabling, selected] = state.subscriptions;

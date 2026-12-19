@@ -103,7 +103,7 @@ static SPEC: HostSpec = HostSpec {
 };
 
 fn modal_hidden() {
-    let callback = *ON_MODAL_HIDE.lock().unwrap();
+    let callback = *ON_MODAL_HIDE.lock().expect("the modal hide lock is never poisoned");
     if let Some(callback) = callback {
         callback();
     }
@@ -112,7 +112,7 @@ fn modal_hidden() {
 /// `controller` is the menu's `StandardLevelDetailViewController`.
 pub fn initialize(controller: Obj) {
     let modal_hide_action = unity::safe(unity::obj(delegate::action(modal_hidden)));
-    *STATE.lock().unwrap() = Some(State {
+    *STATE.lock().expect("the colors lock is never poisoned") = Some(State {
         controller: unity::safe(controller),
         modal_hide_action,
         ..State::default()
@@ -120,17 +120,17 @@ pub fn initialize(controller: Obj) {
 }
 
 pub fn dispose() {
-    STATE.lock().unwrap().take();
-    *ON_MODAL_HIDE.lock().unwrap() = None;
+    STATE.lock().expect("the colors lock is never poisoned").take();
+    *ON_MODAL_HIDE.lock().expect("the modal hide lock is never poisoned") = None;
 }
 
 /// Runs after the modal hides through [`dismiss`].
 pub fn set_on_modal_hide(callback: Option<fn()>) {
-    *ON_MODAL_HIDE.lock().unwrap() = callback;
+    *ON_MODAL_HIDE.lock().expect("the modal hide lock is never poisoned") = callback;
 }
 
 fn modal() -> Obj {
-    let host = STATE.lock().unwrap().as_ref().map(|state| unity::weak(&state.host)).unwrap_or_default();
+    let host = STATE.lock().expect("the colors lock is never poisoned").as_ref().map(|state| unity::weak(&state.host)).unwrap_or_default();
     unity::get(host, c"_colorsOptionsModal")
 }
 
@@ -141,7 +141,7 @@ pub fn show() {
 /// Parses the modal once.
 pub fn parse() {
     let controller = {
-        let state = STATE.lock().unwrap();
+        let state = STATE.lock().expect("the colors lock is never poisoned");
         let Some(state) = state.as_ref() else {
             return;
         };
@@ -162,7 +162,7 @@ pub fn parse() {
     let modal = unity::get(host, c"_colorsOptionsModal");
     let position = unity::position(unity::transform(modal));
     let color_scheme_view = post_parse(host);
-    if let Some(state) = STATE.lock().unwrap().as_mut() {
+    if let Some(state) = STATE.lock().expect("the colors lock is never poisoned").as_mut() {
         state.host = unity::safe(host);
         state.modal_position = position;
         state.color_scheme_view = unity::safe(color_scheme_view);
@@ -198,14 +198,14 @@ fn post_parse(host: Obj) -> Obj {
 
 /// Hides the modal, then runs the callback from [`set_on_modal_hide`].
 pub fn dismiss() {
-    let action = STATE.lock().unwrap().as_ref().map(|state| unity::weak(&state.modal_hide_action)).unwrap_or_default();
+    let action = STATE.lock().expect("the colors lock is never poisoned").as_ref().map(|state| unity::weak(&state.modal_hide_action)).unwrap_or_default();
     unity::hide_modal(modal(), action);
 }
 
 /// `ShowColors`: parses, moves the modal back, shows it and sets colors.
 pub fn show_colors(colors: &CustomColors) {
     parse();
-    let position = STATE.lock().unwrap().as_ref().and_then(|state| state.modal_position);
+    let position = STATE.lock().expect("the colors lock is never poisoned").as_ref().and_then(|state| state.modal_position);
     if let Some(position) = position {
         unity::set_position(unity::transform(modal()), position);
     }
@@ -219,7 +219,7 @@ fn color(color: Option<details::Color>) -> Color {
 }
 
 pub fn set_colors(colors: &CustomColors) {
-    let view = STATE.lock().unwrap().as_ref().map(|state| unity::weak(&state.color_scheme_view)).unwrap_or_default();
+    let view = STATE.lock().expect("the colors lock is never poisoned").as_ref().map(|state| unity::weak(&state.color_scheme_view)).unwrap_or_default();
     let mut view = util::cast::<_, ColorSchemeView>(view);
     let Some(view) = view.as_mut() else {
         return;

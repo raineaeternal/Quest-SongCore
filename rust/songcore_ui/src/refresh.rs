@@ -17,7 +17,7 @@ extern "C" fn clicked(_: *mut c_void) {
 }
 
 fn button() -> unity::Obj {
-    let mut button = BUTTON.lock().unwrap();
+    let mut button = BUTTON.lock().expect("the refresh button lock is never poisoned");
     if button.is_none() {
         let made = unity::obj(unsafe {
             ffi::sc_menu_button_new(
@@ -37,7 +37,7 @@ pub fn initialize() {
 }
 
 pub fn dispose() {
-    let button = unity::weak(&BUTTON.lock().unwrap());
+    let button = unity::weak(&BUTTON.lock().expect("the refresh button lock is never poisoned"));
     if !button.is_null() {
         unsafe { ffi::sc_menu_button_register(unity::handle(button), false) };
     }

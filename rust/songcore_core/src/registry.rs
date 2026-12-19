@@ -35,7 +35,7 @@ fn sanitize(capability: &str) -> String {
 }
 
 pub fn register_capability(capability: &str) {
-    let mut registered = CAPABILITIES.lock().unwrap();
+    let mut registered = CAPABILITIES.lock().expect("the capabilities lock is never poisoned");
     let sanitized = sanitize(capability);
     if registered.contains(&sanitized) {
         warn!("Capability '{capability}' was registered more than once! not registering again");
@@ -47,7 +47,7 @@ pub fn register_capability(capability: &str) {
 }
 
 pub fn unregister_capability(capability: &str) {
-    let mut registered = CAPABILITIES.lock().unwrap();
+    let mut registered = CAPABILITIES.lock().expect("the capabilities lock is never poisoned");
     let sanitized = sanitize(capability);
     let Some(index) = registered.iter().position(|other| *other == sanitized) else {
         warn!("Capability '{capability}' was unregistered more than once! not unregistering again");
@@ -59,11 +59,11 @@ pub fn unregister_capability(capability: &str) {
 }
 
 pub fn is_capability_registered(capability: &str) -> bool {
-    CAPABILITIES.lock().unwrap().contains(&sanitize(capability))
+    CAPABILITIES.lock().expect("the capabilities lock is never poisoned").contains(&sanitize(capability))
 }
 
 pub fn capabilities() -> Vec<String> {
-    CAPABILITIES.lock().unwrap().clone()
+    CAPABILITIES.lock().expect("the capabilities lock is never poisoned").clone()
 }
 
 // Play button
@@ -78,7 +78,7 @@ static DISABLING_MODS: Mutex<Vec<DisablingMod>> = Mutex::new(Vec::new());
 pub static PLAY_BUTTON_DISABLING_MODS_CHANGED: Event<Vec<DisablingMod>> = Event::new();
 
 pub fn disable_play_button(mod_id: &str, reason: &str) {
-    let mut mods = DISABLING_MODS.lock().unwrap();
+    let mut mods = DISABLING_MODS.lock().expect("the disabling mods lock is never poisoned");
     if let Some(existing) = mods.iter().find(|info| info.mod_id == mod_id) {
         warn!(
             "Mod {mod_id} tried disabling the play button twice, which is not supported! current reason: {}, new reason: {reason}",
@@ -96,7 +96,7 @@ pub fn disable_play_button(mod_id: &str, reason: &str) {
 }
 
 pub fn enable_play_button(mod_id: &str) {
-    let mut mods = DISABLING_MODS.lock().unwrap();
+    let mut mods = DISABLING_MODS.lock().expect("the disabling mods lock is never poisoned");
     let Some(index) = mods.iter().position(|info| info.mod_id == mod_id) else {
         warn!("Mod {mod_id} tried enabling the play button twice, which is not supported!");
         return;
@@ -108,7 +108,7 @@ pub fn enable_play_button(mod_id: &str) {
 }
 
 pub fn disabling_mods() -> Vec<DisablingMod> {
-    DISABLING_MODS.lock().unwrap().clone()
+    DISABLING_MODS.lock().expect("the disabling mods lock is never poisoned").clone()
 }
 
 // Characteristics
@@ -264,7 +264,7 @@ static CHARACTERISTICS: Mutex<Option<HashMap<String, CharacteristicInfo>>> = Mut
 pub static CHARACTERISTICS_UPDATED: Event<(CharacteristicInfo, EventKind)> = Event::new();
 
 fn with_characteristics<R>(f: impl FnOnce(&mut HashMap<String, CharacteristicInfo>) -> R) -> R {
-    f(CHARACTERISTICS.lock().unwrap().get_or_insert_with(HashMap::new))
+    f(CHARACTERISTICS.lock().expect("the characteristics lock is never poisoned").get_or_insert_with(HashMap::new))
 }
 
 pub fn registered_characteristic_by_name(serialized_name: &str) -> Option<CharacteristicInfo> {

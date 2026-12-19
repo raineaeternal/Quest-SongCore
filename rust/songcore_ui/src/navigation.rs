@@ -24,7 +24,7 @@ struct State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn objects() -> Option<(Obj, Obj, Obj, Obj)> {
-    let state = STATE.lock().unwrap();
+    let state = STATE.lock().expect("the navigation lock is never poisoned");
     let state = state.as_ref()?;
     Some((
         state.levels_model.as_weak(),
@@ -48,7 +48,7 @@ pub fn initialize(levels_model: Obj, filtering: Obj, collection_navigation: Obj,
         songs::SONGS_WILL_REFRESH.subscribe(|_| songcore_il2cpp::main_thread::schedule(songs_will_refresh)),
         songs::SONGS_LOADED.subscribe(|_| songcore_il2cpp::main_thread::schedule(songs_loaded)),
     ];
-    *STATE.lock().unwrap() = Some(State {
+    *STATE.lock().expect("the navigation lock is never poisoned") = Some(State {
         levels_model,
         filtering,
         collection_navigation,
@@ -61,7 +61,7 @@ pub fn initialize(levels_model: Obj, filtering: Obj, collection_navigation: Obj,
 }
 
 pub fn dispose() {
-    if let Some(state) = STATE.lock().unwrap().take() {
+    if let Some(state) = STATE.lock().expect("the navigation lock is never poisoned").take() {
         songs::SONGS_WILL_REFRESH.unsubscribe(state.subscriptions[0]);
         songs::SONGS_LOADED.unsubscribe(state.subscriptions[1]);
     }

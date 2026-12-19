@@ -82,7 +82,7 @@ struct State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
-    STATE.lock().unwrap().as_mut().map(f)
+    STATE.lock().expect("the progress bar lock is never poisoned").as_mut().map(f)
 }
 
 fn vector2(x: f32, y: f32) -> Vector2 {
@@ -200,7 +200,7 @@ pub fn initialize(game_scenes_manager: Obj) {
         songs::SONGS_WILL_REFRESH.subscribe(|_| songs_will_refresh()),
         songs::SONGS_LOADED.subscribe(|levels| songs_loaded(levels.len())),
     ];
-    *STATE.lock().unwrap() = Some(State {
+    *STATE.lock().expect("the progress bar lock is never poisoned") = Some(State {
         game_scenes_manager: unity::safe(game_scenes_manager),
         transition_action: unity::safe(transition_action),
         canvas: unity::safe(canvas),
@@ -224,7 +224,7 @@ pub fn initialize(game_scenes_manager: Obj) {
 }
 
 pub fn dispose() {
-    let Some(state) = STATE.lock().unwrap().take() else {
+    let Some(state) = STATE.lock().expect("the progress bar lock is never poisoned").take() else {
         return;
     };
     let canvas = unity::weak(&state.canvas);

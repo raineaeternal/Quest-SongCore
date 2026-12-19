@@ -66,14 +66,14 @@ fn load_sprite(bytes: &[u8]) -> Gc<Sprite> {
 
 /// The ctor. Only the first instance is used.
 pub fn initialize() {
-    let mut cache = CACHE.lock().unwrap();
+    let mut cache = CACHE.lock().expect("the icon cache lock is never poisoned");
     if cache.is_none() {
         *cache = Some(Cache::default());
     }
 }
 
 pub fn dispose() {
-    let Some(cache) = CACHE.lock().unwrap().take() else {
+    let Some(cache) = CACHE.lock().expect("the icon cache lock is never poisoned").take() else {
         return;
     };
     for sprite in cache.path_icons.values().chain(cache.icons.values()) {
@@ -82,12 +82,12 @@ pub fn dispose() {
 }
 
 pub fn is_initialized() -> bool {
-    CACHE.lock().unwrap().is_some()
+    CACHE.lock().expect("the icon cache lock is never poisoned").is_some()
 }
 
 /// Null while there is no cache.
 pub fn icon(icon: Icon) -> Gc<Sprite> {
-    let mut guard = CACHE.lock().unwrap();
+    let mut guard = CACHE.lock().expect("the icon cache lock is never poisoned");
     let Some(cache) = guard.as_mut() else {
         return Gc::null();
     };
@@ -106,7 +106,7 @@ pub fn icon_for_path(path: &Path) -> Gc<Sprite> {
     if path.as_os_str().is_empty() {
         return Gc::null();
     }
-    let mut guard = CACHE.lock().unwrap();
+    let mut guard = CACHE.lock().expect("the icon cache lock is never poisoned");
     let Some(cache) = guard.as_mut() else {
         return Gc::null();
     };

@@ -38,18 +38,18 @@ pub struct Completion(Arc<(Mutex<bool>, Condvar)>);
 
 impl Completion {
     fn finish(&self) {
-        *self.0.0.lock().unwrap() = true;
+        *self.0.0.lock().expect("the completion lock is never poisoned") = true;
         self.0.1.notify_all();
     }
 
     pub fn is_done(&self) -> bool {
-        *self.0.0.lock().unwrap()
+        *self.0.0.lock().expect("the completion lock is never poisoned")
     }
 
     pub fn wait(&self) {
-        let mut done = self.0.0.lock().unwrap();
+        let mut done = self.0.0.lock().expect("the completion lock is never poisoned");
         while !*done {
-            done = self.0.1.wait(done).unwrap();
+            done = self.0.1.wait(done).expect("the completion lock is never poisoned");
         }
     }
 
@@ -90,7 +90,7 @@ static INSTANCE: RwLock<Option<Arc<SongLoader>>> = RwLock::new(None);
 static ALL_LOADED: Mutex<Option<Repository>> = Mutex::new(None);
 
 pub fn instance() -> Option<Arc<SongLoader>> {
-    INSTANCE.read().unwrap().clone()
+    INSTANCE.read().expect("the songs lock is never poisoned").clone()
 }
 
 /// The `LoadAllBeatmapLevelPacks` hook: SongCore adds its packs to this.
@@ -99,7 +99,7 @@ pub fn set_all_loaded_repository(repository: Gc<BeatmapLevelsRepository>) {
     if let Some(wrapped) = wrapped.as_mut() {
         wrapped.fix_backing_dictionaries();
     }
-    *ALL_LOADED.lock().unwrap() = wrapped;
+    *ALL_LOADED.lock().expect("the all loaded lock is never poisoned") = wrapped;
 }
 
 fn sprite(bytes: &[u8]) -> Gc<Sprite> {
@@ -153,15 +153,15 @@ impl SongLoader {
             total_songs: AtomicUsize::new(0),
             loaded_songs: AtomicUsize::new(0),
         });
-        *INSTANCE.write().unwrap() = Some(songs.clone());
+        *INSTANCE.write().expect("the songs lock is never poisoned") = Some(songs.clone());
         songs.refresh_songs(true);
     }
 
     pub fn dispose() {
-        let Some(songs) = INSTANCE.write().unwrap().take() else {
+        let Some(songs) = INSTANCE.write().expect("the songs lock is never poisoned").take() else {
             return;
         };
-        songs.collections.write().unwrap().loaded = Library::default();
+        songs.collections.write().expect("the collections lock is never poisoned").loaded = Library::default();
     }
 
     pub fn are_songs_loaded(&self) -> bool {
@@ -169,7 +169,7 @@ impl SongLoader {
     }
 
     pub fn are_songs_refreshing(&self) -> bool {
-        self.refreshes.lock().unwrap().running()
+        self.refreshes.lock().expect("the refreshes lock is never poisoned").running()
     }
 
     pub fn progress(&self) -> f32 {
@@ -193,11 +193,11 @@ impl SongLoader {
     }
 
     pub fn repository(&self) -> Gc<BeatmapLevelsRepository> {
-        self.repository.lock().unwrap().object.as_weak()
+        self.repository.lock().expect("the repository lock is never poisoned").object.as_weak()
     }
 
     pub fn with_repository<R>(&self, f: impl FnOnce(&mut Repository) -> R) -> R {
-        f(&mut self.repository.lock().unwrap())
+        f(&mut self.repository.lock().expect("the repository lock is never poisoned"))
     }
 
     /// `RefreshSongs`. A refresh asked for during another runs once that one
@@ -225,7 +225,7 @@ impl SongLoader {
         let mut next = Some(first);
         while let Some(refresh) = next {
             self.refresh_songs_internal(refresh.full);
-            next = self.refreshes.lock().unwrap().finish();
+            next = self.refreshes.lock().expect("the refreshes lock is never poisoned").finish();
             for done in refresh.done {
                 done.finish();
             }
@@ -242,7 +242,7 @@ impl SongLoader {
         let levels = find_all();
 
         if full {
-            self.collections.write().unwrap().loaded = Library::default();
+            self.collections.write().expect("the collections lock is never poisoned").loaded = Library::default();
         }
 
         let load_start = Instant::now();
@@ -262,10 +262,10 @@ impl SongLoader {
                 .flat_map(|worker| worker.join().expect("loading does not panic"))
                 .collect()
         });
-        self.collections.write().unwrap().loaded.extend(loaded);
+        self.collections.write().expect("the collections lock is never poisoned").loaded.extend(loaded);
 
         let (custom, wip): (Vec<Level>, Vec<Level>) = {
-            let collections = self.collections.read().unwrap();
+            let collections = self.collections.read().expect("the collections lock is never poisoned");
             let levels = |wip: bool| {
                 collections
                     .loaded
@@ -300,7 +300,7 @@ impl SongLoader {
         }
 
         {
-            let mut collections = self.collections.write().unwrap();
+            let mut collections = self.collections.write().expect("the collections lock is never poisoned");
             let published = collections
                 .loaded
                 .iter()
@@ -322,7 +322,7 @@ impl SongLoader {
     /// Loads levels from `queue` until it is empty. Those that fail are logged
     /// and left out.
     fn worker(&self, queue: &Mutex<std::collections::btree_map::IntoIter<PathBuf, bool>>) -> Vec<(PathBuf, Entry)> {
-        let next = || queue.lock().unwrap().next();
+        let next = || queue.lock().expect("the load queue lock is never poisoned").next();
         iter::from_fn(next)
             .filter_map(|(path, wip)| self.load(path, wip))
             .collect()
@@ -331,7 +331,7 @@ impl SongLoader {
     fn load(&self, path: PathBuf, wip: bool) -> Option<(PathBuf, Entry)> {
         let start = Instant::now();
         let existing = {
-            let collections = self.collections.read().unwrap();
+            let collections = self.collections.read().expect("the collections lock is never poisoned");
             collections.loaded.by_path(&path).map(|(_, entry)| entry.clone())
         };
         let result = match existing {
@@ -379,11 +379,11 @@ impl SongLoader {
             .map(|model| model._allLoadedBeatmapLevelsRepository)
             .unwrap_or_default();
         {
-            let mut all_loaded = ALL_LOADED.lock().unwrap();
+            let mut all_loaded = ALL_LOADED.lock().expect("the all loaded lock is never poisoned");
             if all_loaded.as_ref().is_none_or(|all| all.object.as_weak() != current) {
                 *all_loaded = Repository::wrap(current);
             }
-            let mut repository = self.repository.lock().unwrap();
+            let mut repository = self.repository.lock().expect("the repository lock is never poisoned");
             if let Some(all_loaded) = all_loaded.as_mut() {
                 for pack in repository.packs() {
                     all_loaded.remove_level_pack(pack);
@@ -397,8 +397,8 @@ impl SongLoader {
         invoke_on_main_thread(|| CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&()));
 
         {
-            let mut all_loaded = ALL_LOADED.lock().unwrap();
-            let mut repository = self.repository.lock().unwrap();
+            let mut all_loaded = ALL_LOADED.lock().expect("the all loaded lock is never poisoned");
+            let mut repository = self.repository.lock().expect("the repository lock is never poisoned");
             repository.fix_backing_dictionaries();
             if let Some(all_loaded) = all_loaded.as_mut() {
                 for pack in repository.packs() {
@@ -426,7 +426,7 @@ impl SongLoader {
     fn delete_song_internal(&self, path: &Path) {
         info!("Deleting song @ path {}", path.display());
         let found = {
-            let collections = self.collections.read().unwrap();
+            let collections = self.collections.read().expect("the collections lock is never poisoned");
             collections.loaded.by_path(path).map(|(_, entry)| entry.object.clone())
         };
         let Some(level) = found else {
@@ -444,7 +444,7 @@ impl SongLoader {
         {
             warn!("Error occurred during removal of {}: {err}", path.display());
         }
-        let removed = self.collections.write().unwrap().loaded.remove(path).is_some();
+        let removed = self.collections.write().expect("the collections lock is never poisoned").loaded.remove(path).is_some();
         if !removed {
             warn!("Failed to remove beatmap for {} from dictionary!", path.display());
         }
@@ -455,13 +455,13 @@ impl SongLoader {
 
     /// Levels that are not WIP first.
     pub fn all_levels(&self) -> Vec<Level> {
-        let collections = self.collections.read().unwrap();
+        let collections = self.collections.read().expect("the collections lock is never poisoned");
         collections.published.iter().map(|(_, entry)| entry.object.clone()).collect()
     }
 
     /// The level loaded from `path`, or else the published one there.
     pub fn level_by_path(&self, path: &Path) -> Option<Level> {
-        let collections = self.collections.read().unwrap();
+        let collections = self.collections.read().expect("the collections lock is never poisoned");
         collections
             .loaded
             .by_path(path)
@@ -471,17 +471,17 @@ impl SongLoader {
 
     /// Ignores case, as does [`SongLoader::level_by_hash`].
     pub fn level_by_id(&self, level_id: &str) -> Option<Level> {
-        let collections = self.collections.read().unwrap();
+        let collections = self.collections.read().expect("the collections lock is never poisoned");
         collections.published.by_id(level_id).map(|entry| entry.object.clone())
     }
 
     pub fn level_by_hash(&self, hash: &str) -> Option<Level> {
-        let collections = self.collections.read().unwrap();
+        let collections = self.collections.read().expect("the collections lock is never poisoned");
         collections.published.by_hash(hash).map(|entry| entry.object.clone())
     }
 
     pub fn level_by_function(&self, predicate: impl Fn(&Level) -> bool) -> Option<Level> {
-        let collections = self.collections.read().unwrap();
+        let collections = self.collections.read().expect("the collections lock is never poisoned");
         collections
             .published
             .iter()
