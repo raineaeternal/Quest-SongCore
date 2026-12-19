@@ -1,0 +1,74 @@
+[package]
+name = "songcore_core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+song_load_rs = { path = "../song_load_rs" }
+songcore_il2cpp = { path = "../songcore_il2cpp" }
+libc = "0.2"
+serde_json = "1"
+# Must match the spec in ../songcore/Cargo.toml exactly.
+quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
+    "il2cpp_v39",
+    "cache",
+    "flamingo",
+    "retour",
+] }
+
+[dependencies.bs_cordl]
+git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
+tag = "v4700.0.1"
+features = [
+    "AppStaticSettingsSO",
+    "AudioClipAsyncLoader",
+    "BeatmapBasicData",
+    "BeatmapCharacteristicCollection",
+    "BeatmapCharacteristicSO",
+    "BeatmapDifficultySerializedMethods",
+    "BeatmapKey",
+    "BeatmapLevel",
+    "BeatmapLevelColorSchemeSaveData",
+    "BeatmapLevelPack",
+    "BeatmapLevelSaveDataVersion4+AudioSaveData",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+AudioData",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+BeatmapAuthors",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+ColorScheme",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+DifficultyBeatmap",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+SongData",
+    "BeatmapLevelsModel",
+    "BeatmapLevelsRepository",
+    "BeatmapSaveDataVersion3+BasicEventData",
+    "BeatmapSaveDataVersion3+BeatmapSaveData",
+    "BeatmapSaveDataVersion3+BeatmapSaveDataItem",
+    "BeatmapSaveDataVersion3+ColorNoteData",
+    "BeatmapSaveDataVersion4+BeatIndex",
+    "BeatmapSaveDataVersion4+BeatmapBeatIndex",
+    "BeatmapSaveDataVersion4+BeatmapSaveData",
+    "BeatmapSaveDataVersion4+LightshowSaveData",
+    "BpmTimeProcessor",
+    "ColorScheme",
+    "EnvironmentInfoSO",
+    "EnvironmentName",
+    "EnvironmentType",
+    "EnvironmentsListModel",
+    "FileDifficultyBeatmap",
+    "FileSystemBeatmapLevelData",
+    "FileSystemPreviewMediaData",
+    "PlayerSaveData+ColorScheme",
+    "SpriteAsyncLoader",
+    "StandardLevelDetailViewController",
+    "StandardLevelInfoSaveData",
+    "StandardLevelInfoSaveData+DifficultyBeatmap",
+    "StandardLevelInfoSaveData+DifficultyBeatmapSet",
+    "System+Collections+Generic+Dictionary_2",
+    "System+Collections+Generic+List_1",
+    "System+Threading+Tasks+Task_1",
+    "Newtonsoft+Json+JsonConvert",
+    "UnityEngine+JsonUtility",
+    "UnityEngine+ScriptableObject",
+    "UnityEngine+Sprite",
+    "UnityEngine+Texture",
+    "UnityEngine+Texture2D",
+]
