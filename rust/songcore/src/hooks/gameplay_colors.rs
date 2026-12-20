@@ -7,7 +7,7 @@
 
 use bs_cordl::GlobalNamespace::ColorScheme;
 use bs_cordl::UnityEngine::Color;
-use log::{error, warn};
+use log::warn;
 use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject};
 
@@ -61,6 +61,7 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
         return Gc::null();
     };
     let Some(colors) = custom
+        .object
         .details
         .as_ref()
         .and_then(|details| details.difficulty(&info.serialized_name, key.difficulty.0))
@@ -154,7 +155,7 @@ fn gameplay_core_scene_setup_data_ctor(
     if !override_scheme.is_null() {
         color_scheme = override_scheme;
     }
-    if let Err(error) = gameplay_core_scene_setup_data_ctor.original(
+    gameplay_core_scene_setup_data_ctor.original(
         this,
         beatmap_key,
         beatmap_level,
@@ -173,7 +174,5 @@ fn gameplay_core_scene_setup_data_ctor(
         allow_null_beatmap_level_data,
         beatmap_levels_model,
         beatmap_level_data,
-    ) {
-        error!("GameplayCoreSceneSetupData..ctor threw: {error:?}");
-    }
+    );
 }

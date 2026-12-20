@@ -147,7 +147,7 @@ fn characteristic_c(info: &CharacteristicInfo) -> CharacteristicC {
     }
 }
 
-fn object<T: quest_hook::libil2cpp::Ref>(object: Gc<T>) -> *mut c_void {
+fn object<T>(object: Gc<T>) -> *mut c_void {
     object.get_pointer().cast_mut().cast()
 }
 
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn songcore_level_id(level: *const LevelHandle) -> Str {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_hash(level: *const LevelHandle) -> Str {
-    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::of(level.level.hash()))
+    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::of(songs::hash(&level.level)))
 }
 
 /// The text of the level's `Info.dat`.
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn songcore_level_hash(level: *const LevelHandle) -> Str {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_info(level: *const LevelHandle) -> Str {
-    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::new(&level.level.object.info))
+    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::of(&level.level.object.info))
 }
 
 /// # Safety
@@ -649,27 +649,27 @@ pub extern "C" fn songcore_all_levels(
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_custom_level_pack() -> *mut c_void {
     // SAFETY: as for `songcore_are_songs_loaded`.
-    unsafe { asked(|owner| bridge::sc_custom_level_pack(owner)) }.map_or(std::ptr::null_mut(), object)
+    object(unsafe { asked(|owner| bridge::sc_custom_level_pack(owner)) })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_custom_wip_level_pack() -> *mut c_void {
     // SAFETY: as above.
-    unsafe { asked(|owner| bridge::sc_custom_wip_level_pack(owner)) }.map_or(std::ptr::null_mut(), object)
+    object(unsafe { asked(|owner| bridge::sc_custom_wip_level_pack(owner)) })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut c_void {
     // SAFETY: as above.
-    unsafe { asked(|owner| bridge::sc_repository(owner)) }.map_or(std::ptr::null_mut(), object)
+    object(unsafe { asked(|owner| bridge::sc_repository(owner)) })
 }
 
 /// # Safety
 /// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const LevelHandle {
-    let path = Path::new(&String::from_utf8_lossy(unsafe { path.read() }).into_owned());
-    owned(songs::by_path_located(path))
+    let text = String::from_utf8_lossy(unsafe { path.read() }).into_owned();
+    owned(songs::by_path_located(Path::new(&text)))
 }
 
 /// # Safety

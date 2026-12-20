@@ -257,6 +257,13 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(text, length) }
 }
 
+/// What `OneSaberOverride` found for the level being set up.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_one_saber_override(active: bool, one_saber: bool) {
+    overrides::set_one_saber(active, one_saber);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_note_spawn_lines(level_is_custom: bool, show_lines: bool) {
     overrides::set_note_spawn_lines(level_is_custom, show_lines);
 }
@@ -457,7 +464,9 @@ pub unsafe extern "C" fn songcore_rs_on_play_button_disabling_mods_changed(
                 reason_length: info.reason.len(),
             })
             .collect();
-        let context = context;
+        // Name the wrapper whole: the closure must capture it, not its
+        // bare pointer field, which is neither `Send` nor `Sync`.
+        let context = &context;
         callback(context.0, mods.as_ptr(), mods.len());
     })
 }

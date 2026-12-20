@@ -1,7 +1,7 @@
 //! Applies a map's one saber override before the sabers are set up. The
 //! level's request itself lives in `crate::overrides`.
 
-use bs_cordl::GlobalNamespace::{SaberManager, SaberManager_InitData, SaberType};
+use bs_cordl::GlobalNamespace::{SaberManager, SaberManager_InitData};
 use log::error;
 use quest_hook::hook;
 use quest_hook::libil2cpp::write_barrier;

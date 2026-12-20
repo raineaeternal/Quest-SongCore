@@ -3,8 +3,8 @@
 use anyhow::{Result, anyhow};
 use log::error;
 use quest_hook::libil2cpp::{
-    Arguments, Gc, Il2CppArray, Il2CppClass, Il2CppException, Il2CppString, Il2CppType, Returned,
-    Type, write_barrier,
+    Arguments, Gc, Il2CppArray, Il2CppClass, Il2CppException, Il2CppObject, Il2CppString,
+    Il2CppType, Returned, Type, write_barrier,
 };
 
 pub type Strings = Gc<Il2CppArray<Gc<Il2CppString>>>;

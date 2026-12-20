@@ -6,9 +6,8 @@
 
 use std::ffi::c_void;
 
-use quest_hook::libil2cpp::Il2CppObject;
-
 use crate::bridge;
+use crate::Object;
 
 /// `Lapiz::Zenject::Location`.
 #[repr(i32)]
@@ -20,7 +19,7 @@ pub enum Location {
 }
 
 /// The `DiContainer` of the scene being installed.
-pub type Container = *mut Il2CppObject;
+pub type Container = Object;
 
 /// The SongCore classes Zenject constructs. Keep the order of the variants
 /// and of `sc_zenject_bind`'s switch in step.

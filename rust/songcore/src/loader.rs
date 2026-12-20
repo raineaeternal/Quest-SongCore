@@ -549,7 +549,6 @@ type Environments = SmallVec<[Gc<Il2CppString>; 4]>;
 
 /// The difficulties added so far.
 struct Difficulties<'a> {
-    loader: &'a Loader,
     folder: &'a Path,
     environments: &'a [Gc<Il2CppString>],
     /// Not null.
@@ -721,7 +720,6 @@ impl Loader {
         color_schemes: Gc<Il2CppArray<Gc<ColorScheme>>>,
     ) -> Result<Difficulties<'a>> {
         Ok(Difficulties {
-            loader: self,
             folder,
             environments,
             color_schemes,

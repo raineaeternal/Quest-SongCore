@@ -1,5 +1,5 @@
 [env]
-# rust/songcore/build.rs writes this for clangd, which looks in build.
+# rust/songcore_ui/build.rs writes this for clangd, which looks in build.
 SONGCORE_COMPILE_COMMANDS = { value = "build/compile_commands.json", relative = true }
 
 # For hint-mostly-unused, which Cargo.toml sets on bs_cordl.

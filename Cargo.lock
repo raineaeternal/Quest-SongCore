@@ -854,18 +854,31 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bs_cordl",
- "cc",
  "flamingo_rs",
  "log",
  "paper2_log",
- "qpm_package",
  "quest_hook",
  "regex",
- "scotland2_rs",
  "serde",
  "serde_json",
  "smallvec",
  "song_load_rs",
+]
+
+[[package]]
+name = "songcore_ui"
+version = "0.1.0"
+dependencies = [
+ "bs_cordl",
+ "cc",
+ "log",
+ "qpm_package",
+ "quest_hook",
+ "scotland2_rs",
+ "serde",
+ "serde_json",
+ "song_load_rs",
+ "songcore",
 ]
 
 [[package]]

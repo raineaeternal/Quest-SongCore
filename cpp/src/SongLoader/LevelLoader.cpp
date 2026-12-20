@@ -485,9 +485,9 @@ namespace SongCore::SongLoader {
                 );
                 if (fileDifficultyBeatmapsDict->ContainsKey(dictKey)) {
                     #ifdef THROW_ON_MISSING_DATA
-                        throw std::runtime_error(fmt::format("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serializedName, (int) difficulty));
+                        throw std::runtime_error(fmt::format("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serialized_name, (int) difficulty));
                     #else
-                        WARNING("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serializedName, (int) difficulty);
+                        WARNING("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serialized_name, (int) difficulty);
                         continue;
                     #endif
                 }
@@ -670,9 +670,9 @@ namespace SongCore::SongLoader {
             );
             if (fileDifficultyBeatmapsDict->ContainsKey(dictKey)) {
                 #ifdef THROW_ON_MISSING_DATA
-                    throw std::runtime_error(fmt::format("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serializedName, (int) difficulty));
+                    throw std::runtime_error(fmt::format("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serialized_name, (int) difficulty));
                 #else
-                    WARNING("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serializedName, (int) difficulty);
+                    WARNING("Duplicate characteristic/difficulty: {}/{}", characteristicInfo.serialized_name, (int) difficulty);
                     continue;
                 #endif
             }

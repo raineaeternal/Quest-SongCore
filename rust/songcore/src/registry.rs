@@ -178,7 +178,7 @@ fn safe<T: RefType>(object: Gc<T>) -> Option<SafePtr<T>> {
 fn clamp_icon(icon: Gc<Sprite>) {
     let mut icon = icon;
     if let Some(icon) = icon.as_mut()
-        && let Some(mut texture) = icon.get_texture().ok().flatten()
+        && let Some(mut texture) = icon.get_texture().ok()
         && let Some(texture) = texture.as_mut()
     {
         let _ = texture.set_wrapMode(TextureWrapMode::Clamp);
@@ -190,12 +190,11 @@ fn new_characteristic_so() -> Gc<BeatmapCharacteristicSO> {
     let Ok(mut so) = ScriptableObject::CreateInstance_1::<Gc<BeatmapCharacteristicSO>>() else {
         return Gc::null();
     };
-    if let Some(object) = so.as_mut().map(object) {
-        if let Some(flags) = call::<_, HideFlags, 0>(object, "get_hideFlags", ()) {
+    if let Some(object) = so.as_mut().map(object)
+        && let Some(flags) = call::<_, HideFlags, 0>(object, "get_hideFlags", ()) {
             let flags = HideFlags(flags.0 | HideFlags::DONT_UNLOAD_UNUSED_ASSET);
             let _: Option<()> = call(object, "set_hideFlags", (flags,));
         }
-    }
     so
 }
 

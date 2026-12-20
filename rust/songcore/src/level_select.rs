@@ -75,7 +75,7 @@ pub unsafe fn select(
                 .custom_level
                 .as_ref()
                 .is_some_and(|(_, level)| {
-                    level.difficulty_details(&name, key.difficulty.0).is_some()
+                    songs::difficulty_details(level, &name, key.difficulty.0).is_some()
                 })
         {
             selected.characteristic_name = Some(name);
