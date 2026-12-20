@@ -36,6 +36,10 @@
 
 #include "songcore.h"
 
+// The bindings' types and functions, visible however the mod is compiled;
+// see shared/common.h.
+#pragma GCC visibility push(default)
+
 namespace songcore {
 
 /// Ends a subscription and releases its callback. Safe while the event runs:
@@ -636,3 +640,5 @@ inline Subscription on_play_button_disabling_mods_changed(detail::DisablingModsC
 }
 
 } // namespace songcore
+
+#pragma GCC visibility pop

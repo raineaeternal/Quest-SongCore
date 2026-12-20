@@ -3,6 +3,9 @@
 #include "common.h"
 #include "levels.h"
 
+// Default visibility, however the mod is compiled; see shared/common.h.
+#pragma GCC visibility push(default)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -40,3 +43,5 @@ bool songcore_off_level_was_selected(uint64_t subscription);
 #ifdef __cplusplus
 }
 #endif
+
+#pragma GCC visibility pop
