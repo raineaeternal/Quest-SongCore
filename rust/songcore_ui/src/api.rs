@@ -9,14 +9,14 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::bridge;
-use crate::config::CONFIG;
-use crate::level_select::{self, LevelWasSelected};
-use crate::registry::{self, CharacteristicInfo, EventKind};
-use crate::registry::play_button::DisablingMod;
-use crate::songs::{self, Completion, Level};
-use crate::types::BeatmapKey;
-use crate::{Object, Str};
+use songcore_core::bridge;
+use songcore_core::config::CONFIG;
+use songcore_core::level_select::{self, LevelWasSelected};
+use songcore_core::registry::{self, CharacteristicInfo, EventKind};
+use songcore_core::registry::play_button::DisablingMod;
+use songcore_core::songs::{self, Completion, Level};
+use songcore_core::types::BeatmapKey;
+use songcore_core::{Object, Str};
 use quest_hook::libil2cpp::Gc;
 
 // Capabilities
@@ -218,7 +218,7 @@ pub extern "C" fn songcore_characteristic_by_value(
     user: *mut c_void,
 ) -> bool {
     visit_characteristic(
-        registry::registered_characteristic(crate::types::Characteristic(characteristic)),
+        registry::registered_characteristic(songcore_core::types::Characteristic(characteristic)),
         visit,
         user,
     )

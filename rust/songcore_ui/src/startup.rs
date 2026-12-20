@@ -9,12 +9,9 @@ use std::sync::LazyLock;
 use log::{info, warn};
 use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
 
-use crate::bridge::sc_install;
-use crate::config::{CONFIG, Config};
-use crate::{assets, bridge, hooks, loader, logging, registry, services};
-
-/// Keeps Android's gallery from showing covers.
-const NO_MEDIA: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/.nomedia";
+use songcore_core::bridge::sc_install;
+use songcore_core::config::{CONFIG, Config};
+use songcore_core::{assets, bridge, hooks, loader, logging, registry, services};
 
 /// Called early while the game starts.
 #[unsafe(no_mangle)]
@@ -103,12 +100,5 @@ fn prepare_folders(config: &Config) {
 
     for folder in [false, true].map(|wip| config.preferred_level_path(wip)) {
         warn("create", folder, fs::create_dir_all(folder));
-    }
-
-    let no_media = Path::new(NO_MEDIA);
-    if !no_media.exists() {
-        let parent = no_media.parent().expect("the file is in a folder");
-        let created = fs::create_dir_all(parent).and_then(|()| fs::write(no_media, "\0"));
-        warn("create", no_media, created);
     }
 }
