@@ -25,7 +25,6 @@ use bs_cordl::GlobalNamespace::{
     FileSystemPreviewMediaData, GameplayType, PlayerSaveData_ColorScheme, SpriteAsyncLoader,
     StandardLevelInfoSaveData, StandardLevelInfoSaveData_DifficultyBeatmap,
 };
-use bs_cordl::Newtonsoft::Json::JsonConvert;
 use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
 use bs_cordl::UnityEngine::{Color, JsonUtility};
@@ -47,7 +46,7 @@ use crate::bridge::{
 };
 use crate::characteristics;
 use crate::config::CONFIG;
-use crate::utils::{Class, ExceptionText, Strings};
+use crate::utils::{Class, ExceptionText, Strings, call_static, cast};
 
 const CACHE_FILE: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
@@ -313,8 +312,19 @@ fn parse_v3(info: &str) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
 /// Parses a V4 Info.dat into a `CustomBeatmapLevelSaveDataV4`.
 fn parse_v4(info: &str) -> Result<NonNullGc<BeatmapLevelSaveData>> {
     let json = Il2CppString::new(info);
-    let data = JsonConvert::DeserializeObject_Il2CppString3::<Gc<BeatmapLevelSaveData>>(json)
-        .exception_text()?;
+    // `JsonConvert.DeserializeObject(string, Type)`, by name: bs_cordl's
+    // `JsonConvert` feature alone pulls in about 200 Newtonsoft types.
+    let ty = <BeatmapLevelSaveData as quest_hook::libil2cpp::Type>::class()
+        .ty()
+        .reflection_object();
+    let data: Gc<quest_hook::libil2cpp::Il2CppObject> = call_static(
+        "Newtonsoft.Json",
+        "JsonConvert",
+        "DeserializeObject",
+        (json, Gc::from(ty as *const _)),
+    )
+    .context("JsonConvert.DeserializeObject failed")?;
+    let data: Gc<BeatmapLevelSaveData> = cast(data);
     ensure!(!data.is_null(), "save data is null");
     NonNullGc::new(unsafe { sc_custom_save_data_v4(data, json) }).context("custom save data is null")
 }
