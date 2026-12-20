@@ -68,8 +68,8 @@ C++ is thin: read the level, call `songcore_rs_*`, raise the event.
 
 `rust/songcore_ui` starts Zenject: `rust/songcore/src/services.rs` says which service
 goes in which location and in what order, because Zenject constructs, initializes and
-ticks in binding order, and `zenject.rs` runs that over `sc_zenject_install` and
-`sc_zenject_bind`. A bind names the C++ class by a tag in the `sc_service` enum, whose
+ticks in binding order. `zenject.rs` installs through lapiz_rs, which links lapiz
+itself, and binds through `sc_zenject_bind`. A bind names the C++ class by a tag in the `sc_service` enum, whose
 order `zenject::Service` mirrors: keep the two in step.
 
 ## Public API

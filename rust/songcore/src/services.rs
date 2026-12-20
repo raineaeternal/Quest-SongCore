@@ -1,12 +1,20 @@
 //! The Zenject bindings that `main.cpp` and `UI/Register.cpp` used to make,
 //! in the order they made them, now that only the classes are still C++.
 
+use lapiz_rs::Zenjector;
+use log::error;
+
 use crate::zenject::{self, Container, Location, Service};
 
-pub fn install() {
-    zenject::install(Location::App, bind_app);
-    zenject::install(Location::Menu, bind_menu);
-    zenject::install(Location::GameCore, bind_game_core);
+/// `id` and `version` are the ones the mod gives scotland2.
+pub fn install(id: &str, version: &str) {
+    let zenjector = match Zenjector::get(id, version, 0) {
+        Ok(zenjector) => zenjector,
+        Err(e) => return error!("Cannot get the zenjector: {e}"),
+    };
+    zenject::install(zenjector, Location::APP, bind_app);
+    zenject::install(zenjector, Location::MENU, bind_menu);
+    zenject::install(zenjector, Location::GAME_CORE, bind_game_core);
 }
 
 /// Capabilities and the play button are module state now, so the classes the

@@ -23,6 +23,7 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
+lapiz_rs = { git = "https://github.com/bsq-ports/lapiz_rs.git" }
 
 # Sends `log` to paper2, which build.rs links.
 [target.'cfg(target_os = "android")'.dependencies]

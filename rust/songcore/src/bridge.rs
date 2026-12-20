@@ -101,13 +101,7 @@ unsafe extern "C" {
     pub fn sc_are_songs_loaded(owner: Gc<RuntimeSongLoader>) -> bool;
     pub fn sc_load_progress(owner: Gc<RuntimeSongLoader>) -> f32;
 
-    // lapiz, see `zenject`. `location` is a `Lapiz::Zenject::Location`, and
-    // `service` one of `zenject::Service`.
-    pub fn sc_zenject_install(
-        location: i32,
-        install: extern "C" fn(context: *mut std::ffi::c_void, container: Gc<DiContainer>),
-        context: *mut std::ffi::c_void,
-    );
+    // See `zenject`. `service` is one of `zenject::Service`.
     pub fn sc_zenject_bind(container: Gc<DiContainer>, service: i32);
 
     // `BSML::MainThreadScheduler`, see `main_thread`.

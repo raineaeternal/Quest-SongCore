@@ -36,7 +36,7 @@ pub extern "C" fn late_load() {
 
     // The C++ service classes, then the characteristics that need the game's
     // collection, which the C++ LevelLoader passes on.
-    services::install();
+    services::install(env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
     register_default_characteristics();
 
     info!("SongCore loaded and initialized.");

@@ -366,6 +366,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "lapiz_rs"
+version = "0.1.0"
+source = "git+https://github.com/bsq-ports/lapiz_rs.git#fd84af58254b3bbbf008eec318dfc9b5bf72be14"
+dependencies = [
+ "bindgen",
+ "cc",
+ "lapiz_rs_macros",
+ "libil2cpp 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
+ "serde_json",
+]
+
+[[package]]
+name = "lapiz_rs_macros"
+version = "0.1.0"
+source = "git+https://github.com/bsq-ports/lapiz_rs.git#fd84af58254b3bbbf008eec318dfc9b5bf72be14"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -380,13 +403,26 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "libil2cpp"
 version = "0.1.0"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+dependencies = [
+ "bindgen",
+ "libloading 0.9.1",
+ "paste",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
+ "quest_hook_proc_macros 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "libil2cpp"
+version = "0.1.0"
 source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
 dependencies = [
  "bindgen",
  "libloading 0.9.1",
  "paste",
  "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
- "quest_hook_proc_macros",
+ "quest_hook_proc_macros 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
  "thiserror 2.0.21",
 ]
 
@@ -583,9 +619,20 @@ source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c
 dependencies = [
  "cfg-if",
  "hook_backend",
- "libil2cpp",
- "quest_hook_proc_macros",
+ "libil2cpp 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
+ "quest_hook_proc_macros 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "quest_hook_proc_macros"
+version = "0.1.0"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -855,6 +902,7 @@ dependencies = [
  "anyhow",
  "bs_cordl",
  "flamingo_rs",
+ "lapiz_rs",
  "log",
  "paper2_log",
  "quest_hook",

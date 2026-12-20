@@ -1,24 +1,19 @@
-//! lapiz's `Zenjector::Install` with a callback, from Rust.
+//! lapiz's `Zenjector::Install` with a callback, through lapiz_rs.
 //!
 //! The classes stay C++ custom types, so `bind` names them by a tag that
 //! `cpp/src/RustBridge.cpp` maps back to the C++ type. Only the locations and
 //! the binding order, which used to be in `main.cpp`, are decided here.
 
-use std::ffi::c_void;
+use std::ptr;
 
 use bs_cordl::Zenject::DiContainer;
+use lapiz_rs::Zenjector;
+use log::error;
 use quest_hook::libil2cpp::Gc;
 
 use crate::bridge;
 
-/// `Lapiz::Zenject::Location`.
-#[repr(i32)]
-#[derive(Clone, Copy)]
-pub enum Location {
-    App = 1,
-    Menu = 2,
-    GameCore = 64,
-}
+pub use lapiz_rs::Location;
 
 /// The `DiContainer` of the scene being installed.
 pub type Container = Gc<DiContainer>;
@@ -43,16 +38,17 @@ pub enum Service {
     OneSaberOverride,
 }
 
-extern "C" fn call_install(context: *mut c_void, container: Container) {
-    // SAFETY: `install` passes a `fn(Container)` as the context.
-    let function: fn(Container) = unsafe { std::mem::transmute(context) };
-    function(container);
-}
-
 /// Calls `function` with each `DiContainer` at `location` while its scene
 /// installs.
-pub fn install(location: Location, function: fn(Container)) {
-    unsafe { bridge::sc_zenject_install(location as i32, call_install, function as *mut c_void) }
+pub fn install(zenjector: Zenjector, location: Location, function: fn(Container)) {
+    // lapiz_rs and bs_cordl each declare `Zenject.DiContainer`; the object is
+    // the same.
+    let installed = zenjector.install(location, move |container| {
+        function(Gc::from(ptr::from_mut(container).cast::<DiContainer>()))
+    });
+    if let Err(e) = installed {
+        error!("Cannot install the bindings for {location:?}: {e}");
+    }
 }
 
 /// `BindInterfacesAndSelfTo(service).AsSingle().NonLazy()`.
