@@ -2,6 +2,9 @@
 
 #include "common.h"
 
+// Default visibility, however the mod is compiled; see shared/common.h.
+#pragma GCC visibility push(default)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -37,3 +40,5 @@ songcore_beatmap_level_data* songcore_level_beatmap_level_data(songcore_level co
 #ifdef __cplusplus
 }
 #endif
+
+#pragma GCC visibility pop

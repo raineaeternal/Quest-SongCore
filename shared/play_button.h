@@ -2,6 +2,9 @@
 
 #include "common.h"
 
+// Default visibility, however the mod is compiled; see shared/common.h.
+#pragma GCC visibility push(default)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -22,3 +25,5 @@ bool songcore_off_play_button_disabling_mods_changed(uint64_t subscription);
 #ifdef __cplusplus
 }
 #endif
+
+#pragma GCC visibility pop

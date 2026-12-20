@@ -10,3 +10,8 @@
 #include "levels.h"
 #include "loading.h"
 #include "level_select.h"
+
+// Default visibility, however the mod is compiled; see shared/common.h.
+#pragma GCC visibility push(default)
+
+#pragma GCC visibility pop

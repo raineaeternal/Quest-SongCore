@@ -1,7 +1,24 @@
 #pragma once
 
 // Types shared by SongCore's C ABI. Keep in sync with rust/songcore/src/api.rs.
-//
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+#include <string_view>
+#endif
+
+// These headers declare what libsongcore.so exports. A mod compiled with
+// -fvisibility=hidden would make its references to them hidden too, and a
+// hidden reference cannot bind to the library's exported definition. The
+// declarations say default explicitly, so the flag costs nothing.
+#pragma GCC visibility push(default)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // il2cpp objects cross as one of these, each a pointer to the class its name
 // says. C++ casts it to the bs-cordl type; C passes it straight through.
 typedef struct songcore_il2cpp_string songcore_il2cpp_string; // System.String
@@ -14,17 +31,6 @@ typedef struct songcore_characteristic_so songcore_characteristic_so; // Beatmap
 //
 // Events return a subscription handle, never 0. They can run on any thread
 // unless stated otherwise.
-
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-#ifdef __cplusplus
-#include <string_view>
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Text is UTF-8 and not null-terminated. Passed in, it is read during the
 // call. Passed out, it is valid until the call or the callback returns,
@@ -51,3 +57,5 @@ typedef void (*songcore_visit_str)(void* user, SongCoreStr value);
 #ifdef __cplusplus
 }
 #endif
+
+#pragma GCC visibility pop
