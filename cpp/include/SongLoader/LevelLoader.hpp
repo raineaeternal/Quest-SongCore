@@ -2,7 +2,6 @@
 
 #include "custom-types/macros.hpp"
 #include "../CustomJSONData.hpp"
-#include "../Characteristics.hpp"
 #include "CustomBeatmapLevel.hpp"
 
 #include "GlobalNamespace/EnvironmentInfoSO.hpp"
@@ -12,6 +11,7 @@
 #include "GlobalNamespace/BeatmapCharacteristicCollection.hpp"
 #include "GlobalNamespace/AdditionalContentModel.hpp"
 #include "GlobalNamespace/EnvironmentsListModel.hpp"
+#include "GlobalNamespace/AppStaticSettingsSO.hpp"
 #include "GlobalNamespace/ColorScheme.hpp"
 #include "GlobalNamespace/FileSystemPreviewMediaData.hpp"
 #include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
@@ -27,13 +27,12 @@
 struct songcore_rs_loader;
 
 DECLARE_CLASS_CODEGEN(SongCore::SongLoader, LevelLoader, System::Object) {
-    DECLARE_CTOR(ctor, GlobalNamespace::SpriteAsyncLoader* spriteAsyncLoader, GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::IAdditionalContentModel* additionalContentModel, GlobalNamespace::EnvironmentsListModel* environmentsListModel, SongCore::Characteristics* characteristics);
+    DECLARE_CTOR(ctor, GlobalNamespace::SpriteAsyncLoader* spriteAsyncLoader, GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::IAdditionalContentModel* additionalContentModel, GlobalNamespace::EnvironmentsListModel* environmentsListModel, GlobalNamespace::AppStaticSettingsSO* appStaticSettings);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::SpriteAsyncLoader*, _spriteAsyncLoader);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::BeatmapCharacteristicCollection*, _beatmapCharacteristicCollection);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::AdditionalContentModel*, _additionalContentModel);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::EnvironmentsListModel*, _environmentsListModel);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::AudioClipAsyncLoader*, _clipLoader);
-    DECLARE_INSTANCE_FIELD_PRIVATE(SongCore::Characteristics*, _characteristics);
 
     // Implemented in Rust, and only take il2cpp types, so Rust mods can call them through
     // il2cpp. There they are overloads named like the C++ ones below, the quoted name here.

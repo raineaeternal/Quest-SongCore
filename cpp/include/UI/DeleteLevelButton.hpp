@@ -42,5 +42,5 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object
         std::future<void> _songDeleteFuture;
         void UpdateButtonState();
 
-        void LevelWasSelected(LevelSelect::LevelWasSelectedEventArgs const& eventArgs);
+        void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);
 };

@@ -34,7 +34,7 @@ namespace SongCore::SongLoader {
         using SongDict = ::System::Collections::Concurrent::ConcurrentDictionary_2<StringW, CustomBeatmapLevel*>;
     }
 
-    using SongDict [[deprecated("SongCore no longer keeps its levels in one. Use SongCore::API::Loading::GetLevels, GetCustomLevels or GetCustomWIPLevels instead")]] = Internal::SongDict;
+    using SongDict [[deprecated("SongCore no longer keeps its levels in one. Use the C ABI, songcore_all_levels, instead")]] = Internal::SongDict;
 
     struct RuntimeSongLoaderBridge;
 }
@@ -87,12 +87,12 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         __declspec(property(get = get_WIPSongPath)) std::filesystem::path WIPSongPath;
 
         /// @brief Returns the custom level dictionary
-        [[deprecated("A copy, and changing it does nothing. Use SongCore::API::Loading::GetCustomLevels instead")]]
+        [[deprecated("A copy, and changing it does nothing. Use the C ABI, songcore_all_levels, instead")]]
         Internal::SongDict* get_customLevels() const { return _customLevels; };
         __declspec(property(get = get_customLevels)) SongLoader::Internal::SongDict* CustomLevels;
 
         /// @brief Returns the custom wip level dictionary
-        [[deprecated("A copy, and changing it does nothing. Use SongCore::API::Loading::GetCustomWIPLevels instead")]]
+        [[deprecated("A copy, and changing it does nothing. Use the C ABI, songcore_all_levels, instead")]]
         Internal::SongDict* get_customWIPLevels() const { return _customWIPLevels; };
         __declspec(property(get = get_customWIPLevels)) SongLoader::Internal::SongDict* CustomWIPLevels;
 
@@ -137,7 +137,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         __declspec(property(get=get_LoadedSongs)) size_t LoadedSongs;
 
         /// @brief provides access into a span of all loaded levels
-        [[deprecated("A copy that the next refresh frees. Use SongCore::API::Loading::GetLevels instead")]]
+        [[deprecated("A copy that the next refresh frees. Use GetAllLevels instead")]]
         std::span<CustomBeatmapLevel* const> get_AllLevels() const { return _allLoadedLevels; };
         __declspec(property(get=get_AllLevels)) std::span<CustomBeatmapLevel* const> AllLevels;
 
@@ -174,6 +174,9 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         /// @brief gets a level by a search function
         /// @return nullptr if level not found
         CustomBeatmapLevel* GetLevelByFunction(std::function<bool(CustomBeatmapLevel*)> searchFunction);
+
+        /// @brief every loaded level, the non-WIP ones first, as the C ABI hands them
+        static std::vector<SongCore::SongLoader::CustomBeatmapLevel*> GetAllLevels();
 
         /// @brief gets the environment info with environmentName, or default if not found
         /// @param environmentName the name to look for

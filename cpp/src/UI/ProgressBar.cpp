@@ -1,4 +1,3 @@
-#include "SongCore.hpp"
 #include "UI/ProgressBar.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
@@ -138,7 +137,7 @@ namespace SongCore::UI {
         _loadingBar->color = UnityEngine::Color(1, 1, 1, 0.5f);
 
         if (_runtimeSongLoader->AreSongsLoaded) {
-            RuntimeSongLoaderOnSongLoaded(SongCore::API::Loading::GetLevels());
+            RuntimeSongLoaderOnSongLoaded(RuntimeSongLoader::GetAllLevels());
         } else if (_runtimeSongLoader->AreSongsRefreshing) {
             RuntimeSongLoaderOnSongRefresh();
         }

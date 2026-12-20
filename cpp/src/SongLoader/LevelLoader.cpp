@@ -5,7 +5,6 @@
 #include "SongLoader/SaveDataFactory.hpp"
 #include "BeatmapLevelSaveDataVersion4/AudioSaveData.hpp"
 #include "BeatmapLevelSaveDataVersion4/BeatmapLevelSaveData.hpp"
-#include "Characteristics.hpp"
 #include "CustomJSONData.hpp"
 #include "GlobalNamespace/ColorScheme.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
@@ -113,18 +112,19 @@ namespace SongCore::SongLoader {
         }
     };
 
-    void LevelLoader::ctor(GlobalNamespace::SpriteAsyncLoader* spriteAsyncLoader, GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::IAdditionalContentModel* additionalContentModel, GlobalNamespace::EnvironmentsListModel* environmentsListModel, SongCore::Characteristics* characteristics) {
+    void LevelLoader::ctor(GlobalNamespace::SpriteAsyncLoader* spriteAsyncLoader, GlobalNamespace::BeatmapCharacteristicCollection* beatmapCharacteristicCollection, GlobalNamespace::IAdditionalContentModel* additionalContentModel, GlobalNamespace::EnvironmentsListModel* environmentsListModel, GlobalNamespace::AppStaticSettingsSO* appStaticSettings) {
         INVOKE_CTOR();
         _spriteAsyncLoader = spriteAsyncLoader;
         _beatmapCharacteristicCollection = beatmapCharacteristicCollection;
         _additionalContentModel = i2c::try_cast<GlobalNamespace::AdditionalContentModel*>(additionalContentModel);
         _environmentsListModel = environmentsListModel;
         _clipLoader = GlobalNamespace::AudioClipAsyncLoader::CreateDefault();
-        _characteristics = characteristics;
+        // Rust owns the characteristics, see rust/songcore/src/characteristics.rs.
+        songcore_rs_characteristics_init(beatmapCharacteristicCollection, appStaticSettings);
     }
 
     songcore_rs_loader LevelLoader::RustLoader() {
-        return {_spriteAsyncLoader, _clipLoader, _environmentsListModel, _characteristics};
+        return {_spriteAsyncLoader, _clipLoader, _environmentsListModel};
     }
 
     CustomBeatmapLevel* LevelLoader::LoadLevel(StringW levelPath, bool wip) {
@@ -442,8 +442,9 @@ namespace SongCore::SongLoader {
         bool saveDataHadEnvNames = saveData->environmentNames.size() > 0;
 
         for (auto beatmapSet : saveData->difficultyBeatmapSets) {
-            auto characteristicInfoOpt = _characteristics->GetCharacteristicBySerializedName(static_cast<std::string>(beatmapSet->beatmapCharacteristicName));
-            if (!characteristicInfoOpt) {
+            auto characteristicName = static_cast<std::string>(beatmapSet->beatmapCharacteristicName);
+            songcore_rs_characteristic_info characteristicInfo;
+            if (!songcore_rs_characteristic_by_serialized_name(characteristicName.data(), characteristicName.size(), &characteristicInfo)) {
                 #ifdef THROW_ON_MISSING_DATA
                     throw std::runtime_error(fmt::format("Got null characteristic for characteristic name {}", beatmapSet->beatmapCharacteristicName));
                 #else
@@ -451,7 +452,6 @@ namespace SongCore::SongLoader {
                     continue;
                 #endif
             }
-            auto const& characteristicInfo = *characteristicInfoOpt;
 
             for (auto difficultyBeatmap : beatmapSet->difficultyBeatmaps) {
                 GlobalNamespace::BeatmapDifficulty difficulty;
@@ -480,7 +480,7 @@ namespace SongCore::SongLoader {
                 }
 
                 auto const dictKey = CharacteristicDifficultyPair(
-                    GlobalNamespace::BeatmapCharacteristic(characteristicInfo.sortingOrder),
+                    GlobalNamespace::BeatmapCharacteristic(characteristicInfo.sorting_order),
                     difficulty
                 );
                 if (fileDifficultyBeatmapsDict->ContainsKey(dictKey)) {
@@ -502,7 +502,7 @@ namespace SongCore::SongLoader {
                 );
 
                 // if we have env names, use the idx, otherwise use whether the char had rotation (no rot means use default env, otherwise use rotation env)
-                int envNameIndex = saveDataHadEnvNames ? difficultyBeatmap->environmentNameIdx : characteristicInfo.containsRotationEvents ? 1 : 0;
+                int envNameIndex = saveDataHadEnvNames ? difficultyBeatmap->environmentNameIdx : characteristicInfo.contains_rotation_events ? 1 : 0;
                 if (envNameIndex < 0 || static_cast<std::size_t>(envNameIndex) >= environmentNames.size()) {
                     throw std::out_of_range(fmt::format("Environment index {} is out of range for {} environments", envNameIndex, environmentNames.size()));
                 }
@@ -615,8 +615,9 @@ namespace SongCore::SongLoader {
         }
 
         for (auto diffBeatmap : saveData->difficultyBeatmaps) {
-            auto characteristicInfoOpt = _characteristics->GetCharacteristicBySerializedName(static_cast<std::string>(diffBeatmap->characteristic));
-            if (!characteristicInfoOpt) {
+            auto characteristicName = static_cast<std::string>(diffBeatmap->characteristic);
+            songcore_rs_characteristic_info characteristicInfo;
+            if (!songcore_rs_characteristic_by_serialized_name(characteristicName.data(), characteristicName.size(), &characteristicInfo)) {
                 WARNING("Got null characteristic for characteristic name {}, skipping...", diffBeatmap->characteristic);
                 #ifdef THROW_ON_MISSING_DATA
                     throw std::runtime_error(fmt::format("Got null characteristic for characteristic name {}", diffBeatmap->characteristic));
@@ -624,7 +625,6 @@ namespace SongCore::SongLoader {
                     continue;
                 #endif
             }
-            auto const& characteristicInfo = *characteristicInfoOpt;
 
             GlobalNamespace::BeatmapDifficulty difficulty;
             auto parseSuccess = GlobalNamespace::BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(
@@ -665,7 +665,7 @@ namespace SongCore::SongLoader {
             }
 
             auto const dictKey = CharacteristicDifficultyPair(
-                GlobalNamespace::BeatmapCharacteristic(characteristicInfo.sortingOrder),
+                GlobalNamespace::BeatmapCharacteristic(characteristicInfo.sorting_order),
                 difficulty
             );
             if (fileDifficultyBeatmapsDict->ContainsKey(dictKey)) {

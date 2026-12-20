@@ -1,12 +1,11 @@
 // The C++ side of rust/songcore/src/songs.rs, which finds, loads, deletes and
-// looks up the levels. This has the Zenject object, the level packs, the events, and
-// the copies of the levels that the public API hands out.
+// looks up the levels and runs the public events. This has the Zenject object,
+// the level packs, and the copies the game and the C++ getters read.
 
 #include "SongLoader/RuntimeSongLoader.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
-#include "SongCore.hpp"
 #include "Utils/Guard.hpp"
 #include "songcore_bridge.h"
 #include "songcore_rs.h"
@@ -25,15 +24,15 @@ DEFINE_TYPE(SongCore::SongLoader, RuntimeSongLoader);
 namespace SongCore::SongLoader {
     RuntimeSongLoader* RuntimeSongLoader::_instance = nullptr;
 
-    // Runs the loader's own event and the API's on the main thread, and waits for them.
+    // Runs the loader's own event on the main thread, and waits for it. The
+    // public events are Rust's, which it runs around the bridge calls.
     template <typename... TArgs>
-    static void InvokeEvent(unordered_event_callback<TArgs...> const& own, unordered_event_callback<TArgs...> const& api, std::type_identity_t<TArgs>... args) {
+    static void InvokeEvent(unordered_event_callback<TArgs...> const& event, std::type_identity_t<TArgs>... args) {
         // Shared, because the waiting thread may go on before set_value has returned.
         auto ran = std::make_shared<std::promise<void>>();
         auto future = ran->get_future();
         BSML::MainThreadScheduler::Schedule([&, ran] {
-            Guard("A song event handler", [&] { own.invoke(args...); });
-            Guard("A song event handler", [&] { api.invoke(args...); });
+            Guard("A song event handler", [&] { event.invoke(args...); });
             ran->set_value();
         });
         future.wait();
@@ -117,7 +116,8 @@ namespace SongCore::SongLoader {
         _customBeatmapLevelsRepository->AddLevelPack(_customLevelPack);
         _customBeatmapLevelsRepository->AddLevelPack(_customWIPLevelPack);
 
-        InvokeEvent(CustomLevelPacksWillRefresh, API::Loading::GetCustomLevelPacksWillRefreshEvent(), _customBeatmapLevelsRepository);
+        InvokeEvent(CustomLevelPacksWillRefresh, _customBeatmapLevelsRepository);
+        songcore_rs_packs_will_refresh(_customBeatmapLevelsRepository);
 
         _customBeatmapLevelsRepository->FixBackingDictionaries();
 
@@ -127,7 +127,8 @@ namespace SongCore::SongLoader {
 
         allLoaded->FixBackingDictionaries();
 
-        InvokeEvent(CustomLevelPacksRefreshed, API::Loading::GetCustomLevelPacksRefreshedEvent(), _customBeatmapLevelsRepository);
+        songcore_rs_packs_refreshed(_customBeatmapLevelsRepository);
+        InvokeEvent(CustomLevelPacksRefreshed, _customBeatmapLevelsRepository);
     }
 
     CustomBeatmapLevel* RuntimeSongLoader::GetLevelByPath(std::filesystem::path const& levelPath) {
@@ -142,18 +143,47 @@ namespace SongCore::SongLoader {
         return static_cast<CustomBeatmapLevel*>(songcore_rs_song_by_hash(hash.data(), hash.size()));
     }
 
+    namespace {
+        struct Search {
+            std::function<bool(CustomBeatmapLevel*)>& function;
+            CustomBeatmapLevel* found = nullptr;
+        };
+
+        void SearchSink(void* context, void* level, bool) {
+            auto& search = *static_cast<Search*>(context);
+            auto candidate = static_cast<CustomBeatmapLevel*>(level);
+            if (!search.found && search.function(candidate)) search.found = candidate;
+        }
+
+        void PathSink(void* context, char const* path) {
+            *static_cast<std::filesystem::path*>(context) = path;
+        }
+    }
+
     CustomBeatmapLevel* RuntimeSongLoader::GetLevelByFunction(std::function<bool(CustomBeatmapLevel*)> searchFunction) {
-        auto levels = API::Loading::GetLevels();
-        auto level = std::ranges::find_if(levels, searchFunction);
-        return level == levels.end() ? nullptr : *level;
+        Search search{searchFunction};
+        songcore_rs_songs_get(SearchSink, &search);
+        return search.found;
+    }
+
+    std::vector<CustomBeatmapLevel*> RuntimeSongLoader::GetAllLevels() {
+        std::vector<CustomBeatmapLevel*> levels;
+        songcore_rs_songs_get([](void* context, void* level, bool) {
+            static_cast<std::vector<CustomBeatmapLevel*>*>(context)->push_back(static_cast<CustomBeatmapLevel*>(level));
+        }, &levels);
+        return levels;
     }
 
     std::filesystem::path RuntimeSongLoader::get_SongPath() const {
-        return SongCore::API::Loading::GetPreferredCustomLevelPath();
+        std::filesystem::path path;
+        songcore_rs_level_path_preferred(false, PathSink, &path);
+        return path;
     }
 
     std::filesystem::path RuntimeSongLoader::get_WIPSongPath() const {
-        return SongCore::API::Loading::GetPreferredCustomWIPLevelPath();
+        std::filesystem::path path;
+        songcore_rs_level_path_preferred(true, PathSink, &path);
+        return path;
     }
 
     std::string_view RuntimeSongLoader::GetHashFromLevelID(std::string_view levelid) {
@@ -171,7 +201,7 @@ namespace SongCore::SongLoader {
     // What Rust calls, with access to the loader's fields.
     struct RuntimeSongLoaderBridge {
         static void WillRefresh(RuntimeSongLoader* self) {
-            InvokeEvent(self->SongsWillRefresh, API::Loading::GetSongsWillRefreshEvent());
+            InvokeEvent(self->SongsWillRefresh);
             self->_areSongsLoaded = false;
             self->_loadedSongs = 0;
         }
@@ -203,19 +233,19 @@ namespace SongCore::SongLoader {
             self->_allLoadedLevels = std::move(levels);
 
             self->RefreshLevelPacks();
-            InvokeEvent(self->SongsLoaded, API::Loading::GetSongsLoadedEvent(), self->_allLoadedLevels);
+            InvokeEvent(self->SongsLoaded, self->_allLoadedLevels);
             self->_areSongsLoaded = true;
         }
 
         static void WillBeDeleted(RuntimeSongLoader* self, sc_song const& song) {
-            InvokeEvent(self->SongWillBeDeleted, API::Loading::GetSongWillBeDeletedEvent(), static_cast<CustomBeatmapLevel*>(song.level));
+            InvokeEvent(self->SongWillBeDeleted, static_cast<CustomBeatmapLevel*>(song.level));
         }
 
         // The packs and _allLoadedLevels keep the level until the next refresh.
         static void Deleted(RuntimeSongLoader* self, sc_song const& song) {
             auto copy = song.wip ? self->_customWIPLevels : self->_customLevels;
             copy->System_Collections_Generic_IDictionary_TKey_TValue__Remove(StringW(std::string_view(song.path, song.path_length)));
-            InvokeEvent(self->SongDeleted, API::Loading::GetSongDeletedEvent());
+            InvokeEvent(self->SongDeleted);
         }
     };
 }
@@ -246,5 +276,33 @@ void sc_song_will_be_deleted(void* owner, sc_song const* song) {
 
 void sc_song_deleted(void* owner, sc_song const* song) {
     Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::Deleted(static_cast<RuntimeSongLoader*>(owner), *song); });
+}
+
+void sc_refresh_level_packs(void* owner) {
+    Guard("Refreshing the level packs", [&] { static_cast<RuntimeSongLoader*>(owner)->RefreshLevelPacks(); });
+}
+
+void* sc_custom_level_pack(void* owner) {
+    return static_cast<RuntimeSongLoader*>(owner)->get_CustomLevelPack();
+}
+
+void* sc_custom_wip_level_pack(void* owner) {
+    return static_cast<RuntimeSongLoader*>(owner)->get_CustomWIPLevelPack();
+}
+
+void* sc_repository(void* owner) {
+    return static_cast<RuntimeSongLoader*>(owner)->get_CustomBeatmapLevelsRepository();
+}
+
+bool sc_are_songs_refreshing(void* owner) {
+    return static_cast<RuntimeSongLoader*>(owner)->get_AreSongsRefreshing();
+}
+
+bool sc_are_songs_loaded(void* owner) {
+    return static_cast<RuntimeSongLoader*>(owner)->get_AreSongsLoaded();
+}
+
+float sc_load_progress(void* owner) {
+    return static_cast<RuntimeSongLoader*>(owner)->get_Progress();
 }
 }
