@@ -14,10 +14,10 @@ use bs_cordl::GlobalNamespace::{
 };
 use bs_cordl::System::Collections::Generic::List_1;
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppClass};
+use quest_hook::libil2cpp::{Gc, Il2CppClass, Type};
 
 use crate::types::{NoteLineLayer, reinterpret};
-use crate::utils::{self, list_items};
+use crate::utils::{self, elements, list_items};
 
 pub fn install() {
     install!(handle_all_notes_and_sliders_did_finish_time_slice,);
@@ -74,7 +74,7 @@ fn handle_all_notes_and_sliders_did_finish_time_slice(
     _next_time_slice_time: f32,
 ) {
     let columns: Vec<Gc<List_1<Gc<NoteData>>>> =
-        list_items(this._notesInColumnsReusableProcessingListOfLists);
+        elements(this._notesInColumnsReusableProcessingListOfLists);
     for mut column in columns.iter().copied() {
         if let Some(column) = column.as_mut() {
             let _ = column.Clear();

@@ -146,11 +146,9 @@ fn add(info: CharacteristicInfo) {
     let so = info.so();
     if !so.is_null()
         && let Some(map) = service.collection._beatmapCharacteristicsBySerializedName.as_mut()
-    {
-        if let Err(error) = map.Add(string(name), so) {
+        && let Err(error) = map.Add(string(name), so) {
             error!("Failed to add characteristic {name} to the collection: {error:?}");
         }
-    }
     service.enabled.push(info);
 }
 

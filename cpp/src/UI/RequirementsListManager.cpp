@@ -12,6 +12,8 @@
 #include "bsml/BSML.hpp"
 #include "bsml/Helpers/delegates.hpp"
 
+#include <string_view>
+
 DEFINE_TYPE(SongCore::UI, RequirementsListManager);
 
 static inline UnityEngine::Vector3 operator*(UnityEngine::Vector3 vec, float v) {
@@ -236,9 +238,9 @@ namespace SongCore::UI {
         for (auto& mod : disablingMods) {
             static auto NoReason = ConstString("No reason given");
             auto cell = GetCellInfo();
-            cell->text = StringW({mod.mod_id, mod.mod_id_length});
+            cell->text = StringW(std::string_view(mod.mod_id, mod.mod_id_length));
             cell->icon = _iconCache->WarningIcon;
-            cell->subText = mod.reason_length == 0 ? NoReason : StringW({mod.reason, mod.reason_length});
+            cell->subText = mod.reason_length == 0 ? NoReason : StringW(std::string_view(mod.reason, mod.reason_length));
             _disablingModInfoCells.push_back(cell);
         }
     }

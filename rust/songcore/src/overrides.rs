@@ -16,7 +16,7 @@ static NOTE_SPAWN_LINES: AtomicU8 = AtomicU8::new(1 << 1);
 /// The saber count the level forces, or `None` if it does not say.
 pub fn one_saber() -> Option<bool> {
     let state = ONE_SABER.load(Ordering::Relaxed);
-    (state & 1 != 0).then(|| state & 2 != 0)
+    (state & 1 != 0).then_some(state & 2 != 0)
 }
 
 /// Whether the current level is custom, and whether to show its rotation

@@ -23,8 +23,7 @@
 #include "hooking.hpp"
 #include "logging.hpp"
 
-#include "beatsaber-hook/find.hpp"
-#include "beatsaber-hook/functions.hpp"
+#include "beatsaber-hook/api.hpp"
 #include "custom-types/register.hpp"
 #include "bsml/BSML.hpp"
 #include "bsml/BSML-Lite/Creation/Image.hpp"
@@ -43,6 +42,9 @@
 
 using namespace SongCore::CustomJSONData;
 using SongCore::SongLoader::CustomBeatmapLevel;
+
+// The thread that ran `sc_install`, for `sc_is_main_thread`.
+static std::thread::id mainThreadId;
 
 extern "C" {
 void* sc_custom_save_data_v3(void* data, Il2CppString* json) {
@@ -109,11 +111,16 @@ void sc_zenject_install(int32_t location, void (*install)(void* context, Il2CppO
     });
 }
 
+}
+
+namespace {
 template <typename Service>
 void Bind(Zenject::DiContainer* container) {
     container->BindInterfacesAndSelfTo<Service*>()->AsSingle()->NonLazy();
 }
+}
 
+extern "C" {
 void sc_zenject_bind(Il2CppObject* container, int32_t service) {
     // The order is sc_service's, see rust/songcore/src/zenject.rs.
     using namespace SongCore;
@@ -132,11 +139,9 @@ void sc_zenject_bind(Il2CppObject* container, int32_t service) {
         case SC_SERVICE_LEVEL_SELECT: Bind<LevelSelect>(diContainer); break;
         case SC_SERVICE_ROTATION_SPAWN_LINES_OVERRIDE: Bind<Overrides::RotationSpawnLinesOverride>(diContainer); break;
         case SC_SERVICE_ONE_SABER_OVERRIDE: Bind<Overrides::OneSaberOverride>(diContainer); break;
-        default: WARN("Unknown service to bind: {}", service); break;
+        default: WARNING("Unknown service to bind: {}", service); break;
     }
 }
-
-static std::thread::id mainThreadId;
 
 bool sc_is_main_thread() {
     return std::this_thread::get_id() == mainThreadId;

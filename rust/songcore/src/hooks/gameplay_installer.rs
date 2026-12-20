@@ -36,9 +36,9 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
         };
         (
             setup.beatmapLevel,
-            setup.beatmapKey.gameplayType.clone(),
-            setup.beatmapKey.characteristic.clone(),
-            setup.beatmapKey.difficulty.clone(),
+            setup.beatmapKey.gameplayType,
+            setup.beatmapKey.characteristic,
+            setup.beatmapKey.difficulty,
         )
     };
     // The container is a property of the installer base, MonoInstallerBase.
@@ -74,9 +74,7 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
     // Bind the level itself, as PC SongCore's BindBeatmapLevelHook did.
     if let Ok(mut binder) = container.Bind_0::<Gc<BeatmapLevel>>()
         && let Ok(mut scope) = binder.FromInstance(level)
-    {
-        if let Err(error) = scope.AsSingle() {
+        && let Err(error) = scope.AsSingle() {
             error!("Binding the BeatmapLevel threw: {error:?}");
         }
-    }
 }

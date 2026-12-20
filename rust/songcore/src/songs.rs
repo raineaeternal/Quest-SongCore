@@ -49,23 +49,22 @@ pub struct Loaded {
 pub type LevelObject = Arc<Loaded>;
 pub type Level = library::Level<LevelObject>;
 
-impl Level {
-    /// The hash in the level's ID, empty for a level without one.
-    pub fn hash(&self) -> &str {
-        library::hash_from_level_id(&self.id)
-    }
+/// The hash in a level's ID, empty for a level without one.
+pub fn hash(level: &Level) -> &str {
+    library::hash_from_level_id(&level.id)
+}
 
-    /// The `Info.dat` custom data for one characteristic and difficulty.
-    pub fn difficulty_details(
-        &self,
-        characteristic_name: &str,
-        difficulty: i32,
-    ) -> Option<&DifficultyDetails> {
-        self.object
-            .details
-            .as_ref()?
-            .difficulty(characteristic_name, difficulty)
-    }
+/// The `Info.dat` custom data for one characteristic and difficulty.
+pub fn difficulty_details<'a>(
+    level: &'a Level,
+    characteristic_name: &str,
+    difficulty: i32,
+) -> Option<&'a DifficultyDetails> {
+    level
+        .object
+        .details
+        .as_ref()?
+        .difficulty(characteristic_name, difficulty)
 }
 
 /// The C++ `CustomBeatmapLevelsRepository`, passed to the pack events as the
@@ -157,7 +156,7 @@ pub fn host(host: Host) {
 /// Loads new levels in the background, or all of them again if `full`. While a
 /// refresh is running, this queues another.
 pub fn refresh(host: Host, full: bool, done: Done) {
-    host(host.clone());
+    crate::songs::host(host.clone());
     REFRESHING.store(true, Ordering::Relaxed);
     let done = move || {
         REFRESHING.store(are_songs_refreshing_again(), Ordering::Relaxed);
@@ -334,11 +333,11 @@ pub fn refresh_level_packs() {
 /// What `RuntimeSongLoader::RefreshLevelPacks` reports at its two steps, on
 /// the main thread, as the C++ ran them.
 pub fn packs_will_refresh(repository: Repository) {
-    main_thread::run_and_wait(|| CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&repository));
+    main_thread::run_and_wait(move || CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&repository));
 }
 
 pub fn packs_refreshed(repository: Repository) {
-    main_thread::run_and_wait(|| CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&repository));
+    main_thread::run_and_wait(move || CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&repository));
 }
 
 fn run(first: Refresh<Host, Done>) {
@@ -484,7 +483,8 @@ fn load(loader: &Loader, path: &Path, wip: bool) -> Option<Level> {
 fn publish(host: &Host) {
     // Not locked during the calls, because event handlers look levels up.
     let levels = located_all();
-    main_thread::run_and_wait(|| SONGS_LOADED.invoke(&levels));
+    let sent = levels.clone();
+    main_thread::run_and_wait(move || SONGS_LOADED.invoke(&sent));
     let songs: Vec<_> = levels
         .iter()
         .map(|(path, level)| CSong::new(path, level.wip, level.object.object.as_weak()))
@@ -510,7 +510,8 @@ fn delete_now(owner: &SafePtr<Il2CppObject>, path: &Path) {
     };
     info!("Deleting {}", path.display());
 
-    main_thread::run_and_wait(|| SONG_WILL_BE_DELETED.invoke(&(path.clone(), level.clone())));
+    let deleted = (path.clone(), level.clone());
+    main_thread::run_and_wait(move || SONG_WILL_BE_DELETED.invoke(&deleted));
     let song = CSong::new(&path, level.wip, level.object.object.as_weak());
     // SAFETY: `owner`, `path` and `level` outlive both calls.
     unsafe { sc_song_will_be_deleted(owner.as_weak(), &song) };

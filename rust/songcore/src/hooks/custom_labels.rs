@@ -15,13 +15,13 @@ use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
 use bs_cordl::System::Nullable_1;
 use log::{error, info};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppClass, Il2CppString};
+use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString};
 
 use crate::bridge;
 use crate::characteristics;
 use crate::songs::{self, Level};
 use crate::types::{BeatmapKey, Characteristic, Difficulty, reinterpret};
-use crate::utils::{self, call_static, list_items, read_or_empty, string};
+use crate::utils::{call_static, list_items, read_or_empty, string};
 
 pub fn install() {
     install!(set_content, handle_characteristic_selected,);
@@ -91,11 +91,11 @@ fn handle_characteristic_selected(
 }
 
 fn set_characteristic_labels(
-    control: Gc<BeatmapCharacteristicSegmentedControlController>,
+    mut control: Gc<BeatmapCharacteristicSegmentedControlController>,
     level_path: &Path,
     level: &Level,
 ) {
-    let Some(details) = level.details.as_ref() else {
+    let Some(details) = level.object.details.as_ref() else {
         return;
     };
     let Some(control) = control.as_mut() else {
@@ -150,9 +150,7 @@ fn set_characteristic_labels(
     if !success {
         return;
     }
-    let Some(mut segmented) = control._segmentedControl else {
-        return;
-    };
+    let mut segmented = control._segmentedControl;
     let Some(segmented) = segmented.as_mut() else {
         return;
     };
@@ -164,11 +162,11 @@ fn set_characteristic_labels(
 }
 
 fn set_difficulty_labels(
-    control: Gc<BeatmapDifficultySegmentedControlController>,
+    mut control: Gc<BeatmapDifficultySegmentedControlController>,
     level: &Level,
     key: &BeatmapKey,
 ) {
-    let Some(details) = level.details.as_ref() else {
+    let Some(details) = level.object.details.as_ref() else {
         return;
     };
     let Some(control) = control.as_mut() else {
@@ -209,9 +207,7 @@ fn set_difficulty_labels(
     if !success {
         return;
     }
-    let Some(mut segmented) = control._difficultySegmentedControl else {
-        return;
-    };
+    let mut segmented = control._difficultySegmentedControl;
     let Some(segmented) = segmented.as_mut() else {
         return;
     };

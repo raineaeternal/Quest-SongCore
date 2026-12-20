@@ -28,6 +28,21 @@ pub struct LevelFiles<'a> {
     pub difficulties: DifficultyList<'a>,
 }
 
+/// The game enables both color overrides when migrating schemes from before 4.0.1.
+pub fn has_legacy_color_overrides(version: &str) -> bool {
+    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?$")
+            .expect("the pattern is valid")
+    });
+    let Some(version) = VERSION.captures(version) else {
+        return false;
+    };
+    let numbers = version.iter().skip(1).flatten();
+    let numbers: Result<SmallVec<[i32; 4]>, _> =
+        numbers.map(|number| number.as_str().parse()).collect();
+    numbers.is_ok_and(|numbers| numbers[..] < [4, 0, 1][..])
+}
+
 impl LevelFiles<'_> {
     /// Whether an Info.dat is V4 or later. One without a readable version is not.
     ///
@@ -142,5 +157,25 @@ mod tests {
         }
         // Cutting at 50 bytes must not split a character.
         assert!(!LevelFiles::is_v4(&"é".repeat(40).replacen('é', "x", 1)));
+    }
+
+    #[test]
+    fn legacy_color_override_versions() {
+        for version in ["4.0", "4.0.0", "4.0.0.9", "3.9.9", "2.0.0"] {
+            assert!(has_legacy_color_overrides(version), "{version}");
+        }
+        for version in [
+            "",
+            "4",
+            "4.0.1",
+            "4.1",
+            "4.0.0.",
+            "-1.0",
+            "+3.0",
+            "4.0.0.0.0",
+            "4.0.0b",
+        ] {
+            assert!(!has_legacy_color_overrides(version), "{version}");
+        }
     }
 }

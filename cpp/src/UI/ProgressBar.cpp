@@ -137,7 +137,7 @@ namespace SongCore::UI {
         _loadingBar->color = UnityEngine::Color(1, 1, 1, 0.5f);
 
         if (_runtimeSongLoader->AreSongsLoaded) {
-            RuntimeSongLoaderOnSongLoaded(RuntimeSongLoader::GetAllLevels());
+            RuntimeSongLoaderOnSongLoaded(SongLoader::RuntimeSongLoader::GetAllLevels());
         } else if (_runtimeSongLoader->AreSongsRefreshing) {
             RuntimeSongLoaderOnSongRefresh();
         }
