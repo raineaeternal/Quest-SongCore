@@ -7,9 +7,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
-use bs_cordl::GlobalNamespace::StandardLevelInfoSaveData;
+use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelsRepository, StandardLevelInfoSaveData};
 use log::{error, info, warn};
-use quest_hook::libil2cpp::{Gc, Il2CppObject, SafePtr};
+use quest_hook::libil2cpp::{Gc, SafePtr};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
@@ -18,7 +18,7 @@ use songcore_core::config::{CONFIG, Config};
 use songcore_core::loader::{self, CACHE, LevelInfo, Loader};
 use songcore_core::overrides;
 use songcore_core::registry;
-use songcore_core::songs::{self, Done, Host, Level};
+use songcore_core::songs::{self, Done, Host, Level, RuntimeSongLoader};
 use songcore_core::types::BeatmapKey;
 use songcore_core::{characteristics, level_select};
 
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn songcore_rs_load_level(
     loader: *const Loader,
     level: *const c_char,
     wip: bool,
-) -> *mut Il2CppObject {
+) -> *mut BeatmapLevel {
     let level = unsafe { path(level) };
     loader::or_log(
         level,
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn songcore_rs_load_level_v3(
     folder: *const c_char,
     wip: bool,
     save_data: Gc<StandardLevelInfoSaveData>,
-) -> *mut Il2CppObject {
+) -> *mut BeatmapLevel {
     let folder = unsafe { path(folder) };
     let source = BeatmapSource::Directory(folder.to_owned());
     let info = LevelInfo::read(&source);
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn songcore_rs_load_level_v4(
     folder: *const c_char,
     wip: bool,
     save_data: Gc<BeatmapLevelSaveData>,
-) -> *mut Il2CppObject {
+) -> *mut BeatmapLevel {
     let folder = unsafe { path(folder) };
     let source = BeatmapSource::Directory(folder.to_owned());
     let info = LevelInfo::read(&source);
@@ -291,7 +291,7 @@ unsafe fn on_done(callback: DoneCallback, context: *mut c_void) -> Done {
 /// `loader` alive, and `done` callable once with `context` from any thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_songs_refresh(
-    owner: Gc<Il2CppObject>,
+    owner: Gc<RuntimeSongLoader>,
     loader: *const Loader,
     full: bool,
     done: DoneCallback,
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn songcore_rs_songs_refresh(
 /// `path` must be NUL-terminated, the rest is as `songcore_rs_songs_refresh`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_song_delete(
-    owner: Gc<Il2CppObject>,
+    owner: Gc<RuntimeSongLoader>,
     path: *const c_char,
     done: DoneCallback,
     context: *mut c_void,
@@ -322,7 +322,7 @@ pub extern "C" fn songcore_rs_songs_clear() {
     songs::clear();
 }
 
-type SongSink = extern "C" fn(context: *mut c_void, level: Gc<Il2CppObject>, wip: bool);
+type SongSink = extern "C" fn(context: *mut c_void, level: Gc<BeatmapLevel>, wip: bool);
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
@@ -331,21 +331,21 @@ pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
     }
 }
 
-fn object(level: Option<Level>) -> Gc<Il2CppObject> {
+fn object(level: Option<Level>) -> Gc<BeatmapLevel> {
     level.map_or(Gc::null(), |level| level.object.object.as_weak())
 }
 
 /// # Safety
 /// `path` must be NUL-terminated.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_song_by_path(path: *const c_char) -> Gc<Il2CppObject> {
+pub unsafe extern "C" fn songcore_rs_song_by_path(path: *const c_char) -> Gc<BeatmapLevel> {
     object(songs::by_path(unsafe { self::path(path) }))
 }
 
 /// # Safety
 /// `id` must point to `length` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_song_by_id(id: *const u8, length: usize) -> Gc<Il2CppObject> {
+pub unsafe extern "C" fn songcore_rs_song_by_id(id: *const u8, length: usize) -> Gc<BeatmapLevel> {
     let id = str::from_utf8(unsafe { bytes(id, length) });
     object(id.ok().and_then(songs::by_id))
 }
@@ -356,7 +356,7 @@ pub unsafe extern "C" fn songcore_rs_song_by_id(id: *const u8, length: usize) ->
 pub unsafe extern "C" fn songcore_rs_song_by_hash(
     hash: *const u8,
     length: usize,
-) -> Gc<Il2CppObject> {
+) -> Gc<BeatmapLevel> {
     let hash = str::from_utf8(unsafe { bytes(hash, length) });
     object(hash.ok().and_then(songs::by_hash))
 }
@@ -390,14 +390,14 @@ pub unsafe extern "C" fn songcore_rs_level_selected(
 /// # Safety
 /// `repository` is a live `CustomBeatmapLevelsRepository` for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_packs_will_refresh(repository: *mut Il2CppObject) {
+pub unsafe extern "C" fn songcore_rs_packs_will_refresh(repository: Gc<BeatmapLevelsRepository>) {
     songs::packs_will_refresh(songs::Repository(repository));
 }
 
 /// # Safety
 /// As `songcore_rs_packs_will_refresh`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_packs_refreshed(repository: *mut Il2CppObject) {
+pub unsafe extern "C" fn songcore_rs_packs_refreshed(repository: Gc<BeatmapLevelsRepository>) {
     songs::packs_refreshed(songs::Repository(repository));
 }
 

@@ -41,6 +41,7 @@ features = [
     "BeatmapCharacteristicCollection",
     "BeatmapLevel",
     "BeatmapLevelPack",
+    "BeatmapLevelsRepository",
     "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
     "StandardLevelInfoSaveData",
 ]

@@ -26,11 +26,6 @@ mod zenject;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use quest_hook::libil2cpp::{Gc, Il2CppObject};
-
-/// A managed object across the bridge, where `bs_cordl` has no type for it.
-pub type Object = Gc<Il2CppObject>;
-
 /// What `LevelSelect.cpp` used to hand the events, and what the C ABI hands
 /// mods: a UTF-8 text and its length. Read it before the callback returns.
 #[repr(C)]

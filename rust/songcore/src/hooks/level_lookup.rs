@@ -12,7 +12,7 @@ use bs_cordl::System::Threading::CancellationToken;
 use bs_cordl::System::Threading::Tasks::Task_1;
 use log::{error, warn};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppObject, Il2CppString};
+use quest_hook::libil2cpp::{Gc, Il2CppString};
 
 use crate::bridge::sc_custom_level_data;
 use crate::hooks::{completed_task, custom_id};
@@ -30,7 +30,7 @@ pub fn install() {
 const CUSTOM_PREFIX: &str = "custom_level_";
 
 /// The game object of the level with this id.
-fn level_object(id: &str) -> Option<Gc<Il2CppObject>> {
+fn level_object(id: &str) -> Option<Gc<BeatmapLevel>> {
     let level = songs::by_id(id)?;
     Some(level.object.object.as_weak())
 }
@@ -47,12 +47,10 @@ fn not_found() -> LoadBeatmapLevelDataResult {
 }
 
 /// The data `level` was loaded with. Null unless it is a custom level.
-fn level_data(level: Gc<Il2CppObject>) -> Gc<IBeatmapLevelData> {
+fn level_data(level: Gc<BeatmapLevel>) -> Gc<IBeatmapLevelData> {
     // SAFETY: the shim takes and returns live il2cpp objects, and hands back
     // what the level already held.
     unsafe { sc_custom_level_data(level) }
-        .cast()
-        .unwrap_or(Gc::null())
 }
 
 #[hook("", "BeatmapLevelsRepository", "GetBeatmapLevelById")]
@@ -65,9 +63,7 @@ fn get_level_by_id(
     if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
         return result;
     }
-    level_object(&level_id.to_string_lossy())
-        .and_then(|level| level.cast().ok())
-        .unwrap_or(result)
+    level_object(&level_id.to_string_lossy()).unwrap_or(result)
 }
 
 #[hook("", "BeatmapLevelsModel", "GetBeatmapLevel")]
@@ -80,9 +76,7 @@ fn get_level(
     if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
         return result;
     }
-    level_object(&level_id.to_string_lossy())
-        .and_then(|level| level.cast().ok())
-        .unwrap_or(result)
+    level_object(&level_id.to_string_lossy()).unwrap_or(result)
 }
 
 #[hook("", "BeatmapLevelsModel", "CheckBeatmapLevelDataExistsAsync")]

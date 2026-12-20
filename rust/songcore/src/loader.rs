@@ -20,7 +20,7 @@ use bs_cordl::BeatmapSaveDataVersion3::BeatmapSaveData as BeatmapSaveDataV3;
 use bs_cordl::BeatmapSaveDataVersion4::{BeatmapSaveData as BeatmapSaveDataV4, LightshowSaveData};
 use bs_cordl::GlobalNamespace::{
     AudioClipAsyncLoader, BeatmapBasicData, BeatmapCharacteristic, BeatmapDifficulty,
-    BeatmapDifficultySerializedMethods, BpmTimeProcessor, ColorScheme, EnvironmentName,
+    BeatmapDifficultySerializedMethods, BeatmapLevel, BpmTimeProcessor, ColorScheme, EnvironmentName,
     EnvironmentType, EnvironmentsListModel, FileDifficultyBeatmap, FileSystemBeatmapLevelData,
     FileSystemPreviewMediaData, GameplayType, PlayerSaveData_ColorScheme, SpriteAsyncLoader,
     StandardLevelInfoSaveData, StandardLevelInfoSaveData_DifficultyBeatmap,
@@ -31,7 +31,7 @@ use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
 use bs_cordl::UnityEngine::{Color, JsonUtility};
 use log::{error, warn};
 use quest_hook::libil2cpp::{
-    Argument, ByRefMut, Gc, Il2CppArray, Il2CppObject, Il2CppString, Returned,
+    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, Returned,
     unsafe_impl_value_type, write_barrier,
 };
 use smallvec::{SmallVec, smallvec};
@@ -84,7 +84,7 @@ pub struct LoadedLevel {
     /// Has the level's files, for the game to open by path.
     pub folder: PathBuf,
     /// A `CustomBeatmapLevel`.
-    pub object: Gc<Il2CppObject>,
+    pub object: Gc<BeatmapLevel>,
     /// The parts of the `Info.dat` that the C ABI hands to mods.
     pub info: LevelInfo,
 }
@@ -145,7 +145,7 @@ struct DifficultyKey {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct BasicDataKey {
+pub struct BasicDataKey {
     gameplay: i32,
     characteristic: i32,
     difficulty: i32,
@@ -164,7 +164,7 @@ unsafe_impl_value_type!(in quest_hook::libil2cpp for BasicDataKey => "System"."V
 });
 
 type Beatmaps = Dictionary_2<DifficultyKey, Gc<FileDifficultyBeatmap>>;
-type BasicData = Dictionary_2<BasicDataKey, Gc<BeatmapBasicData>>;
+pub type BasicData = Dictionary_2<BasicDataKey, Gc<BeatmapBasicData>>;
 
 // Files
 
@@ -866,7 +866,7 @@ impl Loader {
             preview_duration: data._previewDuration,
             duration,
             preview: self.preview(folder, data._coverImageFilename, data._songFilename)?,
-            basic_data: Gc::new(difficulties.basic_data.get_pointer_mut().cast()),
+            basic_data: difficulties.basic_data,
         })?;
         Ok(LoadedLevel {
             id,
@@ -964,7 +964,7 @@ impl Loader {
             preview_duration: data.audio.previewDuration,
             duration,
             preview: self.preview(folder, data.coverImageFilename, preview_song)?,
-            basic_data: Gc::new(difficulties.basic_data.get_pointer_mut().cast()),
+            basic_data: difficulties.basic_data,
         })?;
         Ok(LoadedLevel {
             id,
@@ -975,7 +975,7 @@ impl Loader {
     }
 }
 
-fn new_level(mut args: LevelArgs) -> Result<Gc<Il2CppObject>> {
+fn new_level(mut args: LevelArgs) -> Result<Gc<BeatmapLevel>> {
     for string in [
         &mut args.song_name,
         &mut args.song_sub_name,
