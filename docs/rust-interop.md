@@ -4,16 +4,17 @@
 
 | Path | Contents |
 | --- | --- |
-| `cpp` | The C++ that Rust needs: mod entry points, the bridge and its headers. |
+| `cpp` | The C++ that stays C++: the `custom-types` classes, their UI, the bridge and its headers. |
 | `shared` | The public C ABI, one header per area. Its path is part of the published package. |
 | `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
-| `rust/songcore_il2cpp` | Bridge bindings and custom class descriptions. |
-| `rust/songcore_core` | Level loader, song loader, characteristics, capabilities, play button and level select. |
-| `rust/songcore_ui` | The UI: buttons, modals, progress bar, icons and pack navigation. |
-| `rust/songcore` | Hooks, Zenject services, the C ABI, entry points, and the one static library that links the rest. |
-| `rust/songcore.cmake` | Builds the Rust library, links it into the mod and exports the C ABI. |
-| `rust/exports.map` | The symbols the mod exports: `setup`, `late_load` and `songcore_*`. |
-| `cpp/src/RustBridge.cpp` | What has only a C++ interface: `custom-types` and BSML. |
+| `rust/songcore` | The Rust core: level loader, song loader, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
+| `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |
+
+The library is `songcore`, so `songcore_ui` names the core crate
+`songcore_core` in its code. rustc exports every `no_mangle` name it links,
+so the C ABI and the modloader entries need no export map; the
+`songcore_rs_*` and `sc_*` names are mod-internal and visible only because
+of that.
 
 ## Reference
 
@@ -33,7 +34,8 @@ hook final; a hook that must be final calls `flamingo_rs` itself.
 
 ## `bs_cordl`
 
-`rust/songcore/Cargo.toml` takes the bindings from
+`rust/songcore/Cargo.toml` takes the bindings (almost all of them;
+`rust/songcore_ui/Cargo.toml` names the handful the C ABI hands out) from
 [bs-cordl-rust](https://github.com/QuestPackageManager/bs-cordl-rust). The tag there picks the
 game version, and Cargo fetches it.
 
@@ -44,38 +46,36 @@ hooks on the same method. PC builds use `retour`. The note spawn lines hook call
 - The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
   with no `rev` in either, so that Cargo builds one copy. It also needs
   `default-features = false` and `il2cpp_v39`.
-- Each class a hook names needs its feature in `rust/songcore/Cargo.toml`.
+- Each class a crate names needs its feature in that crate's `Cargo.toml`.
 
 ## Custom types and BSML
 
-`custom-types` builds classes from abstract registrators, so `RustBridge.cpp` implements
-those once from data Rust passes in. A Rust class needs no C++ of its own. BSML stays a
-C++ library with a small function in the bridge for each thing Rust needs from it.
-
-The bridge supports classes deriving from `System.Object`, reference fields, and methods
-that take references, `int` or `bool` and return nothing, a `bool` or a reference. Add an
-invoker in `rust/songcore_il2cpp/src/class.rs` for any other shape.
-
-Rules:
+Rust creates no game classes. What the game must see as a SongCore class, or what needs a
+BSML layout, stays a `custom-types` class in `cpp`, and Rust drives it through
+`cpp/src/RustBridge.cpp`: a small `sc_*` function per thing Rust needs, and one
+`sc_zenject_bind` per C++ service. The state those classes show lives in Rust, so their
+C++ is thin: read the level, call `songcore_rs_*`, raise the event.
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
-- Store references with `sc_store_reference`, which applies the write barrier.
-- Rust classes register with `register_now` at `late_load`, after `main.cpp` runs
-  `custom_types::Register::AutoRegister` and `BSML::Init`.
-- Do not hold a state lock across `bsml::parse`. BSML calls back into the host class.
+- Store references through `utils::store`, which applies the write barrier.
+- `custom_types::Register::AutoRegister` and `BSML::Init` run in `sc_install`, from
+  `rust/songcore_ui/src/startup.rs`. The C++ hooks install there too, so BSML is up when
+  they run.
+- Do not hold a state lock across a bridge call into UI code. BSML calls back.
 
 ## Services
 
-`rust/songcore/src/services.rs` registers one Zenject class per location:
-`SongCore.AppService`, `SongCore.MenuService` and `SongCore.GameCoreService`. Each runs
-the parts of the C++ services it replaces in the C++ binding order, because Zenject
-constructs, initializes and ticks in binding order.
+`rust/songcore_ui` starts Zenject: `rust/songcore/src/services.rs` says which service
+goes in which location and in what order, because Zenject constructs, initializes and
+ticks in binding order, and `zenject.rs` runs that over `sc_zenject_install` and
+`sc_zenject_bind`. A bind names the C++ class by a tag in the `sc_service` enum, whose
+order `zenject::Service` mirrors: keep the two in step.
 
 ## Public API
 
 The headers in `shared/` are a C ABI. They replace the C++ `SongCore::API` headers, so mods
-that used those headers must move to them. `rust/songcore/src/api.rs` implements them. Keep
+that used those headers must move to them. `rust/songcore_ui/src/api.rs` implements them. Keep
 the headers and that file the same.
 
 | Header | Contents |
@@ -102,15 +102,20 @@ Each header includes what it needs, so a mod can include only the headers it use
 
 ## Port status
 
-Everything on `main` is ported. Nothing that uses il2cpp has run on a headset yet.
+Everything on `main` is ported except what a C++ custom type or BSML forces to stay C++:
+the level and pack classes, their repository, the `RuntimeSongLoader` copies of the
+events, the UI views, and the hooks that hand those out (`cpp/src/Hooks`). The rest of
+the C++ is the bridge. Nothing that uses il2cpp has run on a headset yet.
 
 ## Building and checking
 
 The mod needs, besides the usual `qpm2` setup:
 
 - the nightly toolchain in `rust/rust-toolchain.toml`,
-- `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs` and
-  quest-hook-rs,
+- `cargo ndk` for `qpm2 s build`, which builds `-p songcore_ui` and leaves the library
+  for `scripts/strip.py`,
+- `qpm2` on `PATH`, or `QPM2_PATH` set to it, for the build scripts of `flamingo_rs`,
+  quest-hook-rs and `rust/songcore_ui/build.rs`,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
 ```sh
