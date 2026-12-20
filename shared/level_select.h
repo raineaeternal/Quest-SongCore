@@ -11,8 +11,7 @@ extern "C" {
 typedef struct {
     int32_t characteristic;
     int32_t difficulty;
-    // System.String
-    void* level_id;
+    songcore_il2cpp_string* level_id;
     int32_t gameplay_type;
 } songcore_beatmap_key;
 
@@ -22,10 +21,9 @@ typedef struct {
     songcore_str level_id;
     // Empty when the level has no hash.
     songcore_str hash;
-    // BeatmapLevelPack. Can be null in the favourites and search views.
-    void* level_pack;
-    // BeatmapLevel
-    void* beatmap_level;
+    // Can be null in the favourites and search views.
+    songcore_beatmap_level_pack* level_pack;
+    songcore_beatmap_level* beatmap_level;
     songcore_beatmap_key beatmap_key;
     // Null when the level is not custom.
     songcore_level const* custom_level;

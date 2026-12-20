@@ -7,7 +7,15 @@
 // callback returns, except the strings of a held songcore_level, which are
 // valid while the level is held.
 //
-// il2cpp objects are passed as void*: an Il2CppObject*, or the named type.
+// il2cpp objects cross as one of these, each a pointer to the class its name
+// says. C++ casts it to the bs-cordl type; C passes it straight through.
+typedef struct songcore_il2cpp_string songcore_il2cpp_string; // System.String
+typedef struct songcore_sprite songcore_sprite; // UnityEngine.Sprite
+typedef struct songcore_beatmap_level songcore_beatmap_level; // GlobalNamespace.BeatmapLevel
+typedef struct songcore_beatmap_level_data songcore_beatmap_level_data; // FileSystemBeatmapLevelData
+typedef struct songcore_beatmap_level_pack songcore_beatmap_level_pack; // GlobalNamespace.BeatmapLevelPack
+typedef struct songcore_beatmap_levels_repository songcore_beatmap_levels_repository;
+typedef struct songcore_characteristic_so songcore_characteristic_so; // BeatmapCharacteristicSO
 //
 // Events return a subscription handle, never 0. They can run on any thread
 // unless stated otherwise.

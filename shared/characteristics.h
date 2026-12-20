@@ -14,17 +14,15 @@ typedef struct {
     int32_t sorting_order;
     bool requires_360_movement;
     bool contains_rotation_events;
-    // UnityEngine.Sprite
-    void* icon;
-    // BeatmapCharacteristicSO
-    void* characteristic_so;
+    songcore_sprite* icon;
+    songcore_characteristic_so* characteristic_so;
 } songcore_characteristic;
 
 typedef void (*songcore_visit_characteristic)(void* user, songcore_characteristic const* characteristic);
 
 // Creates the BeatmapCharacteristicSO and keeps it. Call at late_load at the
-// latest. `icon` is a UnityEngine.Sprite.
-void songcore_register_characteristic(void* icon, songcore_str name_localization_key,
+// latest.
+void songcore_register_characteristic(songcore_sprite* icon, songcore_str name_localization_key,
                                       songcore_str description_localization_key, songcore_str serialized_name,
                                       songcore_str compound_id_part_name, bool requires_360_movement,
                                       bool contains_rotation_events, int32_t sorting_order);
