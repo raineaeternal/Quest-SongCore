@@ -29,11 +29,9 @@
 #include "bsml/BSML-Lite/Creation/Image.hpp"
 #include "bsml/BSML/MainThreadScheduler.hpp"
 #include "lapiz/zenject/Zenjector.hpp"
-#include "Zenject/DiContainer.hpp"
 #include "Zenject/FromBinderNonGeneric.hpp"
 #include "Zenject/ConcreteIdArgConditionCopyNonLazyBinder.hpp"
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
-#include "UnityEngine/Sprite.hpp"
 
 #include <cstring>
 #include <ctime>
@@ -47,25 +45,25 @@ using SongCore::SongLoader::CustomBeatmapLevel;
 static std::thread::id mainThreadId;
 
 extern "C" {
-void* sc_custom_save_data_v3(void* data, Il2CppString* json) {
-    return Guard("Reading custom level info v2", [&]() -> void* {
-        return SaveDataFactory::Create(static_cast<GlobalNamespace::StandardLevelInfoSaveData*>(data), StringW(json));
+CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, Il2CppString* json) {
+    return Guard("Reading custom level info v2", [&] {
+        return SaveDataFactory::Create(data, StringW(json));
     });
 }
 
-void* sc_custom_save_data_v4(void* data, Il2CppString* json) {
-    return Guard("Reading custom level info v4", [&]() -> void* {
-        return SaveDataFactory::Create(static_cast<BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData*>(data), StringW(json));
+CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, Il2CppString* json) {
+    return Guard("Reading custom level info v4", [&] {
+        return SaveDataFactory::Create(data, StringW(json));
     });
 }
 
-void* sc_new_level(sc_level_args const* args) {
-    return Guard("Creating a level", [&]() -> void* {
+CustomBeatmapLevel* sc_new_level(sc_level_args const* args) {
+    return Guard("Creating a level", [&] {
         return CustomBeatmapLevel::New(
             args->folder,
-            static_cast<CustomLevelInfoSaveDataV2*>(args->save_data_v2),
-            static_cast<CustomBeatmapLevelSaveDataV4*>(args->save_data_v4),
-            static_cast<GlobalNamespace::FileSystemBeatmapLevelData*>(args->level_data)->i___GlobalNamespace__IBeatmapLevelData(),
+            args->save_data_v2,
+            args->save_data_v4,
+            args->level_data->i___GlobalNamespace__IBeatmapLevelData(),
             false,
             args->id,
             args->song_name,
@@ -80,17 +78,15 @@ void* sc_new_level(sc_level_args const* args) {
             args->preview_duration,
             args->duration,
             GlobalNamespace::PlayerSensitivityFlag::Safe,
-            static_cast<GlobalNamespace::FileSystemPreviewMediaData*>(args->preview)->i___GlobalNamespace__IPreviewMediaData(),
-            static_cast<System::Collections::Generic::Dictionary_2<
-                System::ValueTuple_3<GlobalNamespace::GameplayType, GlobalNamespace::BeatmapCharacteristic, GlobalNamespace::BeatmapDifficulty>,
-                GlobalNamespace::BeatmapBasicData*>*>(args->basic_data)
+            args->preview->i___GlobalNamespace__IPreviewMediaData(),
+            args->basic_data
         );
     });
 }
 
-void* sc_custom_level_data(void* level) {
-    return Guard("Reading a custom level's data", [&]() -> void* {
-        auto custom = i2c::try_cast<CustomBeatmapLevel*>(static_cast<Il2CppObject*>(level));
+GlobalNamespace::IBeatmapLevelData* sc_custom_level_data(GlobalNamespace::BeatmapLevel* level) {
+    return Guard("Reading a custom level's data", [&]() -> GlobalNamespace::IBeatmapLevelData* {
+        auto custom = i2c::try_cast<CustomBeatmapLevel*>(level);
         return custom ? custom->beatmapLevelData : nullptr;
     });
 }
@@ -105,9 +101,9 @@ void sc_install() noexcept {
     Hooks::InstallHooks();
 }
 
-void sc_zenject_install(int32_t location, void (*install)(void* context, Il2CppObject* container), void* context) {
+void sc_zenject_install(int32_t location, void (*install)(void* context, Zenject::DiContainer* container), void* context) {
     Lapiz::Zenject::Zenjector::Get()->Install(static_cast<Lapiz::Zenject::Location>(location), [install, context](Zenject::DiContainer* container) {
-        install(context, reinterpret_cast<Il2CppObject*>(container));
+        install(context, container);
     });
 }
 
@@ -121,10 +117,10 @@ void Bind(Zenject::DiContainer* container) {
 }
 
 extern "C" {
-void sc_zenject_bind(Il2CppObject* container, int32_t service) {
+void sc_zenject_bind(Zenject::DiContainer* container, int32_t service) {
     // The order is sc_service's, see rust/songcore/src/zenject.rs.
     using namespace SongCore;
-    auto diContainer = reinterpret_cast<Zenject::DiContainer*>(container);
+    auto diContainer = container;
     switch (service) {
         case SC_SERVICE_LEVEL_LOADER: Bind<SongLoader::LevelLoader>(diContainer); break;
         case SC_SERVICE_RUNTIME_SONG_LOADER: Bind<SongLoader::RuntimeSongLoader>(diContainer); break;
@@ -155,13 +151,13 @@ void sc_main_thread_schedule_until(bool (*until)(void* context), void (*run)(voi
     BSML::MainThreadScheduler::ScheduleUntil([until, context]() { return until(context); }, [run, context]() { run(context); });
 }
 
-Il2CppObject* sc_sprite_from_array(uint8_t const* data, size_t length) {
+UnityEngine::Sprite* sc_sprite_from_array(uint8_t const* data, size_t length) {
     ArrayW<uint8_t> array(length);
     if (length) std::memcpy(array.begin(), data, length);
-    return reinterpret_cast<Il2CppObject*>(BSML::Lite::ArrayToSprite(array));
+    return BSML::Lite::ArrayToSprite(array);
 }
 
-Il2CppObject* sc_icon_for_path(char const* path) {
+UnityEngine::Sprite* sc_icon_for_path(char const* path) {
     auto cache = SongCore::UI::IconCache::get_instance();
     if (!cache || !path) return nullptr;
     return cache->GetIconForPath(path);

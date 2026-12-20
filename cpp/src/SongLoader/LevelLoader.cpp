@@ -129,25 +129,25 @@ namespace SongCore::SongLoader {
 
     CustomBeatmapLevel* LevelLoader::LoadLevel(StringW levelPath, bool wip) {
         auto loader = RustLoader();
-        return static_cast<CustomBeatmapLevel*>(songcore_rs_load_level(&loader, std::string(levelPath).c_str(), wip));
+        return songcore_rs_load_level(&loader, std::string(levelPath).c_str(), wip);
     }
 
     CustomBeatmapLevel* LevelLoader::LoadLevelV3(StringW levelPath, bool wip, CustomJSONData::CustomLevelInfoSaveDataV2* saveData) {
         auto loader = RustLoader();
-        return static_cast<CustomBeatmapLevel*>(songcore_rs_load_level_v3(&loader, std::string(levelPath).c_str(), wip, saveData));
+        return songcore_rs_load_level_v3(&loader, std::string(levelPath).c_str(), wip, saveData);
     }
 
     CustomBeatmapLevel* LevelLoader::LoadLevelV4(StringW levelPath, bool wip, CustomJSONData::CustomBeatmapLevelSaveDataV4* saveData) {
         auto loader = RustLoader();
-        return static_cast<CustomBeatmapLevel*>(songcore_rs_load_level_v4(&loader, std::string(levelPath).c_str(), wip, saveData));
+        return songcore_rs_load_level_v4(&loader, std::string(levelPath).c_str(), wip, saveData);
     }
 
     CustomJSONData::CustomLevelInfoSaveDataV2* LevelLoader::ReadSaveDataV3(StringW levelPath) {
-        return static_cast<CustomJSONData::CustomLevelInfoSaveDataV2*>(songcore_rs_save_data_v3(std::string(levelPath).c_str()));
+        return songcore_rs_save_data_v3(std::string(levelPath).c_str());
     }
 
     CustomJSONData::CustomBeatmapLevelSaveDataV4* LevelLoader::ReadSaveDataV4(StringW levelPath) {
-        return static_cast<CustomJSONData::CustomBeatmapLevelSaveDataV4*>(songcore_rs_save_data_v4(std::string(levelPath).c_str()));
+        return songcore_rs_save_data_v4(std::string(levelPath).c_str());
     }
 
     SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* LevelLoader::GetStandardSaveData(std::filesystem::path const& path) {

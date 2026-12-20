@@ -7,6 +7,31 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// The classes named below. Everything crossing is a pointer, and every caller
+// already includes the real headers for what it passes, so these only declare.
+struct Il2CppString;
+
+namespace GlobalNamespace {
+class AppStaticSettingsSO;
+class AudioClipAsyncLoader;
+class BeatmapCharacteristicCollection;
+class BeatmapLevel;
+class BeatmapLevelPack;
+class EnvironmentsListModel;
+class SpriteAsyncLoader;
+}
+
+namespace SongCore::CustomJSONData {
+class CustomBeatmapLevelSaveDataV4;
+class CustomLevelInfoSaveDataV2;
+}
+
+namespace SongCore::SongLoader {
+class CustomBeatmapLevel;
+class CustomBeatmapLevelsRepository;
+class RuntimeSongLoader;
+}
+
 extern "C" {
 
 // The settings C++ uses. Setting one saves the file.
@@ -55,43 +80,41 @@ void songcore_rs_note_spawn_lines(bool level_is_custom, bool show_lines);
 
 // The game objects level loading needs, none of them null.
 struct songcore_rs_loader {
-    void* sprites;         // GlobalNamespace::SpriteAsyncLoader
-    void* clips;           // GlobalNamespace::AudioClipAsyncLoader
-    void* environments;    // GlobalNamespace::EnvironmentsListModel
+    GlobalNamespace::SpriteAsyncLoader* sprites;
+    GlobalNamespace::AudioClipAsyncLoader* clips;
+    GlobalNamespace::EnvironmentsListModel* environments;
 };
 
 // All of these return null after logging why. `folder` is the level's folder,
-// save data is a CustomLevelInfoSaveDataV2 (v3) or CustomBeatmapLevelSaveDataV4
-// (v4), and levels are CustomBeatmapLevel. `level` is a folder or a zip. A
-// zipped level's customLevelPath is its temporary unpacked folder.
-void* songcore_rs_save_data_v3(char const* folder);
-void* songcore_rs_save_data_v4(char const* folder);
-void* songcore_rs_load_level(songcore_rs_loader const* loader, char const* level, bool wip);
-void* songcore_rs_load_level_v3(songcore_rs_loader const* loader, char const* folder, bool wip, void* save_data);
-void* songcore_rs_load_level_v4(songcore_rs_loader const* loader, char const* folder, bool wip, void* save_data);
+// and `level` is a folder or a zip. A zipped level's customLevelPath is its
+// temporary unpacked folder.
+SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* songcore_rs_save_data_v3(char const* folder);
+SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* songcore_rs_save_data_v4(char const* folder);
+SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level(songcore_rs_loader const* loader, char const* level, bool wip);
+SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level_v3(songcore_rs_loader const* loader, char const* folder, bool wip, SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* save_data);
+SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level_v4(songcore_rs_loader const* loader, char const* folder, bool wip, SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* save_data);
 
-// The loaded levels, all of them CustomBeatmapLevel. `owner` is the
-// RuntimeSongLoader. `done` is called once with `context`, from another thread.
+// The loaded levels. `done` is called once with `context`, from another thread.
 typedef void (*songcore_rs_done)(void* context);
 // Loads new levels, or all of them again if `full`. Runs after a refresh that is
 // already running, together with others requested meanwhile. `owner` must keep
 // what is in `loader` alive. Rust runs the public song events around the work.
-void songcore_rs_songs_refresh(void* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
+void songcore_rs_songs_refresh(SongCore::SongLoader::RuntimeSongLoader* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
 // Deletes the level loaded from `path`, or whose folder it is, and its files.
-void songcore_rs_song_delete(void* owner, char const* path, songcore_rs_done done, void* context);
+void songcore_rs_song_delete(SongCore::SongLoader::RuntimeSongLoader* owner, char const* path, songcore_rs_done done, void* context);
 // Forgets every level, without deleting any files.
 void songcore_rs_songs_clear(void);
 // Passes every level to `sink`, with the WIP ones last.
-typedef void (*songcore_rs_song_sink)(void* context, void* level, bool wip);
+typedef void (*songcore_rs_song_sink)(void* context, SongCore::SongLoader::CustomBeatmapLevel* level, bool wip);
 void songcore_rs_songs_get(songcore_rs_song_sink sink, void* context);
 // These return null if there is no such level. Case is ignored in IDs and hashes.
-void* songcore_rs_song_by_path(char const* path);
-void* songcore_rs_song_by_id(char const* id, size_t length);
-void* songcore_rs_song_by_hash(char const* hash, size_t length);
+SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_song_by_path(char const* path);
+SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_song_by_id(char const* id, size_t length);
+SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_song_by_hash(char const* hash, size_t length);
 
 // Rust owns the characteristics (rust/songcore/src/characteristics.rs). The
 // C++ LevelLoader hands it the game's objects once Zenject has them.
-void songcore_rs_characteristics_init(void* collection, void* app_static_settings);
+void songcore_rs_characteristics_init(GlobalNamespace::BeatmapCharacteristicCollection* collection, GlobalNamespace::AppStaticSettingsSO* appStaticSettings);
 // The characteristic of this serialized name, custom ones included. False
 // when unknown. Only for the frozen LevelLoader paths.
 typedef struct {
@@ -110,15 +133,15 @@ bool songcore_rs_characteristic_name(int32_t characteristic, char* out, size_t o
 struct songcore_rs_beatmap_key {
     int32_t characteristic;
     int32_t difficulty;
-    void* level_id; // System.String
+    Il2CppString* level_id;
     int32_t gameplay_type;
 };
-void songcore_rs_level_selected(void* level_pack, void* beatmap_level, songcore_rs_beatmap_key const* key);
+void songcore_rs_level_selected(GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
 
 // What the C++ RuntimeSongLoader::RefreshLevelPacks reports at its two steps,
 // so Rust can run the public pack events.
-void songcore_rs_packs_will_refresh(void* repository);
-void songcore_rs_packs_refreshed(void* repository);
+void songcore_rs_packs_will_refresh(SongCore::SongLoader::CustomBeatmapLevelsRepository* repository);
+void songcore_rs_packs_refreshed(SongCore::SongLoader::CustomBeatmapLevelsRepository* repository);
 
 // The rest is only for the deprecated LevelLoader functions, and goes when they do.
 

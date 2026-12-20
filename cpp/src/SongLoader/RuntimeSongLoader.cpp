@@ -149,10 +149,9 @@ namespace SongCore::SongLoader {
             CustomBeatmapLevel* found = nullptr;
         };
 
-        void SearchSink(void* context, void* level, bool) {
+        void SearchSink(void* context, CustomBeatmapLevel* level, bool) {
             auto& search = *static_cast<Search*>(context);
-            auto candidate = static_cast<CustomBeatmapLevel*>(level);
-            if (!search.found && search.function(candidate)) search.found = candidate;
+            if (!search.found && search.function(level)) search.found = level;
         }
 
         void PathSink(void* context, char const* path) {
@@ -168,8 +167,8 @@ namespace SongCore::SongLoader {
 
     std::vector<CustomBeatmapLevel*> RuntimeSongLoader::GetAllLevels() {
         std::vector<CustomBeatmapLevel*> levels;
-        songcore_rs_songs_get([](void* context, void* level, bool) {
-            static_cast<std::vector<CustomBeatmapLevel*>*>(context)->push_back(static_cast<CustomBeatmapLevel*>(level));
+        songcore_rs_songs_get([](void* context, CustomBeatmapLevel* level, bool) {
+            static_cast<std::vector<CustomBeatmapLevel*>*>(context)->push_back(level);
         }, &levels);
         return levels;
     }
@@ -250,59 +249,61 @@ namespace SongCore::SongLoader {
     };
 }
 
+using SongCore::SongLoader::CustomBeatmapLevelsRepository;
+using SongCore::SongLoader::CustomLevelPack;
 using SongCore::SongLoader::RuntimeSongLoader;
 using SongCore::SongLoader::RuntimeSongLoaderBridge;
 
 extern "C" {
-void sc_songs_will_refresh(void* owner) {
-    Guard("Starting a refresh", [&] { RuntimeSongLoaderBridge::WillRefresh(static_cast<RuntimeSongLoader*>(owner)); });
+void sc_songs_will_refresh(RuntimeSongLoader* owner) {
+    Guard("Starting a refresh", [&] { RuntimeSongLoaderBridge::WillRefresh(owner); });
 }
 
-void sc_songs_found(void* owner, size_t loaded, size_t total) {
-    RuntimeSongLoaderBridge::Found(static_cast<RuntimeSongLoader*>(owner), loaded, total);
+void sc_songs_found(RuntimeSongLoader* owner, size_t loaded, size_t total) {
+    RuntimeSongLoaderBridge::Found(owner, loaded, total);
 }
 
-void sc_song_loaded(void* owner) {
-    RuntimeSongLoaderBridge::Loaded(static_cast<RuntimeSongLoader*>(owner));
+void sc_song_loaded(RuntimeSongLoader* owner) {
+    RuntimeSongLoaderBridge::Loaded(owner);
 }
 
-void sc_songs_loaded(void* owner, sc_song const* songs, size_t count) {
-    Guard("Finishing a refresh", [&] { RuntimeSongLoaderBridge::AllLoaded(static_cast<RuntimeSongLoader*>(owner), {songs, count}); });
+void sc_songs_loaded(RuntimeSongLoader* owner, sc_song const* songs, size_t count) {
+    Guard("Finishing a refresh", [&] { RuntimeSongLoaderBridge::AllLoaded(owner, {songs, count}); });
 }
 
-void sc_song_will_be_deleted(void* owner, sc_song const* song) {
-    Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::WillBeDeleted(static_cast<RuntimeSongLoader*>(owner), *song); });
+void sc_song_will_be_deleted(RuntimeSongLoader* owner, sc_song const* song) {
+    Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::WillBeDeleted(owner, *song); });
 }
 
-void sc_song_deleted(void* owner, sc_song const* song) {
-    Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::Deleted(static_cast<RuntimeSongLoader*>(owner), *song); });
+void sc_song_deleted(RuntimeSongLoader* owner, sc_song const* song) {
+    Guard("Deleting a song", [&] { RuntimeSongLoaderBridge::Deleted(owner, *song); });
 }
 
-void sc_refresh_level_packs(void* owner) {
-    Guard("Refreshing the level packs", [&] { static_cast<RuntimeSongLoader*>(owner)->RefreshLevelPacks(); });
+void sc_refresh_level_packs(RuntimeSongLoader* owner) {
+    Guard("Refreshing the level packs", [&] { owner->RefreshLevelPacks(); });
 }
 
-void* sc_custom_level_pack(void* owner) {
-    return static_cast<RuntimeSongLoader*>(owner)->get_CustomLevelPack();
+CustomLevelPack* sc_custom_level_pack(RuntimeSongLoader* owner) {
+    return owner->get_CustomLevelPack();
 }
 
-void* sc_custom_wip_level_pack(void* owner) {
-    return static_cast<RuntimeSongLoader*>(owner)->get_CustomWIPLevelPack();
+CustomLevelPack* sc_custom_wip_level_pack(RuntimeSongLoader* owner) {
+    return owner->get_CustomWIPLevelPack();
 }
 
-void* sc_repository(void* owner) {
-    return static_cast<RuntimeSongLoader*>(owner)->get_CustomBeatmapLevelsRepository();
+CustomBeatmapLevelsRepository* sc_repository(RuntimeSongLoader* owner) {
+    return owner->get_CustomBeatmapLevelsRepository();
 }
 
-bool sc_are_songs_refreshing(void* owner) {
-    return static_cast<RuntimeSongLoader*>(owner)->get_AreSongsRefreshing();
+bool sc_are_songs_refreshing(RuntimeSongLoader* owner) {
+    return owner->get_AreSongsRefreshing();
 }
 
-bool sc_are_songs_loaded(void* owner) {
-    return static_cast<RuntimeSongLoader*>(owner)->get_AreSongsLoaded();
+bool sc_are_songs_loaded(RuntimeSongLoader* owner) {
+    return owner->get_AreSongsLoaded();
 }
 
-float sc_load_progress(void* owner) {
-    return static_cast<RuntimeSongLoader*>(owner)->get_Progress();
+float sc_load_progress(RuntimeSongLoader* owner) {
+    return owner->get_Progress();
 }
 }
