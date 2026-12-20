@@ -11,10 +11,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use sha1::{Digest, Sha1};
+use sha1_neon::Sha1Neon;
 use zip::ZipArchive;
-
-use crate::utils::hex;
 
 /// The most memory to reserve for a zipped file before reading it.
 const MAX_RESERVED: u64 = 16 * 1024 * 1024;
@@ -142,8 +140,9 @@ impl BeatmapSource {
                 archive,
             } => (path, fingerprint, archive),
         };
-        let name = hex(&Sha1::digest(path.as_os_str().as_bytes()));
-        let name = format!("{name}-{fingerprint:08x}");
+        let mut path_hasher = Sha1Neon::new();
+        path_hasher.update(path.as_os_str().as_bytes());
+        let name = format!("{}-{fingerprint:08x}", path_hasher.finalize());
         let directory = parent.join(&name);
         if !directory.is_dir() {
             // Renamed when complete, so an interrupted copy is never reused.

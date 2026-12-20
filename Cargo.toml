@@ -1,7 +1,7 @@
 cargo-features = ["codegen-backend"]
 
 [workspace]
-members = ["rust/song_load_rs", "rust/songcore", "rust/songcore_ui"]
+members = ["rust/sha1_neon", "rust/song_load_rs", "rust/songcore", "rust/songcore_ui"]
 resolver = "3"
 
 [workspace.dependencies]
@@ -27,6 +27,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 codegen-backend = "llvm"
 debug = false
+
+[profile.dev.package.sha1_neon]
+codegen-backend = "llvm"
 
 # By far the largest dependency, rebuilt whenever its feature list changes.
 # It is plain generated bindings, with neither of those problems.

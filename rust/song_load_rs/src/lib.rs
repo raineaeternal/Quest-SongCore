@@ -17,5 +17,4 @@ pub mod level;
 pub mod library;
 pub mod refresh;
 pub mod text;
-mod utils;
 pub mod version;
