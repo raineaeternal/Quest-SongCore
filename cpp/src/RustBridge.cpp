@@ -20,6 +20,7 @@
 #include "UI/RefreshSongButton.hpp"
 #include "UI/RequirementsListManager.hpp"
 #include "Utils/Guard.hpp"
+#include "hooking.hpp"
 #include "logging.hpp"
 
 #include "beatsaber-hook/find.hpp"
@@ -99,6 +100,7 @@ void sc_install() noexcept {
     srand(time(nullptr));
     custom_types::Register::AutoRegister();
     BSML::Init();
+    Hooks::InstallHooks();
 }
 
 void sc_zenject_install(int32_t location, void (*install)(void* context, Il2CppObject* container), void* context) {
@@ -152,5 +154,11 @@ Il2CppObject* sc_sprite_from_array(uint8_t const* data, size_t length) {
     ArrayW<uint8_t> array(length);
     if (length) std::memcpy(array.begin(), data, length);
     return reinterpret_cast<Il2CppObject*>(BSML::Lite::ArrayToSprite(array));
+}
+
+Il2CppObject* sc_icon_for_path(char const* path) {
+    auto cache = SongCore::UI::IconCache::get_instance();
+    if (!cache || !path) return nullptr;
+    return cache->GetIconForPath(path);
 }
 }

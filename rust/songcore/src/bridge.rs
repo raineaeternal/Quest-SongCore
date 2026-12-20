@@ -120,4 +120,7 @@ unsafe extern "C" {
     /// `BSML::Lite::ArrayToSprite`. Null on failure, which only a broken BSML
     /// does.
     pub fn sc_sprite_from_array(data: *const u8, length: usize) -> Gc<Sprite>;
+    /// `IconCache::GetIconForPath`, for the custom characteristic icons. Null
+    /// without the service or when the file does not load.
+    pub fn sc_icon_for_path(path: *const c_char) -> Gc<Sprite>;
 }

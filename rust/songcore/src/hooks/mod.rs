@@ -57,10 +57,13 @@ where
 }
 
 mod beatmap_version;
+mod characteristics;
+mod custom_labels;
 mod custom_levels_tab;
 mod entitlements;
 mod environment_names;
 mod file_urls;
+mod gameplay_colors;
 mod gameplay_installer;
 mod leaderboards;
 mod legacy_bpm_events;
@@ -74,9 +77,11 @@ mod note_spawn_lines;
 mod obstacle_merging;
 mod one_saber;
 mod telemetry;
+mod time_slice_processing;
 
 pub fn install() {
     telemetry::install();
+    characteristics::install();
     obstacle_merging::install();
     level_bar::install();
     level_packs::install();
@@ -94,4 +99,7 @@ pub fn install() {
     environment_names::install();
     beatmap_version::install();
     gameplay_installer::install();
+    custom_labels::install();
+    gameplay_colors::install();
+    time_slice_processing::install();
 }

@@ -3,6 +3,7 @@
 #include "LevelSelect.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
 #include "logging.hpp"
+#include "hooking.hpp"
 
 #include "bsml/Helpers/delegates.hpp"
 #include <string_view>
@@ -102,6 +103,23 @@ namespace SongCore::UI {
     }
 }
 
-// TODO: the game re-applies button interactability in StandardLevelDetailView.ShowContent,
-// which used to be hooked here. The hook moves to Rust with the other C++ hooks
-// (rust/songcore/src/hooks), where the play button state lives.
+// since the game decided to update button interactability more often, we also have to hook things
+// TODO: port to Rust. Blocked: it re-applies the interactability of the PlayButtonsUpdater Zenject
+// service, a C++ custom type driven by C++ events on RuntimeSongLoader and by the Rust play
+// button state (rust/songcore/src/registry.rs). The service and its events stay C++ while custom
+// types and UI do (docs/rust-interop.md).
+MAKE_AUTO_HOOK_MATCH(
+    StandardLevelDetailView_ShowContent,
+    &GlobalNamespace::StandardLevelDetailView::ShowContent,
+    void,
+    GlobalNamespace::StandardLevelDetailView* self,
+    GlobalNamespace::StandardLevelDetailViewController::ContentType contentType,
+    float_t progress
+) {
+    StandardLevelDetailView_ShowContent(self, contentType, progress);
+
+    if (contentType == GlobalNamespace::StandardLevelDetailViewController::ContentType::OwnedAndReady) {
+        self->practiceButton->set_interactable(IsPracticeButtonInteractable);
+        self->actionButton->set_interactable(IsPlayButtonInteractable);
+    }
+}

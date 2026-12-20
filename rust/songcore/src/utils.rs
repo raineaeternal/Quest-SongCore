@@ -73,6 +73,99 @@ where
     }
 }
 
+/// [`call`] on whatever object `target` points at.
+pub fn call_on<T, A, R, const N: usize>(target: Gc<T>, name: &str, args: A) -> Option<R>
+where
+    A: Arguments<N>,
+    R: Returned,
+{
+    let mut target = target;
+    call(object(target.as_mut()?), name, args)
+}
+
+/// A pointer to any managed object as another managed type. Both name the
+/// same il2cpp class; only Rust's view of it differs.
+pub fn cast<T, U>(object: Gc<T>) -> Gc<U> {
+    crate::types::reinterpret(object)
+}
+
+/// The elements of an array, or nothing for a null array.
+pub fn elements<T: for<'a> Type<Held<'a> = T> + Copy>(array: Gc<Il2CppArray<T>>) -> Vec<T> {
+    array
+        .as_ref()
+        .map(|array| array.as_slice().to_vec())
+        .unwrap_or_default()
+}
+
+/// The elements of a `List`, truncated to its size, or nothing for null.
+/// The game's lists hold enums, so callers name the mirror type over
+/// `bs_cordl`'s, through [`crate::types::reinterpret`].
+pub fn list_items<T>(list: Gc<bs_cordl::System::Collections::Generic::List_1<T>>) -> Vec<T>
+where
+    for<'a> T: Type<Held<'a> = T> + Copy,
+{
+    list.as_ref()
+        .map(|list| {
+            let mut items = elements(list._items);
+            items.truncate(usize::try_from(list._size).unwrap_or(0));
+            items
+        })
+        .unwrap_or_default()
+}
+
+/// Any managed object. quest-hook passes a `Gc<Il2CppObject>` only where a
+/// parameter is `System.Object` itself; a `Gc<Any>` passes where it is any
+/// reference type. The callee, as in C#, still sees the real class.
+#[repr(transparent)]
+pub struct Any(Il2CppObject);
+
+// SAFETY: `Any` is an `Il2CppObject` header, matched only against non-byref
+// reference types.
+unsafe impl Type for Any {
+    type Held<'a> = Option<&'a mut Self>;
+    type HeldRaw = *mut Self;
+
+    const NAMESPACE: &'static str = "System";
+    const CLASS_NAME: &'static str = "Object";
+
+    fn matches_reference_argument(ty: &Il2CppType) -> bool {
+        !ty.is_ref() && !ty.class().is_value_type()
+    }
+
+    fn matches_value_argument(_: &Il2CppType) -> bool {
+        false
+    }
+
+    fn matches_reference_parameter(ty: &Il2CppType) -> bool {
+        !ty.is_ref() && !ty.class().is_value_type()
+    }
+
+    fn matches_value_parameter(_: &Il2CppType) -> bool {
+        false
+    }
+
+    fn matches_return(ty: &Il2CppType) -> bool {
+        !ty.is_ref() && !ty.class().is_value_type()
+    }
+}
+
+impl AsRef<Il2CppObject> for Any {
+    fn as_ref(&self) -> &Il2CppObject {
+        &self.0
+    }
+}
+
+impl AsMut<Il2CppObject> for Any {
+    fn as_mut(&mut self) -> &mut Il2CppObject {
+        &mut self.0
+    }
+}
+
+/// `object` as an argument for any reference parameter.
+pub fn any<T>(object: Gc<T>) -> Gc<Any> {
+    cast(object)
+}
+
 /// Calls a static method by name. `None` if it is missing or threw.
 pub fn call_static<A, R, const N: usize>(
     namespace: &str,
