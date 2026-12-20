@@ -57,9 +57,9 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "block-buffer"
-version = "0.12.2"
+version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
+checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
 dependencies = [
  "hybrid-array",
 ]
@@ -294,7 +294,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hook_backend"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "cc",
  "cfg-if",
@@ -396,14 +396,14 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libil2cpp"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "bindgen",
  "libloading 0.9.1",
@@ -416,7 +416,7 @@ dependencies = [
 [[package]]
 name = "libil2cpp"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "bindgen",
  "libloading 0.9.1",
@@ -543,7 +543,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "paper2_ffi"
 version = "0.1.0"
-source = "git+https://github.com/Fernthedev/paperlog.git#a6bb6cb761372bfee0520b8c412373cc994b01b8"
+source = "git+https://github.com/Fernthedev/paperlog.git#6f49cf34a2cd386d31ef65d0425cb7941cd2ec7f"
 dependencies = [
  "bindgen",
 ]
@@ -551,7 +551,7 @@ dependencies = [
 [[package]]
 name = "paper2_log"
 version = "0.1.0"
-source = "git+https://github.com/Fernthedev/paperlog.git#a6bb6cb761372bfee0520b8c412373cc994b01b8"
+source = "git+https://github.com/Fernthedev/paperlog.git#6f49cf34a2cd386d31ef65d0425cb7941cd2ec7f"
 dependencies = [
  "log",
  "paper2_ffi",
@@ -597,7 +597,7 @@ dependencies = [
 [[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "cc",
  "serde_json",
@@ -606,7 +606,7 @@ dependencies = [
 [[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "cc",
  "serde_json",
@@ -615,7 +615,7 @@ dependencies = [
 [[package]]
 name = "quest_hook"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "cfg-if",
  "hook_backend",
@@ -627,7 +627,7 @@ dependencies = [
 [[package]]
 name = "quest_hook_proc_macros"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -638,7 +638,7 @@ dependencies = [
 [[package]]
 name = "quest_hook_proc_macros"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#fb3bd6f3c7c696bb8385de66c6bada897efffe33"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#89a73b8ebbbf472518a76b5b191a0f6281872a9f"
 dependencies = [
  "heck",
  "proc-macro2",

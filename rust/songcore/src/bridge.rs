@@ -11,7 +11,6 @@ use bs_cordl::GlobalNamespace::{
     FileSystemPreviewMediaData, IBeatmapLevelData, StandardLevelInfoSaveData,
 };
 use bs_cordl::UnityEngine::Sprite;
-use bs_cordl::Zenject::DiContainer;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
 use crate::loader::BasicData;
@@ -100,9 +99,6 @@ unsafe extern "C" {
     pub fn sc_are_songs_refreshing(owner: Gc<RuntimeSongLoader>) -> bool;
     pub fn sc_are_songs_loaded(owner: Gc<RuntimeSongLoader>) -> bool;
     pub fn sc_load_progress(owner: Gc<RuntimeSongLoader>) -> f32;
-
-    // See `zenject`. `service` is one of `zenject::Service`.
-    pub fn sc_zenject_bind(container: Gc<DiContainer>, service: i32);
 
     // `BSML::MainThreadScheduler`, see `main_thread`.
     pub fn sc_main_thread_schedule(run: extern "C" fn(context: *mut std::ffi::c_void), context: *mut std::ffi::c_void);

@@ -39,8 +39,8 @@ fn is_clear(color: &Color) -> bool {
     color.r == 0.0 && color.g == 0.0 && color.b == 0.0 && color.a == 0.0
 }
 
-/// The base scheme with the map's colors merged in, or null when every color
-/// override is off or the map has none.
+/// The base scheme with the map's colors merged in, or `base` itself when every
+/// color override is off or the map has none.
 fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorScheme> {
     let (obstacles_on, environment_on, notes_on) = {
         let config = CONFIG.read().expect("the config lock is never poisoned");
@@ -51,14 +51,14 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
         )
     };
     if !obstacles_on && !environment_on && !notes_on {
-        return Gc::null();
+        return base;
     }
     let Some(custom) = songs::by_id(&key.level_id()) else {
-        return Gc::null();
+        return base;
     };
     let Some(info) = characteristics::by_characteristic(key.characteristic) else {
         warn!("Characteristics are uninitialized, cannot get override color scheme");
-        return Gc::null();
+        return base;
     };
     let Some(colors) = custom
         .object
@@ -67,7 +67,7 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
         .and_then(|details| details.difficulty(&info.serialized_name, key.difficulty.0))
         .and_then(|details| details.custom_colors.clone())
     else {
-        return Gc::null();
+        return base;
     };
 
     // The base scheme's colors, taken through the getters, as the C++ did.
@@ -125,7 +125,9 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
         environment_w_boost,
         obstacles,
     )
-    .unwrap_or_default()
+    .ok()
+    .filter(|scheme| !scheme.is_null())
+    .unwrap_or(base)
 }
 
 #[hook("", "GameplayCoreSceneSetupData", ".ctor")]
@@ -150,11 +152,7 @@ fn gameplay_core_scene_setup_data_ctor(
     beatmap_levels_model: Gc<Il2CppObject>,
     beatmap_level_data: Gc<Il2CppObject>,
 ) {
-    let mut color_scheme = color_scheme;
-    let override_scheme = override_color_scheme(color_scheme, &beatmap_key);
-    if !override_scheme.is_null() {
-        color_scheme = override_scheme;
-    }
+    let color_scheme = override_color_scheme(color_scheme, &beatmap_key);
     gameplay_core_scene_setup_data_ctor.original(
         this,
         beatmap_key,

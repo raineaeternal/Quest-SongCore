@@ -1,4 +1,8 @@
 //! `BSML::MainThreadScheduler`.
+//!
+//! TODO: schedule through lapiz_rs instead of the C++ bridge. Blocked: it does
+//! not cover `Lapiz::Utilities::MainThreadScheduler`, because `liblapiz.so`
+//! does not export `Schedule`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

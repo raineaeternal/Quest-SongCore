@@ -28,7 +28,6 @@
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/ValueTuple_3.hpp"
 #include "UnityEngine/Sprite.hpp"
-#include "Zenject/DiContainer.hpp"
 
 namespace SongCore::CustomJSONData {
 class CustomBeatmapLevelSaveDataV4;
@@ -112,26 +111,6 @@ SongCore::SongLoader::CustomBeatmapLevelsRepository* sc_repository(sc_owner* own
 bool sc_are_songs_refreshing(sc_owner* owner);
 bool sc_are_songs_loaded(sc_owner* owner);
 float sc_load_progress(sc_owner* owner);
-
-// lapiz, see rust/songcore/src/zenject.rs. `location` is a
-// Lapiz::Zenject::Location; `service` one of these, which map to the C++
-// classes of the same names. Keep in sync with rust/songcore/src/zenject.rs.
-enum sc_service {
-    SC_SERVICE_LEVEL_LOADER,
-    SC_SERVICE_RUNTIME_SONG_LOADER,
-    SC_SERVICE_ICON_CACHE,
-    SC_SERVICE_NAVIGATION_CONTROLLER_UPDATER,
-    SC_SERVICE_PLAY_BUTTONS_UPDATER,
-    SC_SERVICE_REQUIREMENTS_LIST_MANAGER,
-    SC_SERVICE_COLORS_OPTIONS,
-    SC_SERVICE_PROGRESS_BAR,
-    SC_SERVICE_DELETE_LEVEL_BUTTON,
-    SC_SERVICE_REFRESH_SONG_BUTTON,
-    SC_SERVICE_LEVEL_SELECT,
-    SC_SERVICE_ROTATION_SPAWN_LINES_OVERRIDE,
-    SC_SERVICE_ONE_SABER_OVERRIDE,
-};
-void sc_zenject_bind(Zenject::DiContainer* container, int32_t service);
 
 // BSML::MainThreadScheduler, see rust/songcore/src/main_thread.rs.
 // `sc_is_main_thread` compares against the thread that ran `sc_install`.

@@ -38,6 +38,10 @@ fn bind_menu(container: Container) {
 }
 
 /// The overrides do their work in their ctors, as they did in C++.
+///
+/// TODO: set `overrides` from this callback and drop both C++ classes; `songs`
+/// already has the level details they read. Blocked: they clear the overrides
+/// in `Dispose`, and lapiz_rs has no callback for when a container is disposed.
 fn bind_game_core(container: Container) {
     zenject::bind(container, Service::RotationSpawnLinesOverride);
     zenject::bind(container, Service::OneSaberOverride);

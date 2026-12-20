@@ -471,7 +471,7 @@ fn load(loader: &Loader, path: &Path, wip: bool) -> Option<Level> {
             folder: level.folder,
             wip,
             object: Arc::new(Loaded {
-                object: SafePtr::new(level.object),
+                object: SafePtr::new(level.object.as_gc()),
                 info: level.info.text,
                 version: level.info.version,
                 details: level.info.details,

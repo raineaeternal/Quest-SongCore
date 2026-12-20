@@ -788,7 +788,7 @@ pub extern "C" fn songcore_on_level_was_selected(
                 level_id: Str::of(&args.level_id),
                 hash: Str::of(&args.hash),
                 level_pack: object(args.level_pack),
-                beatmap_level: object(args.beatmap_level),
+                beatmap_level: object(args.beatmap_level.into()),
                 beatmap_key: args.beatmap_key,
                 custom_level,
                 characteristic_name: args

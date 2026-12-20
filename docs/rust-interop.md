@@ -52,9 +52,9 @@ hooks on the same method. PC builds use `retour`. The note spawn lines hook call
 
 Rust creates no game classes. What the game must see as a SongCore class, or what needs a
 BSML layout, stays a `custom-types` class in `cpp`, and Rust drives it through
-`cpp/src/RustBridge.cpp`: a small `sc_*` function per thing Rust needs, and one
-`sc_zenject_bind` per C++ service. The state those classes show lives in Rust, so their
-C++ is thin: read the level, call `songcore_rs_*`, raise the event.
+`cpp/src/RustBridge.cpp`: a small `sc_*` function per thing Rust needs. The state those
+classes show lives in Rust, so their C++ is thin: read the level, call `songcore_rs_*`,
+raise the event.
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
@@ -69,8 +69,9 @@ C++ is thin: read the level, call `songcore_rs_*`, raise the event.
 `rust/songcore_ui` starts Zenject: `rust/songcore/src/services.rs` says which service
 goes in which location and in what order, because Zenject constructs, initializes and
 ticks in binding order. `zenject.rs` installs through lapiz_rs, which links lapiz
-itself, and binds through `sc_zenject_bind`. A bind names the C++ class by a tag in the `sc_service` enum, whose
-order `zenject::Service` mirrors: keep the two in step.
+itself, and binds into the container lapiz_rs passes it. A bind looks the C++ class up by
+the namespace and name in its `DECLARE_CLASS_CODEGEN`, so renaming a service class means
+changing `Service::class_name` too. A class it cannot find is logged and not bound.
 
 ## Public API
 
