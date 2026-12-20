@@ -1,4 +1,3 @@
-#include "SongCore.hpp"
 #include "SongLoader/NavigationControllerUpdater.hpp"
 
 #include "GlobalNamespace/LevelCollectionTableView.hpp"
@@ -28,7 +27,7 @@ namespace SongCore::SongLoader {
         _runtimeSongLoader->SongsWillRefresh += {&NavigationControllerUpdater::SongsWillRefresh, this};
         _runtimeSongLoader->SongsLoaded += {&NavigationControllerUpdater::SongsLoaded, this};
         if (_runtimeSongLoader->AreSongsLoaded) {
-            SongsLoaded(SongCore::API::Loading::GetLevels());
+            SongsLoaded(RuntimeSongLoader::GetAllLevels());
         }
     }
 

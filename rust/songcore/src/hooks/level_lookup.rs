@@ -32,7 +32,7 @@ const CUSTOM_PREFIX: &str = "custom_level_";
 /// The game object of the level with this id.
 fn level_object(id: &str) -> Option<Gc<Il2CppObject>> {
     let level = songs::by_id(id)?;
-    Some(level.object.as_weak())
+    Some(level.object.object.as_weak())
 }
 
 /// What the game's own repository hands out for a level it does not have.

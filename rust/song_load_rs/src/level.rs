@@ -5,7 +5,8 @@
 //! is never parsed a second time.
 
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use regex::Regex;
+use std::sync::{LazyLock, RwLock};
 
 use smallvec::SmallVec;
 
@@ -28,6 +29,25 @@ pub struct LevelFiles<'a> {
 }
 
 impl LevelFiles<'_> {
+    /// Whether an Info.dat is V4 or later. One without a readable version is not.
+    ///
+    /// Like the game, this looks only at the first 50 bytes and allows a single
+    /// digit for the patch. Without a patch, `4.0` is older than `4.0.0`.
+    pub fn is_v4(info: &str) -> bool {
+        static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#""_?version"(?-u:\s)*:(?-u:\s)*"([0-9]+)\.([0-9]+)(?:\.([0-9]?))?""#)
+                .expect("the pattern is valid")
+        });
+        let Some(version) = VERSION.captures(&info[..info.floor_char_boundary(50)]) else {
+            return false;
+        };
+        // "4.0." matches, but its empty patch is not a number.
+        let numbers = version.iter().skip(1).flatten();
+        let numbers: Result<SmallVec<[i32; 4]>, _> =
+            numbers.map(|number| number.as_str().parse()).collect();
+        numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
+    }
+
     /// The first file Info.dat names that does not exist, under the level's
     /// location.
     pub fn missing_file(&self) -> Option<PathBuf> {
@@ -88,5 +108,39 @@ pub fn set_length<C: SongCache + ?Sized>(cache: &RwLock<C>, level: &BeatmapSourc
         update_metadata(cache, level, entry.fingerprint, |entry| {
             entry.song_length = Some(duration);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_v4() {
+        for info in [
+            r#"{"version":"4.0.0""#,
+            "\u{feff}{\n  \"version\" : \"4.0.1\",",
+            r#"{"_version":"10.2.3"}"#,
+            r#"{"version":"4.1"}"#,
+        ] {
+            assert!(LevelFiles::is_v4(info), "{info}");
+        }
+        for info in [
+            "",
+            "{}",
+            r#"{"_version":"2.1.0"}"#,
+            r#"{"version":"3.9.9"}"#,
+            r#"{"version":"4.0"}"#,
+            r#"{"version":"4.0."}"#,
+            r#"{"version":"4.0.10"}"#,
+            r#"{"version":"4"}"#,
+            r#"{"version":4.0}"#,
+            r#"{"version":"99999999999.0.0"}"#,
+            r#"{"song":{"title":"a very long title here, then"},"version":"4.0.0"}"#,
+        ] {
+            assert!(!LevelFiles::is_v4(info), "{info}");
+        }
+        // Cutting at 50 bytes must not split a character.
+        assert!(!LevelFiles::is_v4(&"é".repeat(40).replacen('é', "x", 1)));
     }
 }

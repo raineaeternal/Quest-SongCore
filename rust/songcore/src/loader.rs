@@ -9,7 +9,7 @@ use std::iter::repeat_n;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use anyhow::{Context, Result, bail, ensure};
 use bs_cordl::BeatmapLevelSaveDataVersion4::{
@@ -37,13 +37,15 @@ use quest_hook::libil2cpp::{
 use smallvec::{SmallVec, smallvec};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::{FileCache, SongCache};
+use song_load_rs::details::{self, LevelDetails, SaveDataVersion};
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 use song_load_rs::{color, level::set_length};
 
 use crate::bridge::{
-    LevelArgs, sc_characteristic, sc_custom_save_data_v3, sc_custom_save_data_v4, sc_new_level,
+    LevelArgs, sc_custom_save_data_v3, sc_custom_save_data_v4, sc_new_level,
 };
+use crate::characteristics;
 use crate::config::CONFIG;
 use crate::utils::{Class, ExceptionText, Strings};
 
@@ -83,6 +85,42 @@ pub struct LoadedLevel {
     pub folder: PathBuf,
     /// A `CustomBeatmapLevel`.
     pub object: Gc<Il2CppObject>,
+    /// The parts of the `Info.dat` that the C ABI hands to mods.
+    pub info: LevelInfo,
+}
+
+/// The parts of an `Info.dat` that the C ABI hands to mods. The game's own
+/// parsers have already accepted the file by the time this is made.
+pub struct LevelInfo {
+    /// The text of the `Info.dat`, for mods that read their own custom data.
+    pub text: Arc<str>,
+    pub version: SaveDataVersion,
+    /// The requirements, colors and play flags in the custom data. `None` if
+    /// it is malformed, which does not stop the level from loading.
+    pub details: Option<LevelDetails>,
+}
+
+impl LevelInfo {
+    /// Reads the `Info.dat` of `source`.
+    pub fn read(source: &BeatmapSource) -> Result<Self> {
+        Self::parse(&read_info(source)?)
+    }
+
+    fn parse(text: &str) -> Result<Self> {
+        let version = if LevelFiles::is_v4(text) {
+            SaveDataVersion::V4
+        } else {
+            SaveDataVersion::V3
+        };
+        let details = serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .and_then(|doc| details::parse(&doc, version));
+        Ok(LevelInfo {
+            text: Arc::from(text),
+            version,
+            details,
+        })
+    }
 }
 
 /// `songcore_rs_loader`: the game objects loading needs.
@@ -92,8 +130,6 @@ pub struct Loader {
     sprites: Gc<SpriteAsyncLoader>,
     clips: Gc<AudioClipAsyncLoader>,
     environments: Gc<EnvironmentsListModel>,
-    /// `SongCore::Characteristics`, only passed back to C++.
-    characteristics: Gc<Il2CppObject>,
 }
 
 // The game's dictionary keys. Modded characteristics are not variants of
@@ -539,20 +575,10 @@ impl Difficulties<'_> {
                 let string = string.as_ref().map(Il2CppString::to_string_lossy);
                 string.unwrap_or_default()
             });
-        let (mut characteristic, mut rotates) = (0, false);
-        // SAFETY: the string and both outputs outlive the call.
-        let known = unsafe {
-            sc_characteristic(
-                self.loader.characteristics,
-                characteristic_name.as_ptr(),
-                characteristic_name.len(),
-                &mut characteristic,
-                &mut rotates,
-            )
-        };
-        if !known {
+        let Some(info) = characteristics::by_serialized_name(&characteristic_name) else {
             return skip(format!("unknown characteristic '{characteristic_name}'"));
-        }
+        };
+        let (characteristic, rotates) = (info.sorting_order, info.contains_rotation_events);
 
         let mut difficulty = BeatmapDifficulty::Easy;
         let parsed = BeatmapDifficultySerializedMethods::BeatmapDifficultyFromSerializedName(
@@ -731,10 +757,11 @@ impl Loader {
         let folder = source.unpack(&unpack_folder).context("cannot unpack")?;
 
         let info = read_info(&source)?;
+        let level_info = LevelInfo::parse(&info)?;
         if LevelFiles::is_v4(&info) {
-            self.load_v4(&source, &folder, wip, parse_v4(&info)?)
+            self.load_v4(&source, &folder, wip, parse_v4(&info)?, level_info)
         } else {
-            self.load_v3(&source, &folder, wip, parse_v3(&info)?)
+            self.load_v3(&source, &folder, wip, parse_v3(&info)?, level_info)
         }
     }
 
@@ -746,6 +773,7 @@ impl Loader {
         folder: &Path,
         wip: bool,
         save_data: Gc<StandardLevelInfoSaveData>,
+        info: LevelInfo,
     ) -> Result<LoadedLevel> {
         ensure!(!save_data.is_null(), "save data is null");
         let mut data = save_data;
@@ -846,6 +874,7 @@ impl Loader {
             id,
             folder: folder.to_owned(),
             object,
+            info,
         })
     }
 
@@ -857,6 +886,7 @@ impl Loader {
         folder: &Path,
         wip: bool,
         save_data: Gc<BeatmapLevelSaveData>,
+        info: LevelInfo,
     ) -> Result<LoadedLevel> {
         ensure!(!save_data.is_null(), "save data is null");
         let data = save_data;
@@ -942,6 +972,7 @@ impl Loader {
             id,
             folder: folder.to_owned(),
             object,
+            info,
         })
     }
 }

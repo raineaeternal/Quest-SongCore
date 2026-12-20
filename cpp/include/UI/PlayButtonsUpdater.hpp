@@ -7,9 +7,8 @@
 #include "System/IDisposable.hpp"
 #include "UnityEngine/UI/Button.hpp"
 
+#include "songcore_rs.h"
 #include "SongLoader/RuntimeSongLoader.hpp"
-#include "PlayButtonInteractable.hpp"
-#include "Capabilities.hpp"
 #include "LevelSelect.hpp"
 #include "CustomJSONData.hpp"
 
@@ -19,11 +18,9 @@
 #include "SongLoader/CustomBeatmapLevel.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Object, Zenject::IInitializable*, System::IDisposable*) {
-    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, PlayButtonInteractable* playButtonInteractable, Capabilities* capabilities, LevelSelect* levelSelect);
+    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect);
     DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
-    DECLARE_INSTANCE_FIELD_PRIVATE(PlayButtonInteractable*, _playButtonInteractable);
-    DECLARE_INSTANCE_FIELD_PRIVATE(Capabilities*, _capabilities);
     DECLARE_INSTANCE_FIELD_PRIVATE(LevelSelect*, _levelSelect);
 
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::UI::Button*, _playButton);
@@ -35,7 +32,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Objec
     private:
         void SongsWillRefresh();
         void SongsLoaded(std::span<SongLoader::CustomBeatmapLevel* const> levels);
-        void LevelWasSelected(LevelSelect::LevelWasSelectedEventArgs const& eventArgs);
+        void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);
 
         bool IsPlayerAllowedToStart();
         void UpdatePlayButtonsState();
@@ -46,5 +43,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Objec
         bool _levelIsCustom;
         bool _levelIsWIP;
         bool _missingRequirements;
-        void HandleDisablingModInfosChanged(std::span<PlayButtonInteractable::PlayButtonDisablingModInfo const> disablingModInfos);
+        std::uint64_t _disablingModsSubscription;
+        void HandleDisablingModsChanged(std::span<songcore_rs_disabling_mod const> disablingMods);
+        static void DisablingModsSink(void* context, songcore_rs_disabling_mod const* mods, size_t count);
 };

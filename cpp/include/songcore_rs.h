@@ -1,6 +1,7 @@
 #pragma once
 
 // The Rust functions C++ calls. Keep in sync with rust/songcore/src/ffi.rs.
+// Mods use SongCore's public C ABI in shared/songcore.h, not these.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -28,14 +29,21 @@ void songcore_rs_level_path_add(char const* path, bool wip);
 void songcore_rs_level_path_remove(char const* path, bool wip);
 
 // What the mods support. Case and whitespace are ignored. Text is not
-// NUL-terminated, here and for the play button.
-void songcore_rs_capability_register(char const* capability, size_t length);
-void songcore_rs_capability_unregister(char const* capability, size_t length);
+// NUL-terminated. Mods register through the C ABI; these are for checking.
 bool songcore_rs_capability_is_registered(char const* capability, size_t length);
 
-// Which mods keep the play button disabled.
-void songcore_rs_play_button_disable(char const* mod_id, size_t mod_id_length, char const* reason, size_t reason_length);
-void songcore_rs_play_button_enable(char const* mod_id, size_t mod_id_length);
+// Which mods keep the play button disabled. The texts are valid during the
+// call. Subscriptions run on whatever thread changed the list.
+typedef struct {
+    char const* mod_id;
+    size_t mod_id_length;
+    char const* reason;
+    size_t reason_length;
+} songcore_rs_disabling_mod;
+typedef void (*songcore_rs_disabling_mods_sink)(void* context, songcore_rs_disabling_mod const* mods, size_t count);
+void songcore_rs_play_button_disabling_mods(songcore_rs_disabling_mods_sink sink, void* context);
+uint64_t songcore_rs_on_play_button_disabling_mods_changed(songcore_rs_disabling_mods_sink callback, void* context);
+bool songcore_rs_off_play_button_disabling_mods_changed(uint64_t subscription);
 
 // What the level being played forces on the gameplay scene. Rust owns this
 // state; the C++ Zenject bindings in cpp/src/Overrides push what the level's
@@ -50,7 +58,6 @@ struct songcore_rs_loader {
     void* sprites;         // GlobalNamespace::SpriteAsyncLoader
     void* clips;           // GlobalNamespace::AudioClipAsyncLoader
     void* environments;    // GlobalNamespace::EnvironmentsListModel
-    void* characteristics; // SongCore::Characteristics
 };
 
 // All of these return null after logging why. `folder` is the level's folder,
@@ -68,7 +75,7 @@ void* songcore_rs_load_level_v4(songcore_rs_loader const* loader, char const* fo
 typedef void (*songcore_rs_done)(void* context);
 // Loads new levels, or all of them again if `full`. Runs after a refresh that is
 // already running, together with others requested meanwhile. `owner` must keep
-// what is in `loader` alive.
+// what is in `loader` alive. Rust runs the public song events around the work.
 void songcore_rs_songs_refresh(void* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
 // Deletes the level loaded from `path`, or whose folder it is, and its files.
 void songcore_rs_song_delete(void* owner, char const* path, songcore_rs_done done, void* context);
@@ -81,6 +88,37 @@ void songcore_rs_songs_get(songcore_rs_song_sink sink, void* context);
 void* songcore_rs_song_by_path(char const* path);
 void* songcore_rs_song_by_id(char const* id, size_t length);
 void* songcore_rs_song_by_hash(char const* hash, size_t length);
+
+// Rust owns the characteristics (rust/songcore/src/characteristics.rs). The
+// C++ LevelLoader hands it the game's objects once Zenject has them.
+void songcore_rs_characteristics_init(void* collection, void* app_static_settings);
+// The characteristic of this serialized name, custom ones included. False
+// when unknown. Only for the frozen LevelLoader paths.
+typedef struct {
+    int32_t sorting_order;
+    bool contains_rotation_events;
+    char serialized_name[128]; // NUL-terminated, empty when the name did not fit
+} songcore_rs_characteristic_info;
+bool songcore_rs_characteristic_by_serialized_name(char const* name, size_t length, songcore_rs_characteristic_info* out);
+// Copies the serialized name of the characteristic with this value, custom
+// ones included, as NUL-terminated UTF-8. False when unknown or too small.
+bool songcore_rs_characteristic_name(int32_t characteristic, char* out, size_t out_length);
+
+// The C++ LevelSelect watcher reports each selection; Rust works out the
+// custom level's parts and runs the public event. `key` is the detail view's
+// BeatmapKey, read for the call.
+struct songcore_rs_beatmap_key {
+    int32_t characteristic;
+    int32_t difficulty;
+    void* level_id; // System.String
+    int32_t gameplay_type;
+};
+void songcore_rs_level_selected(void* level_pack, void* beatmap_level, songcore_rs_beatmap_key const* key);
+
+// What the C++ RuntimeSongLoader::RefreshLevelPacks reports at its two steps,
+// so Rust can run the public pack events.
+void songcore_rs_packs_will_refresh(void* repository);
+void songcore_rs_packs_refreshed(void* repository);
 
 // The rest is only for the deprecated LevelLoader functions, and goes when they do.
 

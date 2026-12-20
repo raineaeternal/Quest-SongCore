@@ -1,7 +1,7 @@
 #include "Overrides/OneSaberOverride.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "CustomJSONData.hpp"
-#include "Characteristics.hpp"
+#include "logging.hpp"
 #include "songcore_rs.h"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
 
@@ -9,7 +9,19 @@ DEFINE_TYPE(SongCore::Overrides, OneSaberOverride);
 
 namespace SongCore::Overrides {
 
-    void OneSaberOverride::ctor(Zenject::DiContainer* container, SongCore::Characteristics* characteristics) {
+namespace {
+    // Rust owns the characteristic lists, see rust/songcore/src/characteristics.rs.
+    std::string CharacteristicName(GlobalNamespace::BeatmapCharacteristic characteristic) {
+        char name[128];
+        if (!songcore_rs_characteristic_name(static_cast<int32_t>(characteristic), name, sizeof name)) {
+            WARNING("Unknown characteristic {}", static_cast<int32_t>(characteristic));
+            return {};
+        }
+        return name;
+    }
+}
+
+    void OneSaberOverride::ctor(Zenject::DiContainer* container) {
         // Rust owns what the hooks read, so push what this level says. See rust/songcore/src/overrides.rs.
         songcore_rs_one_saber_override(false, false);
 
@@ -26,7 +38,9 @@ namespace SongCore::Overrides {
         auto& customSaveDataInfo = customSaveDataInfoOpt->get();
 
         auto& beatmapKey = sceneSetupData->beatmapKey;
-        auto difficultyDataOpt = customSaveDataInfo.TryGetCharacteristicAndDifficulty(characteristics->GetCharacteristic(beatmapKey.characteristic)->serializedName, beatmapKey.difficulty);
+        auto characteristicName = CharacteristicName(beatmapKey.characteristic);
+        if (characteristicName.empty()) return;
+        auto difficultyDataOpt = customSaveDataInfo.TryGetCharacteristicAndDifficulty(characteristicName, beatmapKey.difficulty);
         if (!difficultyDataOpt.has_value()) return;
 
         auto& difficultyData = difficultyDataOpt->get();

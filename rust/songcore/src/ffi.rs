@@ -14,11 +14,13 @@ use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 
-use crate::api::{capabilities, play_button};
 use crate::config::{CONFIG, Config};
-use crate::loader::{self, CACHE, Loader};
+use crate::loader::{self, CACHE, LevelInfo, Loader};
 use crate::overrides;
+use crate::registry;
 use crate::songs::{self, Done, Host, Level};
+use crate::types::BeatmapKey;
+use crate::{characteristics, level_select};
 
 type TextSink = extern "C" fn(context: *mut c_void, text: *const u16, length: usize);
 
@@ -212,16 +214,15 @@ pub unsafe extern "C" fn songcore_rs_load_level_v3(
     save_data: Gc<StandardLevelInfoSaveData>,
 ) -> *mut Il2CppObject {
     let folder = unsafe { path(folder) };
+    let source = BeatmapSource::Directory(folder.to_owned());
+    let info = LevelInfo::read(&source);
     loader::or_log(
         folder,
-        unsafe { &*loader }
-            .load_v3(
-                &BeatmapSource::Directory(folder.to_owned()),
-                folder,
-                wip,
-                save_data,
-            )
-            .map(|level| level.object),
+        info.and_then(|info| {
+            unsafe { &*loader }
+                .load_v3(&source, folder, wip, save_data, info)
+                .map(|level| level.object)
+        }),
     )
 }
 
@@ -235,16 +236,15 @@ pub unsafe extern "C" fn songcore_rs_load_level_v4(
     save_data: Gc<BeatmapLevelSaveData>,
 ) -> *mut Il2CppObject {
     let folder = unsafe { path(folder) };
+    let source = BeatmapSource::Directory(folder.to_owned());
+    let info = LevelInfo::read(&source);
     loader::or_log(
         folder,
-        unsafe { &*loader }
-            .load_v4(
-                &BeatmapSource::Directory(folder.to_owned()),
-                folder,
-                wip,
-                save_data,
-            )
-            .map(|level| level.object),
+        info.and_then(|info| {
+            unsafe { &*loader }
+                .load_v4(&source, folder, wip, save_data, info)
+                .map(|level| level.object)
+        }),
     )
 }
 
@@ -257,57 +257,6 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(text, length) }
 }
 
-/// # Safety
-/// `capability` must point to `length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_capability_register(capability: *const u8, length: usize) {
-    capabilities::register(unsafe { bytes(capability, length) });
-}
-
-/// # Safety
-/// As `songcore_rs_capability_register`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_capability_unregister(capability: *const u8, length: usize) {
-    capabilities::unregister(unsafe { bytes(capability, length) });
-}
-
-/// # Safety
-/// As `songcore_rs_capability_register`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_capability_is_registered(
-    capability: *const u8,
-    length: usize,
-) -> bool {
-    capabilities::is_registered(unsafe { bytes(capability, length) })
-}
-
-/// # Safety
-/// Both texts must point to as many bytes as their length.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_play_button_disable(
-    mod_id: *const u8,
-    mod_id_length: usize,
-    reason: *const u8,
-    reason_length: usize,
-) {
-    play_button::disable(unsafe { bytes(mod_id, mod_id_length) }, unsafe {
-        bytes(reason, reason_length)
-    });
-}
-
-/// # Safety
-/// `mod_id` must point to `mod_id_length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_play_button_enable(mod_id: *const u8, mod_id_length: usize) {
-    play_button::enable(unsafe { bytes(mod_id, mod_id_length) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_one_saber_override(active: bool, one_saber: bool) {
-    overrides::set_one_saber(active, one_saber);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_note_spawn_lines(level_is_custom: bool, show_lines: bool) {
     overrides::set_note_spawn_lines(level_is_custom, show_lines);
 }
@@ -371,12 +320,12 @@ type SongSink = extern "C" fn(context: *mut c_void, level: Gc<Il2CppObject>, wip
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
     for level in songs::all() {
-        sink(context, level.object.as_weak(), level.wip);
+        sink(context, level.object.object.as_weak(), level.wip);
     }
 }
 
 fn object(level: Option<Level>) -> Gc<Il2CppObject> {
-    level.map_or(Gc::null(), |level| level.object.as_weak())
+    level.map_or(Gc::null(), |level| level.object.object.as_weak())
 }
 
 /// # Safety
@@ -403,6 +352,196 @@ pub unsafe extern "C" fn songcore_rs_song_by_hash(
 ) -> Gc<Il2CppObject> {
     let hash = str::from_utf8(unsafe { bytes(hash, length) });
     object(hash.ok().and_then(songs::by_hash))
+}
+
+/// # Safety
+/// Both objects are null or live game objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_characteristics_init(
+    collection: Gc<bs_cordl::GlobalNamespace::BeatmapCharacteristicCollection>,
+    settings: Gc<bs_cordl::GlobalNamespace::AppStaticSettingsSO>,
+) {
+    characteristics::initialize(collection, settings);
+}
+
+/// `LevelSelect::InvokeLevelWasSelected`. `key` is the detail view's
+/// `BeatmapKey`, read for the call.
+///
+/// # Safety
+/// `key` points at a live `BeatmapKey` for the call; the objects are null or
+/// live game objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_level_selected(
+    level_pack: Gc<bs_cordl::GlobalNamespace::BeatmapLevelPack>,
+    beatmap_level: Gc<bs_cordl::GlobalNamespace::BeatmapLevel>,
+    key: *const BeatmapKey,
+) {
+    // SAFETY: the caller vouches for `key`.
+    unsafe { level_select::select(level_pack, beatmap_level, key) };
+}
+
+/// # Safety
+/// `repository` is a live `CustomBeatmapLevelsRepository` for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_packs_will_refresh(repository: *mut Il2CppObject) {
+    songs::packs_will_refresh(songs::Repository(repository));
+}
+
+/// # Safety
+/// As `songcore_rs_packs_will_refresh`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_packs_refreshed(repository: *mut Il2CppObject) {
+    songs::packs_refreshed(songs::Repository(repository));
+}
+
+/// # Safety
+/// `capability` must point to `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_capability_is_registered(
+    capability: *const u8,
+    length: usize,
+) -> bool {
+    registry::capabilities::is_registered(unsafe { bytes(capability, length) })
+}
+
+/// One of the mods keeping the play button disabled. The texts are valid
+/// during the call.
+#[repr(C)]
+pub struct DisablingMod {
+    pub mod_id: *const u8,
+    pub mod_id_length: usize,
+    pub reason: *const u8,
+    pub reason_length: usize,
+}
+
+type DisablingModSink = extern "C" fn(context: *mut c_void, mods: *const DisablingMod, count: usize);
+
+fn with_disabling_mods(context: *mut c_void, sink: DisablingModSink) {
+    let mods = registry::play_button::disabling_mods();
+    let entries: Vec<DisablingMod> = mods
+        .iter()
+        .map(|info| DisablingMod {
+            mod_id: info.id.as_ptr(),
+            mod_id_length: info.id.len(),
+            reason: info.reason.as_ptr(),
+            reason_length: info.reason.len(),
+        })
+        .collect();
+    sink(context, entries.as_ptr(), entries.len());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_play_button_disabling_mods(sink: DisablingModSink, context: *mut c_void) {
+    with_disabling_mods(context, sink);
+}
+
+/// # Safety
+/// `context` usable from any thread until unsubscribed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_on_play_button_disabling_mods_changed(
+    callback: DisablingModSink,
+    context: *mut c_void,
+) -> u64 {
+    struct Context(*mut c_void);
+    // SAFETY: the caller's context may be used from any thread until unsubscribed.
+    unsafe impl Send for Context {}
+    unsafe impl Sync for Context {}
+    let context = Context(context);
+    registry::play_button::DISABLING_MODS_CHANGED.subscribe(move |mods| {
+        let mods: Vec<DisablingMod> = mods
+            .iter()
+            .map(|info| DisablingMod {
+                mod_id: info.id.as_ptr(),
+                mod_id_length: info.id.len(),
+                reason: info.reason.as_ptr(),
+                reason_length: info.reason.len(),
+            })
+            .collect();
+        let context = context;
+        callback(context.0, mods.as_ptr(), mods.len());
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_off_play_button_disabling_mods_changed(subscription: u64) -> bool {
+    registry::play_button::DISABLING_MODS_CHANGED.unsubscribe(subscription)
+}
+
+/// A characteristic, for the frozen loader paths that built levels themselves.
+#[repr(C)]
+pub struct CharacteristicInfo {
+    pub sorting_order: i32,
+    pub contains_rotation_events: bool,
+    /// The serialized name, NUL-terminated, or empty when the name did not fit.
+    pub serialized_name: [c_char; 128],
+}
+
+/// Fills `out` with the characteristic of this serialized name, custom ones
+/// included. False when unknown.
+///
+/// # Safety
+/// `name` points to `length` bytes, and `out` is writable or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_characteristic_by_serialized_name(
+    name: *const u8,
+    length: usize,
+    out: *mut CharacteristicInfo,
+) -> bool {
+    let Ok(name) = str::from_utf8(unsafe { bytes(name, length) }) else {
+        return false;
+    };
+    let Some(info) = characteristics::by_serialized_name(name) else {
+        return false;
+    };
+    if out.is_null() {
+        return true;
+    }
+    let mut serialized_name = [0; 128];
+    for (slot, byte) in serialized_name
+        .iter_mut()
+        .zip(info.serialized_name.as_bytes().iter().copied())
+    {
+        *slot = byte as c_char;
+    }
+    // A name of exactly 128 bytes or longer loses its terminator, so drop it.
+    if info.serialized_name.len() >= serialized_name.len() {
+        serialized_name = [0; 128];
+    }
+    unsafe {
+        *out = CharacteristicInfo {
+            sorting_order: info.sorting_order,
+            contains_rotation_events: info.contains_rotation_events,
+            serialized_name,
+        }
+    };
+    true
+}
+
+/// Copies the serialized name of the characteristic with this value, custom
+/// ones included, as NUL-terminated UTF-8. False when unknown or the buffer
+/// is too small.
+///
+/// # Safety
+/// `out` has `out_length` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_characteristic_name(
+    characteristic: i32,
+    out: *mut c_char,
+    out_length: usize,
+) -> bool {
+    let Some(info) = characteristics::by_characteristic(crate::types::Characteristic(characteristic)) else {
+        return false;
+    };
+    let name = info.serialized_name.as_bytes();
+    if name.len() + 1 > out_length {
+        return false;
+    }
+    // SAFETY: `out` has room for the name and its terminator.
+    unsafe {
+        std::ptr::copy_nonoverlapping(name.as_ptr().cast::<c_char>(), out, name.len());
+        *out.add(name.len()) = 0;
+    }
+    true
 }
 
 // The rest is only for the deprecated C++ `LevelLoader` functions, and goes

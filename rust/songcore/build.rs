@@ -17,21 +17,6 @@ use serde::de::DeserializeOwned;
 /// The modloader ID of existing SongCore installations, not the QPM package's ID.
 const MOD_ID: &str = "SongCore";
 
-/// What the headers in `shared` declare, as mangled scopes. Only these C++
-/// symbols are exported. A custom type also needs its registration.
-const EXPORTED_NAMESPACES: &[&str] = &["8SongCore3API", "8SongCore14CustomJSONData"];
-const EXPORTED_TYPES: &[(&str, &str)] = &[
-    ("8SongCore", "Capabilities"),
-    ("8SongCore", "Characteristics"),
-    ("8SongCore", "LevelSelect"),
-    ("8SongCore", "PlayButtonInteractable"),
-    ("8SongCore10SongLoader", "CustomBeatmapLevel"),
-    ("8SongCore10SongLoader", "CustomBeatmapLevelsRepository"),
-    ("8SongCore10SongLoader", "CustomLevelPack"),
-    ("8SongCore10SongLoader", "LevelLoader"),
-    ("8SongCore10SongLoader", "RuntimeSongLoader"),
-];
-
 const TOOLCHAIN_JSON: &str = "toolchain.json";
 
 /// What this needs of `toolchain.json`. `qpm_package` has no type for the file:
@@ -64,7 +49,6 @@ fn main() {
         return;
     }
 
-    let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for input in ["cpp", "shared", "assets", TOOLCHAIN_JSON] {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
@@ -72,7 +56,6 @@ fn main() {
 
     compile(root, &toolchain, &package);
     link_dependencies(root, &toolchain, &package);
-    export_symbols(&out_dir);
 
     // Other mods record this name when they link against the library.
     link_arg("-Wl,-soname,libsongcore.so");
@@ -128,8 +111,9 @@ fn compile(root: &Path, toolchain: &Toolchain, package: &PackageConfig) {
         .flag("-funwind-tables")
         .flag("-march=armv8-a+crypto")
         .warnings(false)
-        // Nothing refers to the hooks, which constructors install, or to the
-        // exported API, so the linker would leave them out.
+        // Nothing refers to the bridge's functions from the C++ side, or to
+        // the custom types, whose constructors register them, so the linker
+        // would leave them out.
         .link_lib_modifier("+whole-archive")
         .cpp_link_stdlib("c++_static")
         .message_logger(Some(Arc::new(collector)));
@@ -241,31 +225,4 @@ fn link_dependencies(root: &Path, toolchain: &Toolchain, package: &PackageConfig
         }
     }
     println!("cargo::rustc-link-lib=dylib=log");
-}
-
-/// rustc's version script hides everything that is not Rust's. The linker
-/// merges this one into it. Symbols compiled as hidden stay hidden.
-fn export_symbols(out_dir: &Path) {
-    let mut scopes: Vec<String> = EXPORTED_NAMESPACES.iter().map(|&s| s.to_owned()).collect();
-    for (namespace, name) in EXPORTED_TYPES {
-        let registration = format!("___TypeRegistration_{name}");
-        scopes.push(format!("{namespace}{}{name}", name.len()));
-        scopes.push(format!(
-            "{namespace}23__custom_types_internal{}{registration}",
-            registration.len()
-        ));
-    }
-
-    let mut script = String::from("{\nglobal:\n");
-    for scope in scopes {
-        // Members, const members, vtables and type info, and guard variables.
-        for prefix in ["_ZN", "_ZNK", "_ZT?N", "_ZGVN"] {
-            script.push_str(&format!("  {prefix}{scope}*;\n"));
-        }
-    }
-    script.push_str("};\n");
-
-    let file = out_dir.join("exports.map");
-    fs::write(&file, script).expect("OUT_DIR is writable");
-    link_arg(&format!("-Wl,--version-script={}", file.display()));
 }

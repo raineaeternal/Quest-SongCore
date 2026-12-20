@@ -23,13 +23,11 @@ static inline UnityEngine::Vector3 operator*(UnityEngine::Vector3 vec, float v) 
 }
 
 namespace SongCore::UI {
-    void RequirementsListManager::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, ColorsOptions* colorsOptions, Capabilities* capabilities, LevelSelect* levelSelect, PlayButtonInteractable* playButtonInteractable, IconCache* iconCache) {
+    void RequirementsListManager::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, ColorsOptions* colorsOptions, LevelSelect* levelSelect, IconCache* iconCache) {
         INVOKE_CTOR();
         _levelDetailViewController = levelDetailViewController;
         _colorsOptions = colorsOptions;
-        _capabilities = capabilities;
         _levelSelect = levelSelect;
-        _playButtonInteractable = playButtonInteractable;
         _iconCache = iconCache;
 
         _displayCells = ListW<BSML::CustomCellInfo*>::New();
@@ -42,7 +40,7 @@ namespace SongCore::UI {
 
     void RequirementsListManager::Initialize() {
         _levelSelect->LevelWasSelected += {&RequirementsListManager::LevelWasSelected, this};
-        _playButtonInteractable->PlayButtonDisablingModsChanged += {&RequirementsListManager::PlayButtonDisablingModsChanged, this};
+        _disablingModsSubscription = songcore_rs_on_play_button_disabling_mods_changed(&RequirementsListManager::DisablingModsSink, this);
         auto levelDetailView = _levelDetailViewController->_standardLevelDetailView;
         auto toggleRect = levelDetailView->_favoriteToggle->transform.cast<UnityEngine::RectTransform>();
 
@@ -53,12 +51,12 @@ namespace SongCore::UI {
         toggleRect->anchoredPosition = {3, -8};
         toggleRect->sizeDelta = {10, 5};
 
-        PlayButtonDisablingModsChanged(_playButtonInteractable->PlayButtonDisablingModInfos);
+        songcore_rs_play_button_disabling_mods(&RequirementsListManager::DisablingModsSink, this);
     }
 
     void RequirementsListManager::Dispose() {
         _levelSelect->LevelWasSelected -= {&RequirementsListManager::LevelWasSelected, this};
-        _playButtonInteractable->PlayButtonDisablingModsChanged -= {&RequirementsListManager::PlayButtonDisablingModsChanged, this};
+        songcore_rs_off_play_button_disabling_mods_changed(_disablingModsSubscription);
     }
 
     void RequirementsListManager::UpdateRequirementButton() {
@@ -86,7 +84,7 @@ namespace SongCore::UI {
     }
 
 
-    void RequirementsListManager::UpdateRequirementCells(LevelSelect::LevelWasSelectedEventArgs const& eventArgs) {
+    void RequirementsListManager::UpdateRequirementCells(LevelWasSelectedEventArgs const& eventArgs) {
         DEBUG("Updating requirement cells");
         ClearCells(_levelInfoCells);
 
@@ -108,7 +106,7 @@ namespace SongCore::UI {
             static ConstString RequirementFound("Requirement Found");
             static ConstString RequirementMissing("Requirement Missing");
 
-            bool installed = _capabilities->IsCapabilityRegistered(requirement);
+            bool installed = songcore_rs_capability_is_registered(requirement.data(), requirement.size());
             auto cell = GetCellInfo();
             cell->text = fmt::format("<size=75%>{}", requirement);
             cell->subText = installed ? RequirementFound : RequirementMissing;
@@ -179,7 +177,7 @@ namespace SongCore::UI {
             static ConstString SuggestionFound("Suggestion Found");
             static ConstString SuggestionMissing("Suggestion Missing");
 
-            bool installed = _capabilities->IsCapabilityRegistered(suggestion);
+            bool installed = songcore_rs_capability_is_registered(suggestion.data(), suggestion.size());
             auto cell = GetCellInfo();
             cell->text = suggestion;
             cell->subText = installed ? SuggestionFound : SuggestionMissing;
@@ -221,9 +219,13 @@ namespace SongCore::UI {
         }
     }
 
-    void RequirementsListManager::UpdateDisablingModInfoCells(std::span<PlayButtonInteractable::PlayButtonDisablingModInfo const> disablingModInfos) {
+    void RequirementsListManager::DisablingModsSink(void* context, songcore_rs_disabling_mod const* mods, size_t count) {
+        static_cast<RequirementsListManager*>(context)->PlayButtonDisablingModsChanged({mods, count});
+    }
+
+    void RequirementsListManager::UpdateDisablingModInfoCells(std::span<songcore_rs_disabling_mod const> disablingMods) {
         ClearCells(_disablingModInfoCells);
-        if (disablingModInfos.empty()) return;
+        if (disablingMods.empty()) return;
 
         auto cell = GetCellInfo();
         cell->text = fmt::format("Play button disabled");
@@ -231,12 +233,12 @@ namespace SongCore::UI {
         cell->subText = "The following mods are responsible:";
         _disablingModInfoCells.push_back(cell);
 
-        for (auto& modInfo : disablingModInfos) {
+        for (auto& mod : disablingMods) {
             static auto NoReason = ConstString("No reason given");
             auto cell = GetCellInfo();
-            cell->text = modInfo.modID;
+            cell->text = StringW({mod.mod_id, mod.mod_id_length});
             cell->icon = _iconCache->WarningIcon;
-            cell->subText = modInfo.reason.empty() ? NoReason : StringW(modInfo.reason);
+            cell->subText = mod.reason_length == 0 ? NoReason : StringW({mod.reason, mod.reason_length});
             _disablingModInfoCells.push_back(cell);
         }
     }
@@ -272,14 +274,14 @@ namespace SongCore::UI {
         _listTableData->tableView->ClearSelection();
     }
 
-    void RequirementsListManager::LevelWasSelected(LevelSelect::LevelWasSelectedEventArgs const& eventArgs) {
+    void RequirementsListManager::LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs) {
         UpdateRequirementCells(eventArgs);
         UpdateDisplayCells();
         UpdateRequirementButton();
     }
 
-    void RequirementsListManager::PlayButtonDisablingModsChanged(std::span<PlayButtonInteractable::PlayButtonDisablingModInfo const> disablingModInfos) {
-        UpdateDisablingModInfoCells(disablingModInfos);
+    void RequirementsListManager::PlayButtonDisablingModsChanged(std::span<songcore_rs_disabling_mod const> disablingMods) {
+        UpdateDisablingModInfoCells(disablingMods);
         UpdateDisplayCells();
         UpdateRequirementButton();
     }

@@ -4,14 +4,26 @@
 #include "CustomJSONData.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
-#include "Characteristics.hpp"
+#include "logging.hpp"
 #include "songcore_rs.h"
 
 DEFINE_TYPE(SongCore::Overrides, RotationSpawnLinesOverride);
 
 namespace SongCore::Overrides {
 
-    void RotationSpawnLinesOverride::ctor(Zenject::DiContainer* container, SongCore::Characteristics* characteristics) {
+namespace {
+    // Rust owns the characteristic lists, see rust/songcore/src/characteristics.rs.
+    std::string CharacteristicName(GlobalNamespace::BeatmapCharacteristic characteristic) {
+        char name[128];
+        if (!songcore_rs_characteristic_name(static_cast<int32_t>(characteristic), name, sizeof name)) {
+            WARNING("Unknown characteristic {}", static_cast<int32_t>(characteristic));
+            return {};
+        }
+        return name;
+    }
+}
+
+    void RotationSpawnLinesOverride::ctor(Zenject::DiContainer* container) {
         // Rust owns what the hooks read, so push what this level says. See rust/songcore/src/overrides.rs.
         songcore_rs_note_spawn_lines(false, true);
 
@@ -29,7 +41,9 @@ namespace SongCore::Overrides {
         auto& beatmapKey = sceneSetupData->beatmapKey;
         auto difficulty = beatmapKey.difficulty;
 
-        auto levelDetailsOpt = customSaveDataInfo.TryGetCharacteristicAndDifficulty(characteristics->GetCharacteristic(beatmapKey.characteristic)->serializedName, difficulty);
+        auto characteristicName = CharacteristicName(beatmapKey.characteristic);
+        if (characteristicName.empty()) return;
+        auto levelDetailsOpt = customSaveDataInfo.TryGetCharacteristicAndDifficulty(characteristicName, difficulty);
         if (!levelDetailsOpt.has_value()) return;
 
         auto& levelDetails = levelDetailsOpt->get();

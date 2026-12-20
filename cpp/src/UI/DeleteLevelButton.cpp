@@ -81,7 +81,7 @@ namespace SongCore::UI {
         _progressBar->ShowMessage("Deleting level!", 5);
     }
 
-    void DeleteLevelButton::LevelWasSelected(LevelSelect::LevelWasSelectedEventArgs const& eventArgs) {
+    void DeleteLevelButton::LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs) {
         if (eventArgs.isCustom) {
             _lastSelectedCustomLevel = eventArgs.customBeatmapLevel;
         } else {

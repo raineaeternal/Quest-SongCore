@@ -154,6 +154,16 @@ impl<T> Library<T> {
         })
     }
 
+    /// Lowercase IDs by path, for locating a level by ID.
+    pub fn ids(&self) -> &HashMap<String, PathBuf> {
+        &self.ids
+    }
+
+    /// Lowercase hashes by path, for locating a level by hash.
+    pub fn hashes(&self) -> &HashMap<String, PathBuf> {
+        &self.hashes
+    }
+
     /// Whether a level was loaded from `path`.
     pub fn contains(&self, path: &Path) -> bool {
         self.levels.contains_key(path)

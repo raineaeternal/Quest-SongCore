@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstdint>
+
 #include "custom-types/macros.hpp"
+#include "songcore_rs.h"
 #include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"
 
@@ -9,9 +12,7 @@
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 
-#include "PlayButtonInteractable.hpp"
 #include "LevelSelect.hpp"
-#include "Capabilities.hpp"
 #include "IconCache.hpp"
 #include "ColorsOptions.hpp"
 
@@ -19,14 +20,13 @@
 #include "bsml/BSML/Components/ModalView.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, RequirementsListManager, System::Object, Zenject::IInitializable*, System::IDisposable*) {
-    DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, ColorsOptions* colorsOptions, Capabilities* capabilities, LevelSelect* levelSelect, PlayButtonInteractable* playButtonInteractable, IconCache* _iconCache);
+    DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, ColorsOptions* colorsOptions, LevelSelect* levelSelect, IconCache* _iconCache);
 
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
     DECLARE_INSTANCE_FIELD_PRIVATE(ColorsOptions*, _colorsOptions);
-    DECLARE_INSTANCE_FIELD_PRIVATE(Capabilities*, _capabilities);
     DECLARE_INSTANCE_FIELD_PRIVATE(LevelSelect*, _levelSelect);
-    DECLARE_INSTANCE_FIELD_PRIVATE(PlayButtonInteractable*, _playButtonInteractable);
     DECLARE_INSTANCE_FIELD_PRIVATE(IconCache*, _iconCache);
+    DECLARE_INSTANCE_FIELD_PRIVATE(std::uint64_t, _disablingModsSubscription);
 
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::UI::Button*, _requirementButton);
     DECLARE_INSTANCE_FIELD_PRIVATE(BSML::CustomListTableData*, _listTableData);
@@ -51,11 +51,12 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, RequirementsListManager, System::
         void UpdateDisplayCells();
         void ClearCells(ListW<BSML::CustomCellInfo*> list);
 
-        void UpdateRequirementCells(LevelSelect::LevelWasSelectedEventArgs const& eventArgs);
-        void UpdateDisablingModInfoCells(std::span<PlayButtonInteractable::PlayButtonDisablingModInfo const> disablingModInfos);
+        void UpdateRequirementCells(LevelWasSelectedEventArgs const& eventArgs);
+        void UpdateDisablingModInfoCells(std::span<songcore_rs_disabling_mod const> disablingMods);
 
-        void LevelWasSelected(LevelSelect::LevelWasSelectedEventArgs const& eventArgs);
-        void PlayButtonDisablingModsChanged(std::span<PlayButtonInteractable::PlayButtonDisablingModInfo const> disablingModInfos);
+        void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);
+        void PlayButtonDisablingModsChanged(std::span<songcore_rs_disabling_mod const> disablingMods);
+        static void DisablingModsSink(void* context, songcore_rs_disabling_mod const* mods, size_t count);
 
         void ShowColorsOptions();
         void UpdateRequirementButton();

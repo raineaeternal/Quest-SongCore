@@ -9,7 +9,10 @@ use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
 use bs_cordl::GlobalNamespace::{
     FileSystemBeatmapLevelData, FileSystemPreviewMediaData, StandardLevelInfoSaveData,
 };
-use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppObject, Il2CppString};
+use bs_cordl::UnityEngine::Sprite;
+use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
+
+use crate::Object;
 
 /// `sc_level_args`: what a `CustomBeatmapLevel` is made of.
 #[repr(C)]
@@ -33,16 +36,7 @@ pub struct LevelArgs {
     pub duration: f32,
     pub preview: Gc<FileSystemPreviewMediaData>,
     /// The `BeatmapLevel` constructor's dictionary.
-    pub basic_data: Gc<Il2CppObject>,
-}
-
-/// `sc_disabling_mod`
-#[repr(C)]
-pub struct CDisablingMod {
-    pub mod_id: *const u8,
-    pub mod_id_length: usize,
-    pub reason: *const u8,
-    pub reason_length: usize,
+    pub basic_data: Object,
 }
 
 /// `sc_song`: a loaded level. Only valid while its path and level are.
@@ -52,11 +46,11 @@ pub struct CSong {
     path_length: usize,
     wip: bool,
     /// A `CustomBeatmapLevel`.
-    level: Gc<Il2CppObject>,
+    level: Object,
 }
 
 impl CSong {
-    pub fn new(path: &Path, wip: bool, level: Gc<Il2CppObject>) -> Self {
+    pub fn new(path: &Path, wip: bool, level: Object) -> Self {
         let path = path.as_os_str().as_bytes();
         CSong {
             path: path.as_ptr(),
@@ -68,14 +62,6 @@ impl CSong {
 }
 
 unsafe extern "C" {
-    /// Looks up a characteristic by serialized name, custom ones included.
-    pub fn sc_characteristic(
-        characteristics: Gc<Il2CppObject>,
-        name: *const u8,
-        length: usize,
-        value: *mut i32,
-        rotates: *mut bool,
-    ) -> bool;
     // These return null after logging an error.
     pub fn sc_custom_save_data_v3(
         data: Gc<StandardLevelInfoSaveData>,
@@ -85,30 +71,53 @@ unsafe extern "C" {
         data: Gc<BeatmapLevelSaveData>,
         json: Gc<Il2CppString>,
     ) -> Gc<BeatmapLevelSaveData>;
-    pub fn sc_new_level(args: *const LevelArgs) -> Gc<Il2CppObject>;
+    pub fn sc_new_level(args: *const LevelArgs) -> Object;
     /// A `CustomBeatmapLevel`'s `beatmapLevelData`; null if `level` is not one.
-    pub fn sc_custom_level_data(level: Gc<Il2CppObject>) -> Gc<Il2CppObject>;
+    pub fn sc_custom_level_data(level: Object) -> Object;
 
-    // These update the copies the C++ API hands out, and run its events.
-    pub fn sc_capability_changed(
-        capability: *const u8,
-        length: usize,
-        sanitized: *const u8,
-        sanitized_length: usize,
-        registered: bool,
-    );
-    pub fn sc_play_button_changed(mods: *const CDisablingMod, count: usize);
-
-    // Startup, in this order.
+    // Startup. il2cpp, custom-types, BSML and the C++ hooks that are not in
+    // `hooks` yet.
     pub fn sc_install();
-    pub fn sc_install_ui();
 
     // What `owner`, a `RuntimeSongLoader`, has to do at each step. Those that
     // run events wait for the main thread to have run them.
-    pub fn sc_songs_will_refresh(owner: Gc<Il2CppObject>);
-    pub fn sc_songs_found(owner: Gc<Il2CppObject>, loaded: usize, total: usize);
-    pub fn sc_song_loaded(owner: Gc<Il2CppObject>);
-    pub fn sc_songs_loaded(owner: Gc<Il2CppObject>, songs: *const CSong, count: usize);
-    pub fn sc_song_will_be_deleted(owner: Gc<Il2CppObject>, song: *const CSong);
-    pub fn sc_song_deleted(owner: Gc<Il2CppObject>, song: *const CSong);
+    pub fn sc_songs_will_refresh(owner: Object);
+    pub fn sc_songs_found(owner: Object, loaded: usize, total: usize);
+    pub fn sc_song_loaded(owner: Object);
+    /// The refresh is done. `songs` is every level, with the WIP ones last.
+    pub fn sc_songs_loaded(owner: Object, songs: *const CSong, count: usize);
+    pub fn sc_song_will_be_deleted(owner: Object, song: *const CSong);
+    pub fn sc_song_deleted(owner: Object, song: *const CSong);
+
+    // The loader's packs and repository, and what it is doing.
+    pub fn sc_refresh_level_packs(owner: Object);
+    pub fn sc_custom_level_pack(owner: Object) -> Object;
+    pub fn sc_custom_wip_level_pack(owner: Object) -> Object;
+    pub fn sc_repository(owner: Object) -> Object;
+    pub fn sc_are_songs_refreshing(owner: Object) -> bool;
+    pub fn sc_are_songs_loaded(owner: Object) -> bool;
+    pub fn sc_load_progress(owner: Object) -> f32;
+
+    // lapiz, see `zenject`. `location` is a `Lapiz::Zenject::Location`, and
+    // `service` one of `zenject::Service`.
+    pub fn sc_zenject_install(
+        location: i32,
+        install: extern "C" fn(context: *mut std::ffi::c_void, container: Object),
+        context: *mut std::ffi::c_void,
+    );
+    pub fn sc_zenject_bind(container: Object, service: i32);
+
+    // `BSML::MainThreadScheduler`, see `main_thread`.
+    pub fn sc_main_thread_schedule(run: extern "C" fn(context: *mut std::ffi::c_void), context: *mut std::ffi::c_void);
+    /// Whether the caller is on the thread that ran `sc_install`.
+    pub fn sc_is_main_thread() -> bool;
+    pub fn sc_main_thread_schedule_until(
+        until: extern "C" fn(context: *mut std::ffi::c_void) -> bool,
+        run: extern "C" fn(context: *mut std::ffi::c_void),
+        context: *mut std::ffi::c_void,
+    );
+
+    /// `BSML::Lite::ArrayToSprite`. Null on failure, which only a broken BSML
+    /// does.
+    pub fn sc_sprite_from_array(data: *const u8, length: usize) -> Gc<Sprite>;
 }

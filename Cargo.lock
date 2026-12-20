@@ -840,6 +840,7 @@ name = "song_load_rs"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "serde",
  "serde_json",
  "sha1",
  "smallvec",
@@ -848,7 +849,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "songcore_qmod"
+name = "songcore"
 version = "0.1.0"
 dependencies = [
  "anyhow",

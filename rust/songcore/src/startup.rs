@@ -1,4 +1,5 @@
-//! What the modloader calls.
+//! What the modloader calls. `cpp/src/main.cpp` runs il2cpp, custom-types and
+//! BSML first, then calls these.
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -8,9 +9,9 @@ use std::sync::LazyLock;
 use log::{info, warn};
 use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
 
-use crate::bridge::{sc_install, sc_install_ui};
+use crate::bridge::sc_install;
 use crate::config::{CONFIG, Config};
-use crate::{hooks, loader, logging};
+use crate::{assets, bridge, hooks, loader, logging, registry, services};
 
 /// Keeps Android's gallery from showing covers.
 const NO_MEDIA: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/.nomedia";
@@ -36,9 +37,52 @@ pub extern "C" fn late_load() {
     loader::load_cache();
     prepare_folders(&CONFIG.read().expect("the config lock is never poisoned"));
 
-    // SAFETY: as above, and `sc_install` has run.
-    unsafe { sc_install_ui() };
+    // The C++ service classes, then the characteristics that need the game's
+    // collection, which the C++ LevelLoader passes on.
+    services::install();
+    register_default_characteristics();
+
     info!("SongCore loaded and initialized.");
+}
+
+/// The defaults `main.cpp` used to register through the C++ API.
+fn register_default_characteristics() {
+    // SAFETY: BSML is initialized, so its sprite helper works.
+    let sprite =
+        |bytes: &[u8]| unsafe { bridge::sc_sprite_from_array(bytes.as_ptr(), bytes.len()) };
+    let missing = registry::CharacteristicInfo::create(
+        sprite(assets::MISSING_CHAR),
+        "Missing Characteristic",
+        "Missing Characteristic",
+        "MissingCharacteristic",
+        "MissingCharacteristic",
+        false,
+        false,
+        1000,
+    );
+    let lightshow = registry::CharacteristicInfo::create(
+        sprite(assets::LIGHTSHOW),
+        "Lightshow",
+        "Lightshow",
+        "Lightshow",
+        "Lightshow",
+        false,
+        false,
+        100,
+    );
+    let lawless = registry::CharacteristicInfo::create(
+        sprite(assets::LAWLESS),
+        "Lawless",
+        "Lawless - Anything Goes",
+        "Lawless",
+        "Lawless",
+        false,
+        false,
+        101,
+    );
+    registry::register_characteristic(missing);
+    registry::register_characteristic(lightshow);
+    registry::register_characteristic(lawless);
 }
 
 /// Logs what fails, because the mod can do without any of it.

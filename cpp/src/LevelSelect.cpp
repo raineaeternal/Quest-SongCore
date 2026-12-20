@@ -1,22 +1,21 @@
+// The watcher of the detail view; the public event it feeds is Rust's, see
+// rust/songcore/src/level_select.rs.
+
 #include "LevelSelect.hpp"
-#include "Characteristics.hpp"
 #include "logging.hpp"
+#include "songcore_rs.h"
 
-#include "CustomJSONData.hpp"
-#include "SongCore.hpp"
-
+#include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
 
-#include "SongLoader/RuntimeSongLoader.hpp"
 #include "bsml/Helpers/delegates.hpp"
 
 DEFINE_TYPE(SongCore, LevelSelect);
 
 namespace SongCore {
-    void LevelSelect::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, SongCore::Characteristics* characteristics) {
+    void LevelSelect::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
         INVOKE_CTOR();
         _levelDetailViewController = levelDetailViewController;
-        _characteristics = characteristics;
     }
 
     void LevelSelect::Initialize() {
@@ -61,7 +60,6 @@ namespace SongCore {
         eventArgs.isCustom = false;
 
         // if no beatmap level selected, return
-        // if (!eventArgs.beatmapKey.characteristic) return;
         if (!eventArgs.beatmapLevel) return;
 
         eventArgs.levelID = static_cast<std::string>(eventArgs.beatmapKey.levelId);
@@ -72,7 +70,9 @@ namespace SongCore {
             HandleCustomLevelWasSelected(eventArgs);
         }
 
-        InvokeLevelWasSelected(eventArgs);
+        LevelWasSelected.invoke(eventArgs);
+        // The public event; Rust works out the custom level's parts itself.
+        songcore_rs_level_selected(eventArgs.levelPack, eventArgs.beatmapLevel, reinterpret_cast<songcore_rs_beatmap_key const*>(&eventArgs.beatmapKey));
     }
 
     void LevelSelect::HandleCustomLevelWasSelected(LevelWasSelectedEventArgs& eventArgs) {
@@ -99,9 +99,8 @@ namespace SongCore {
         auto levelDetails = saveData->get().TryGetBasicLevelDetails();
         if (!levelDetails.has_value()) return;
 
-        auto characteristicInfo = _characteristics->GetCharacteristic(
-            eventArgs.beatmapKey.characteristic);
-        std::string const& serializedName = characteristicInfo->serializedName;
+        char serializedName[128];
+        if (!songcore_rs_characteristic_name(static_cast<int32_t>(eventArgs.beatmapKey.characteristic), serializedName, sizeof serializedName)) return;
         auto characteristicDetails = levelDetails->get().TryGetCharacteristic(serializedName);
         if (!characteristicDetails.has_value()) return;
 
@@ -115,11 +114,6 @@ namespace SongCore {
         );
     }
 
-    void LevelSelect::InvokeLevelWasSelected(LevelWasSelectedEventArgs const& eventArgs) {
-        LevelWasSelected.invoke(eventArgs);
-        SongCore::API::LevelSelect::GetLevelWasSelectedEvent().invoke(eventArgs);
-    }
-
     GlobalNamespace::BeatmapLevelPack* LevelSelect::GetSelectedLevelPack() {
         return _levelDetailViewController->_pack;
     }
@@ -130,14 +124,6 @@ namespace SongCore {
 
     GlobalNamespace::BeatmapKey LevelSelect::GetSelectedBeatmapKey() {
         return _levelDetailViewController->beatmapKey;
-    }
-
-    API::Characteristics::CharacteristicInfo LevelSelect::GetSelectedCharacteristic() {
-        auto characteristicInfoOpt = _characteristics->GetCharacteristic(_levelDetailViewController->beatmapKey.characteristic);
-        if (!characteristicInfoOpt.has_value()) {
-            throw std::runtime_error("Failed to get selected characteristic");
-        }
-        return *characteristicInfoOpt;
     }
 
     GlobalNamespace::BeatmapDifficulty LevelSelect::GetSelectedDifficulty() {

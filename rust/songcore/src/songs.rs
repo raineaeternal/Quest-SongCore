@@ -1,21 +1,25 @@
 //! The loaded levels: refreshing, deleting and finding them. Rust code calls
-//! these directly. C++ mods use `API::Loading` in `shared/SongCore.hpp`.
+//! these directly. Mods call the C ABI in `api`, which runs these events.
 //!
-//! [`LIBRARY`] is the only list that counts. `RuntimeSongLoader` in C++ runs the
-//! events and has copies for old mods, which changing does nothing here.
+//! [`LIBRARY`] is the only list that counts. `RuntimeSongLoader` in C++ runs
+//! the game-visible events and has the level packs, which changing does
+//! nothing here.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::iter;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
 use std::thread;
 use std::time::Instant;
 
 use log::{info, warn};
 use quest_hook::libil2cpp::thread::{attached_invoke, spawn_attached};
 use quest_hook::libil2cpp::{Il2CppObject, SafePtr};
+use crate::Object;
+use song_load_rs::details::{DifficultyDetails, LevelDetails, SaveDataVersion};
 use song_load_rs::library::{self, Skipped, find_levels};
 use song_load_rs::refresh::{Refresh, RefreshQueue};
 
@@ -24,18 +28,105 @@ use crate::bridge::{
     sc_songs_loaded, sc_songs_will_refresh,
 };
 use crate::config::CONFIG;
+use crate::event::Event;
 use crate::loader::{self, Loader};
+use crate::main_thread;
 
 const MAX_THREADS: usize = 8;
 
-/// A `CustomBeatmapLevel`. The GC does not see Rust's heap, so keep levels only
-/// in a `SafePtr`.
-pub type LevelObject = SafePtr<Il2CppObject>;
+/// The game object of a loaded level, and what the C ABI reads from it. The
+/// GC does not see Rust's heap, so keep objects only in a `SafePtr`.
+pub struct Loaded {
+    /// A `CustomBeatmapLevel`.
+    pub object: SafePtr<Il2CppObject>,
+    /// The text of the level's `Info.dat`.
+    pub info: Arc<str>,
+    pub version: SaveDataVersion,
+    /// The custom data of the `Info.dat`, if it parsed.
+    pub details: Option<LevelDetails>,
+}
+
+pub type LevelObject = Arc<Loaded>;
 pub type Level = library::Level<LevelObject>;
+
+impl Level {
+    /// The hash in the level's ID, empty for a level without one.
+    pub fn hash(&self) -> &str {
+        library::hash_from_level_id(&self.id)
+    }
+
+    /// The `Info.dat` custom data for one characteristic and difficulty.
+    pub fn difficulty_details(
+        &self,
+        characteristic_name: &str,
+        difficulty: i32,
+    ) -> Option<&DifficultyDetails> {
+        self.object
+            .details
+            .as_ref()?
+            .difficulty(characteristic_name, difficulty)
+    }
+}
+
+/// The C++ `CustomBeatmapLevelsRepository`, passed to the pack events as the
+/// C++ API passed its own copies. Only C++ runs the refresh, so only C++
+/// supplies it.
+#[derive(Clone, Copy)]
+pub struct Repository(pub *mut Il2CppObject);
+
+// SAFETY: C++ hands the event only the loader's repository, which lives
+// through it, and C ABI subscribers may be called from any thread.
+unsafe impl Send for Repository {}
+unsafe impl Sync for Repository {}
 
 /// Runs when the work is done, on the thread that did it.
 pub type Done = Box<dyn FnOnce() + Send>;
 
+/// A refresh or deletion that a C ABI caller can wait for.
+#[derive(Clone, Default)]
+pub struct Completion(Arc<(Mutex<bool>, Condvar)>);
+
+impl Completion {
+    fn finish(&self) {
+        *self.0.0.lock().expect("the completion lock is never poisoned") = true;
+        self.0.1.notify_all();
+    }
+
+    pub fn is_done(&self) -> bool {
+        *self.0.0.lock().expect("the completion lock is never poisoned")
+    }
+
+    pub fn wait(&self) {
+        let mut done = self.0.0.lock().expect("the completion lock is never poisoned");
+        while !*done {
+            done = self.0.1.wait(done).expect("the completion lock is never poisoned");
+        }
+    }
+
+    pub fn done() -> Self {
+        let completion = Self::default();
+        completion.finish();
+        completion
+    }
+}
+
+pub static SONGS_WILL_REFRESH: Event<()> = Event::new();
+pub static SONGS_LOADED: Event<Vec<(PathBuf, Level)>> = Event::new();
+pub static CUSTOM_LEVEL_PACKS_WILL_REFRESH: Event<Repository> = Event::new();
+pub static CUSTOM_LEVEL_PACKS_REFRESHED: Event<Repository> = Event::new();
+pub static SONG_WILL_BE_DELETED: Event<(PathBuf, Level)> = Event::new();
+pub static SONG_DELETED: Event<()> = Event::new();
+
+/// Whether the most recent refresh has yet to publish. What
+/// `songcore_are_songs_refreshing` reads, since a refresh may start in C++.
+static REFRESHING: AtomicBool = AtomicBool::new(false);
+
+pub fn are_songs_refreshing() -> bool {
+    REFRESHING.load(Ordering::Relaxed)
+}
+
+/// Runs when the work is done, on the thread that did it.
+///
 /// The running game's `RuntimeSongLoader`, which a soft restart replaces.
 pub struct Host {
     pub owner: SafePtr<Il2CppObject>,
@@ -43,19 +134,66 @@ pub struct Host {
     pub loader: Loader,
 }
 
+impl Clone for Host {
+    fn clone(&self) -> Self {
+        Host {
+            owner: self.owner.clone(),
+            loader: self.loader,
+        }
+    }
+}
+
 static LIBRARY: LazyLock<RwLock<library::Library<LevelObject>>> = LazyLock::new(RwLock::default);
 static REFRESHES: Mutex<RefreshQueue<Host, Done>> = Mutex::new(RefreshQueue::new());
+/// The last `RuntimeSongLoader` to ask for anything, for calls that have no
+/// owner of their own, like the C ABI and the Refresh button's C++ class.
+static HOST: RwLock<Option<Host>> = RwLock::new(None);
+
+/// Remembers `host` as the one to use when a call has no owner.
+pub fn host(host: Host) {
+    *HOST.write().expect("the host lock is never poisoned") = Some(host);
+}
 
 /// Loads new levels in the background, or all of them again if `full`. While a
 /// refresh is running, this queues another.
 pub fn refresh(host: Host, full: bool, done: Done) {
+    host(host.clone());
+    REFRESHING.store(true, Ordering::Relaxed);
+    let done = move || {
+        REFRESHING.store(are_songs_refreshing_again(), Ordering::Relaxed);
+        done();
+    };
     let refresh = REFRESHES
         .lock()
         .expect("the queue lock is never poisoned")
-        .request(full, host, done);
+        .request(full, host, Box::new(done));
     if let Some(refresh) = refresh {
         spawn_attached(move || run(refresh));
     }
+}
+
+/// Whether a refresh is still queued behind the one finishing.
+fn are_songs_refreshing_again() -> bool {
+    REFRESHES
+        .lock()
+        .expect("the queue lock is never poisoned")
+        .running()
+}
+
+/// Refreshes the remembered `RuntimeSongLoader`'s levels.
+pub fn refresh_remembered(full: bool) -> Completion {
+    let Some(host) = HOST.read().expect("the host lock is never poisoned").clone() else {
+        warn!("Cannot refresh songs, no song loader has started yet");
+        return Completion::done();
+    };
+    let completion = Completion::default();
+    let done = completion.clone();
+    refresh(
+        host,
+        full,
+        Box::new(move || done.finish()),
+    );
+    completion
 }
 
 /// Deletes a level and its files in the background. `path` is where it was
@@ -67,6 +205,27 @@ pub fn delete(owner: SafePtr<Il2CppObject>, path: PathBuf, done: Done) {
     });
 }
 
+/// [`delete`] on the remembered `RuntimeSongLoader`.
+pub fn delete_remembered(path: PathBuf) -> Completion {
+    let Some(owner) = HOST
+        .read()
+        .expect("the host lock is never poisoned")
+        .as_ref()
+        .map(|host| host.owner.clone())
+    else {
+        warn!("Cannot delete a song, no song loader has started yet");
+        return Completion::done();
+    };
+    let completion = Completion::default();
+    let done = completion.clone();
+    delete(
+        owner,
+        path,
+        Box::new(move || done.finish()),
+    );
+    completion
+}
+
 /// Forgets every level, without deleting any files.
 pub fn clear() {
     *LIBRARY.write().expect("the library lock is never poisoned") = library::Library::default();
@@ -74,14 +233,68 @@ pub fn clear() {
 
 /// The loaded levels, with those that are not WIP first.
 pub fn all() -> Vec<Level> {
+    located_all().into_iter().map(|(_, level)| level).collect()
+}
+
+/// As [`all`], with the paths the levels were loaded from.
+fn located_all() -> Vec<(PathBuf, Level)> {
     let library = LIBRARY.read().expect("the library lock is never poisoned");
-    library.iter().map(|(_, level)| level.clone()).collect()
+    let mut levels: Vec<(PathBuf, Level)> = library
+        .iter()
+        .map(|(path, level)| (path.to_owned(), level.clone()))
+        .collect();
+    levels.sort_by_key(|(_, level)| level.wip);
+    levels
 }
 
 /// The level loaded from `path`, or whose files are there.
 pub fn by_path(path: &Path) -> Option<Level> {
     let library = LIBRARY.read().expect("the library lock is never poisoned");
     library.by_path(path).map(|(_, level)| level.clone())
+}
+
+/// The loaded levels with the paths they were loaded from, for the C ABI.
+pub fn all_located() -> Vec<(PathBuf, Level)> {
+    located_all()
+}
+
+/// The level loaded from `path`, or whose files are there, and that path.
+pub fn by_path_located(path: &Path) -> Option<(PathBuf, Level)> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library
+        .by_path(path)
+        .map(|(loaded, level)| (loaded.to_owned(), level.clone()))
+}
+
+/// As [`by_id`], with the path the level was loaded from.
+pub fn by_id_located(id: &str) -> Option<(PathBuf, Level)> {
+    by_path_located(
+        LIBRARY
+            .read()
+            .expect("the library lock is never poisoned")
+            .ids()
+            .get(&id.to_ascii_lowercase())?,
+    )
+}
+
+/// As [`by_hash`], with the path the level was loaded from.
+pub fn by_hash_located(hash: &str) -> Option<(PathBuf, Level)> {
+    by_path_located(
+        LIBRARY
+            .read()
+            .expect("the library lock is never poisoned")
+            .hashes()
+            .get(&hash.to_ascii_lowercase())?,
+    )
+}
+
+/// The `RuntimeSongLoader` of the last host, for the queries that C++
+/// answers, like the load progress.
+pub fn owner() -> Option<Object> {
+    HOST.read()
+        .expect("the host lock is never poisoned")
+        .as_ref()
+        .map(|host| host.owner.as_weak())
 }
 
 /// Ignores case, as does [`by_hash`].
@@ -93,6 +306,39 @@ pub fn by_id(id: &str) -> Option<Level> {
 pub fn by_hash(hash: &str) -> Option<Level> {
     let library = LIBRARY.read().expect("the library lock is never poisoned");
     library.by_hash(hash).cloned()
+}
+
+/// The first level `predicate` accepts, with the path it was loaded from.
+pub fn by_function(predicate: impl Fn(&Level) -> bool) -> Option<(PathBuf, Level)> {
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    library
+        .iter()
+        .find(|(_, level)| predicate(level))
+        .map(|(path, level)| (path.to_owned(), level.clone()))
+}
+
+/// `RuntimeSongLoader::RefreshLevelPacks`, for the C ABI.
+pub fn refresh_level_packs() {
+    let Some(owner) = HOST
+        .read()
+        .expect("the host lock is never poisoned")
+        .as_ref()
+        .map(|host| host.owner.as_weak())
+    else {
+        return;
+    };
+    // SAFETY: `HOST` keeps the loader alive through the call.
+    unsafe { crate::bridge::sc_refresh_level_packs(owner) };
+}
+
+/// What `RuntimeSongLoader::RefreshLevelPacks` reports at its two steps, on
+/// the main thread, as the C++ ran them.
+pub fn packs_will_refresh(repository: Repository) {
+    main_thread::run_and_wait(|| CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&repository));
+}
+
+pub fn packs_refreshed(repository: Repository) {
+    main_thread::run_and_wait(|| CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&repository));
 }
 
 fn run(first: Refresh<Host, Done>) {
@@ -111,6 +357,9 @@ fn run(first: Refresh<Host, Done>) {
 
 fn refresh_now(host: &Host, full: bool) {
     let owner = host.owner.as_weak();
+    // The C ABI events, then the C++'s own and its bookkeeping, both before
+    // the step runs, as the C++'s single event list did.
+    main_thread::run_and_wait(|| SONGS_WILL_REFRESH.invoke(&()));
     // SAFETY: `host` keeps the owner alive, here and below.
     unsafe { sc_songs_will_refresh(owner) };
 
@@ -217,7 +466,12 @@ fn load(loader: &Loader, path: &Path, wip: bool) -> Option<Level> {
             id: level.id,
             folder: level.folder,
             wip,
-            object: SafePtr::new(level.object),
+            object: Arc::new(Loaded {
+                object: SafePtr::new(level.object),
+                info: level.info.text,
+                version: level.info.version,
+                details: level.info.details,
+            }),
         }),
         Err(error) => {
             warn!("Cannot load {}: {error:#}", path.display());
@@ -228,20 +482,16 @@ fn load(loader: &Loader, path: &Path, wip: bool) -> Option<Level> {
 
 /// Gives C++ the levels, for the level packs, its copies and the events.
 fn publish(host: &Host) {
-    // Not locked during the call, because event handlers look levels up.
-    let levels: Vec<(PathBuf, Level)> = {
-        let library = LIBRARY.read().expect("the library lock is never poisoned");
-        library
-            .iter()
-            .map(|(path, level)| (path.to_owned(), level.clone()))
-            .collect()
-    };
+    // Not locked during the calls, because event handlers look levels up.
+    let levels = located_all();
+    main_thread::run_and_wait(|| SONGS_LOADED.invoke(&levels));
     let songs: Vec<_> = levels
         .iter()
-        .map(|(path, level)| CSong::new(path, level.wip, level.object.as_weak()))
+        .map(|(path, level)| CSong::new(path, level.wip, level.object.object.as_weak()))
         .collect();
+    let owner = host.owner.as_weak();
     // SAFETY: `host` and `levels` keep everything alive.
-    unsafe { sc_songs_loaded(host.owner.as_weak(), songs.as_ptr(), songs.len()) };
+    unsafe { sc_songs_loaded(owner, songs.as_ptr(), songs.len()) };
 }
 
 fn delete_now(owner: &SafePtr<Il2CppObject>, path: &Path) {
@@ -260,7 +510,8 @@ fn delete_now(owner: &SafePtr<Il2CppObject>, path: &Path) {
     };
     info!("Deleting {}", path.display());
 
-    let song = CSong::new(&path, level.wip, level.object.as_weak());
+    main_thread::run_and_wait(|| SONG_WILL_BE_DELETED.invoke(&(path.clone(), level.clone())));
+    let song = CSong::new(&path, level.wip, level.object.object.as_weak());
     // SAFETY: `owner`, `path` and `level` outlive both calls.
     unsafe { sc_song_will_be_deleted(owner.as_weak(), &song) };
     for path in [&path, &level.folder] {
@@ -272,7 +523,9 @@ fn delete_now(owner: &SafePtr<Il2CppObject>, path: &Path) {
         .write()
         .expect("the library lock is never poisoned")
         .remove(&path);
+    // As in the C++, deleted levels stay findable until the next refresh.
     unsafe { sc_song_deleted(owner.as_weak(), &song) };
+    main_thread::run_and_wait(|| SONG_DELETED.invoke(&()));
 }
 
 /// Deletes a file or folder, if it exists.
