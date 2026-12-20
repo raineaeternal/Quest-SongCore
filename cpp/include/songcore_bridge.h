@@ -101,4 +101,8 @@ bool sc_is_main_thread();
 
 // BSML::Lite::ArrayToSprite. Null on failure.
 Il2CppObject* sc_sprite_from_array(uint8_t const* data, size_t length);
+
+// IconCache::GetIconForPath, so Rust hooks get the custom characteristic icons.
+// Null without the service or when the file does not load.
+Il2CppObject* sc_icon_for_path(char const* path);
 }
