@@ -3,16 +3,8 @@ name = "songcore"
 version = "0.1.0"
 edition = "2024"
 
-# libsongcore.so. build.rs adds the C++ in cpp to it.
-[lib]
-name = "songcore"
-crate-type = ["cdylib"]
-
-[build-dependencies]
-cc = { version = "1.14", features = ["compile-commands", "parallel"] }
-qpm_package = { git = "https://github.com/QuestPackageManager/QPM.Package.git", branch = "main" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# The Rust core, all il2cpp. `songcore_ui` links it into libsongcore.so with
+# the C++ added, see docs/rust-interop.md.
 
 [dependencies]
 anyhow = "1"
@@ -31,8 +23,6 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
-# Only for its types. build.rs links the modloader.
-scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
 
 # Sends `log` to paper2, which build.rs links.
 [target.'cfg(target_os = "android")'.dependencies]
@@ -52,11 +42,17 @@ features = [
     "BGLib+Polyglot+Localization",
     "BeatLineManager",
     "BeatmapCharacteristicCollection",
+    "BeatmapCharacteristicSegmentedControlController",
     "BeatmapCharacteristicSO",
+    "BeatmapDataItem",
     "BeatmapBasicData",
     "BeatmapCharacteristic",
     "BeatmapDifficulty",
+    "BeatmapDifficultySegmentedControlController",
     "BeatmapDifficultySerializedMethods",
+    "BeatmapObjectsInTimeRowProcessor",
+    "BeatmapObjectsInTimeRowProcessor+SliderTailData",
+    "BeatmapObjectsInTimeRowProcessor+TimeSliceContainer_1",
     "BeatmapKey",
     "BeatmapLevel",
     "BeatmapLevelDataVersion",
@@ -97,6 +93,9 @@ features = [
     "GameplayCoreSceneSetupData",
     "GameplayModifiers",
     "GameplayType",
+    "HMUI+IconSegmentedControl",
+    "HMUI+IconSegmentedControl+DataItem",
+    "HMUI+TextSegmentedControl",
     "HMUI+ViewController",
     "IBeatmapLevelData",
     "IEntitlementModel",
@@ -110,6 +109,7 @@ features = [
     "LevelSearchViewController",
     "LoadingControl",
     "Newtonsoft+Json+JsonConvert",
+    "NoteData",
     "PlatformLeaderboardViewController",
     "PlayerSaveData+ColorScheme",
     "PlayerSpecificSettings",
@@ -119,6 +119,8 @@ features = [
     "SelectLevelCategoryViewController+LevelCategory",
     "SinglePlayerLevelSelectionFlowCoordinator",
     "SpriteAsyncLoader",
+    "SliderData",
+    "StandardLevelDetailView",
     "StandardLevelInfoSaveData",
     "StandardLevelInfoSaveData+DifficultyBeatmap",
     "StandardLevelInfoSaveData+DifficultyBeatmapSet",
@@ -163,7 +165,6 @@ features = [
     "Zenject+ScopeConcreteIdArgConditionCopyNonLazyBinder",
     # for copies of plain data and Nullable_1's default.
     "derive_Clone",
-    "derive_Copy",
     "derive_Copy",
     "derive_Default",
 ]

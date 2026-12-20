@@ -14,13 +14,13 @@ use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
 
-use crate::config::{CONFIG, Config};
-use crate::loader::{self, CACHE, LevelInfo, Loader};
-use crate::overrides;
-use crate::registry;
-use crate::songs::{self, Done, Host, Level};
-use crate::types::BeatmapKey;
-use crate::{characteristics, level_select};
+use songcore_core::config::{CONFIG, Config};
+use songcore_core::loader::{self, CACHE, LevelInfo, Loader};
+use songcore_core::overrides;
+use songcore_core::registry;
+use songcore_core::songs::{self, Done, Host, Level};
+use songcore_core::types::BeatmapKey;
+use songcore_core::{characteristics, level_select};
 
 type TextSink = extern "C" fn(context: *mut c_void, text: *const u16, length: usize);
 
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn songcore_rs_characteristic_name(
     out: *mut c_char,
     out_length: usize,
 ) -> bool {
-    let Some(info) = characteristics::by_characteristic(crate::types::Characteristic(characteristic)) else {
+    let Some(info) = characteristics::by_characteristic(songcore_core::types::Characteristic(characteristic)) else {
         return false;
     };
     let name = info.serialized_name.as_bytes();

@@ -1,26 +1,26 @@
-//! The mod, `libsongcore.so`. `build.rs` compiles the C++ part.
+//! The Rust core of the mod. `songcore_ui` is the cdylib around it, which
+//! compiles the C++ in `cpp` and exports the C ABI, declared by the headers
+//! in `shared`, and the modloader's entry points.
 //!
-//! The public API is the C ABI in `api`, declared by the headers in `shared`.
+//! The modules are `pub` for that crate: it owns the C ABI, the C++ bridge
+//! names and the startup, while this one owns the state and the game.
 
-mod api;
-mod assets;
-mod bridge;
-mod characteristics;
-mod config;
-mod event;
-mod ffi;
-mod hooks;
-mod level_select;
-mod loader;
-mod logging;
-mod main_thread;
-mod overrides;
-mod registry;
-mod services;
-mod songs;
-mod startup;
-mod types;
-mod utils;
+pub mod assets;
+pub mod bridge;
+pub mod characteristics;
+pub mod config;
+pub mod event;
+pub mod hooks;
+pub mod level_select;
+pub mod loader;
+pub mod logging;
+pub mod main_thread;
+pub mod overrides;
+pub mod registry;
+pub mod services;
+pub mod songs;
+pub mod types;
+pub mod utils;
 mod zenject;
 
 use std::os::unix::ffi::OsStrExt;

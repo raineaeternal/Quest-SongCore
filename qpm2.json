@@ -12,11 +12,11 @@
   "workspace": {
     "scripts": {
       "build": [
-        "cargo ndk -t arm64-v8a -P 24 build --release --locked -p songcore $0:?",
+        "cargo ndk -t arm64-v8a -P 24 build --release --locked -p songcore_ui $0:?",
         "python ./scripts/strip.py"
       ],
       "build-debug": [
-        "cargo ndk -t arm64-v8a -P 24 build --locked -p songcore $0:?",
+        "cargo ndk -t arm64-v8a -P 24 build --locked -p songcore_ui $0:?",
         "python ./scripts/strip.py debug"
       ],
       "copy": [
