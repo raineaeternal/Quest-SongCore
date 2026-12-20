@@ -5,7 +5,7 @@
 | Path | Contents |
 | --- | --- |
 | `cpp` | The C++ that stays C++: the `custom-types` classes, their UI, the bridge and its headers. |
-| `shared` | The public C ABI, one header per area. Its path is part of the published package. |
+| `shared` | The public C ABI, one header per area, and `songcore.hpp`, its C++ bindings in UTF-8 strings and the game's own types. Its path is part of the published package. |
 | `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
 | `rust/songcore` | The Rust core: level loader, song loader, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
 | `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |

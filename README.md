@@ -22,5 +22,7 @@ for the toolchain the Rust build needs.
 
 Declare `songcore` as a QPM2 dependency and include `<songcore/songcore.h>`, or only the
 headers you need, such as `<songcore/loading.h>`. The headers are a C ABI, so they need no
-other library. See `docs/rust-interop.md` for how levels, strings
-and events cross it.
+other library. C++ mods can instead include `<songcore/songcore.hpp>`, which speaks `std::string`
+and `std::string_view`, and the game's own types where the value is one, with RAII
+holders and subscriptions.
+See `docs/rust-interop.md` for how levels, strings and events cross the ABI.
