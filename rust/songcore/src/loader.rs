@@ -12,26 +12,34 @@ use std::ptr::null_mut;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(feature = "BeatmapSaveDataVersion4")]
+use bs_cordl::BeatmapLevelSaveDataVersion4::AudioSaveData;
 use bs_cordl::BeatmapLevelSaveDataVersion4::{
-    AudioSaveData, BeatmapLevelSaveData, BeatmapLevelSaveData_ColorScheme,
-    BeatmapLevelSaveData_DifficultyBeatmap,
+    BeatmapLevelSaveData, BeatmapLevelSaveData_ColorScheme, BeatmapLevelSaveData_DifficultyBeatmap,
 };
+#[cfg(feature = "BeatmapSaveDataVersion3")]
 use bs_cordl::BeatmapSaveDataVersion3::BeatmapSaveData as BeatmapSaveDataV3;
+#[cfg(feature = "BeatmapSaveDataVersion4")]
 use bs_cordl::BeatmapSaveDataVersion4::{BeatmapSaveData as BeatmapSaveDataV4, LightshowSaveData};
+#[cfg(any(feature = "BeatmapSaveDataVersion3", feature = "BeatmapSaveDataVersion4"))]
+use bs_cordl::GlobalNamespace::BpmTimeProcessor;
 use bs_cordl::GlobalNamespace::{
     AudioClipAsyncLoader, BeatmapBasicData, BeatmapCharacteristic, BeatmapDifficulty,
-    BeatmapDifficultySerializedMethods, BeatmapLevel, BpmTimeProcessor, ColorScheme, EnvironmentName,
+    BeatmapDifficultySerializedMethods, BeatmapLevel, ColorScheme, EnvironmentName,
     EnvironmentType, EnvironmentsListModel, FileDifficultyBeatmap, FileSystemBeatmapLevelData,
     FileSystemPreviewMediaData, GameplayType, PlayerSaveData_ColorScheme, SpriteAsyncLoader,
     StandardLevelInfoSaveData, StandardLevelInfoSaveData_DifficultyBeatmap,
 };
 use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
-use bs_cordl::UnityEngine::{Color, JsonUtility};
+use bs_cordl::UnityEngine::Color;
+#[cfg(any(feature = "BeatmapSaveDataVersion3", feature = "BeatmapSaveDataVersion4"))]
+use bs_cordl::UnityEngine::JsonUtility;
 use log::{error, warn};
+#[cfg(any(feature = "BeatmapSaveDataVersion3", feature = "BeatmapSaveDataVersion4"))]
+use quest_hook::libil2cpp::{Argument, Returned};
 use quest_hook::libil2cpp::{
-    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, Returned,
-    unsafe_impl_value_type, write_barrier,
+    ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, unsafe_impl_value_type, write_barrier,
 };
 use smallvec::{SmallVec, smallvec};
 use song_load_rs::beatmap::BeatmapSource;
@@ -46,7 +54,9 @@ use crate::bridge::{
 };
 use crate::characteristics;
 use crate::config::CONFIG;
-use crate::utils::{Class, ExceptionText, Strings, call_static, cast};
+#[cfg(any(feature = "BeatmapSaveDataVersion3", feature = "BeatmapSaveDataVersion4"))]
+use crate::utils::Class;
+use crate::utils::{ExceptionText, Strings, call_static, cast};
 
 const CACHE_FILE: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
@@ -292,6 +302,7 @@ fn read_info(source: &BeatmapSource) -> Result<String> {
     read(source, source.get_info_dat_name().context("no info.dat")?)
 }
 
+#[cfg(any(feature = "BeatmapSaveDataVersion3", feature = "BeatmapSaveDataVersion4"))]
 fn from_json<T: Class>(json: &str) -> Result<NonNullGc<T>>
 where
     Gc<T>: Argument + Returned,
@@ -339,7 +350,18 @@ pub fn save_data_v4(source: &BeatmapSource) -> Result<NonNullGc<BeatmapLevelSave
 
 // Song length from the map
 
+#[cfg(not(feature = "BeatmapSaveDataVersion3"))]
+fn length_v3(_source: &BeatmapSource, _data: &StandardLevelInfoSaveData) -> Result<f32> {
+    bail!("the BeatmapSaveDataVersion3 feature is off")
+}
+
+#[cfg(not(feature = "BeatmapSaveDataVersion4"))]
+fn length_v4(_files: &LevelFiles) -> Result<f32> {
+    bail!("the BeatmapSaveDataVersion4 feature is off")
+}
+
 /// `data._difficultyBeatmapSets` must not be null.
+#[cfg(feature = "BeatmapSaveDataVersion3")]
 fn length_v3(source: &BeatmapSource, data: &StandardLevelInfoSaveData) -> Result<f32> {
     // The hardest difficulty of the first set that has any.
     let name = data
@@ -388,6 +410,7 @@ fn length_v3(source: &BeatmapSource, data: &StandardLevelInfoSaveData) -> Result
     tempo.ConvertBeatToTime(last_beat).exception_text()
 }
 
+#[cfg(feature = "BeatmapSaveDataVersion4")]
 fn length_v4(files: &LevelFiles) -> Result<f32> {
     let source = files.source;
     let difficulty = files

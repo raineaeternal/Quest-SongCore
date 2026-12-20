@@ -11,7 +11,9 @@ use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
 
 use songcore_core::bridge::sc_install;
 use songcore_core::config::{CONFIG, Config};
-use songcore_core::{assets, bridge, hooks, loader, logging, registry, services};
+#[cfg(feature = "Zenject")]
+use songcore_core::services;
+use songcore_core::{assets, bridge, hooks, loader, logging, registry};
 
 /// Called early while the game starts.
 #[unsafe(no_mangle)]
@@ -36,6 +38,7 @@ pub extern "C" fn late_load() {
 
     // The C++ service classes, then the characteristics that need the game's
     // collection, which the C++ LevelLoader passes on.
+    #[cfg(feature = "Zenject")]
     services::install(env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
     register_default_characteristics();
 
