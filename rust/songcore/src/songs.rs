@@ -15,10 +15,10 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
 use std::thread;
 use std::time::Instant;
 
+use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelsRepository};
 use log::{info, warn};
 use quest_hook::libil2cpp::thread::{attached_invoke, spawn_attached};
-use quest_hook::libil2cpp::{Il2CppObject, SafePtr};
-use crate::Object;
+use quest_hook::libil2cpp::{Gc, Il2CppObject, SafePtr, unsafe_impl_reference_type};
 use song_load_rs::details::{DifficultyDetails, LevelDetails, SaveDataVersion};
 use song_load_rs::library::{self, Skipped, find_levels};
 use song_load_rs::refresh::{Refresh, RefreshQueue};
@@ -38,7 +38,7 @@ const MAX_THREADS: usize = 8;
 /// GC does not see Rust's heap, so keep objects only in a `SafePtr`.
 pub struct Loaded {
     /// A `CustomBeatmapLevel`.
-    pub object: SafePtr<Il2CppObject>,
+    pub object: SafePtr<BeatmapLevel>,
     /// The text of the level's `Info.dat`.
     pub info: Arc<str>,
     pub version: SaveDataVersion,
@@ -71,12 +71,7 @@ pub fn difficulty_details<'a>(
 /// C++ API passed its own copies. Only C++ runs the refresh, so only C++
 /// supplies it.
 #[derive(Clone, Copy)]
-pub struct Repository(pub *mut Il2CppObject);
-
-// SAFETY: C++ hands the event only the loader's repository, which lives
-// through it, and C ABI subscribers may be called from any thread.
-unsafe impl Send for Repository {}
-unsafe impl Sync for Repository {}
+pub struct Repository(pub Gc<BeatmapLevelsRepository>);
 
 /// Runs when the work is done, on the thread that did it.
 pub type Done = Box<dyn FnOnce() + Send>;
@@ -126,9 +121,19 @@ pub fn are_songs_refreshing() -> bool {
 
 /// Runs when the work is done, on the thread that did it.
 ///
+/// The C++ `SongCore.SongLoader.RuntimeSongLoader`. Rust never reads it;
+/// an owner is only ever handed back to C++, and bs_cordl has nothing to say
+/// about a class the mod itself makes.
+#[repr(C)]
+pub struct RuntimeSongLoader {
+    object: Il2CppObject,
+}
+unsafe_impl_reference_type!(in quest_hook::libil2cpp for RuntimeSongLoader.object =>
+    SongCore.SongLoader.RuntimeSongLoader);
+
 /// The running game's `RuntimeSongLoader`, which a soft restart replaces.
 pub struct Host {
-    pub owner: SafePtr<Il2CppObject>,
+    pub owner: SafePtr<RuntimeSongLoader>,
     /// Its objects belong to `owner`, which keeps them alive.
     pub loader: Loader,
 }
@@ -197,7 +202,7 @@ pub fn refresh_remembered(full: bool) -> Completion {
 
 /// Deletes a level and its files in the background. `path` is where it was
 /// loaded from, or its folder.
-pub fn delete(owner: SafePtr<Il2CppObject>, path: PathBuf, done: Done) {
+pub fn delete(owner: SafePtr<RuntimeSongLoader>, path: PathBuf, done: Done) {
     spawn_attached(move || {
         delete_now(&owner, &path);
         done();
@@ -289,7 +294,7 @@ pub fn by_hash_located(hash: &str) -> Option<(PathBuf, Level)> {
 
 /// The `RuntimeSongLoader` of the last host, for the queries that C++
 /// answers, like the load progress.
-pub fn owner() -> Option<Object> {
+pub fn owner() -> Option<Gc<RuntimeSongLoader>> {
     HOST.read()
         .expect("the host lock is never poisoned")
         .as_ref()
@@ -494,7 +499,7 @@ fn publish(host: &Host) {
     unsafe { sc_songs_loaded(owner, songs.as_ptr(), songs.len()) };
 }
 
-fn delete_now(owner: &SafePtr<Il2CppObject>, path: &Path) {
+fn delete_now(owner: &SafePtr<RuntimeSongLoader>, path: &Path) {
     let found = {
         let library = LIBRARY.read().expect("the library lock is never poisoned");
         library

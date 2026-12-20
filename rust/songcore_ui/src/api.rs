@@ -14,9 +14,9 @@ use songcore_core::config::CONFIG;
 use songcore_core::level_select::{self, LevelWasSelected};
 use songcore_core::registry::{self, CharacteristicInfo, EventKind};
 use songcore_core::registry::play_button::DisablingMod;
-use songcore_core::songs::{self, Completion, Level};
+use songcore_core::songs::{self, Completion, Level, RuntimeSongLoader};
 use songcore_core::types::BeatmapKey;
-use songcore_core::{Object, Str};
+use songcore_core::Str;
 use quest_hook::libil2cpp::Gc;
 
 // Capabilities
@@ -496,7 +496,7 @@ macro_rules! repository_event {
             let user = User(user);
             $event.subscribe(move |repository| {
                 let user = user;
-                callback(user.0, repository.0.cast())
+                callback(user.0, object(repository.0))
             })
         }
 
@@ -610,7 +610,7 @@ pub extern "C" fn songcore_are_songs_refreshing() -> bool {
 }
 
 /// Asks the `RuntimeSongLoader`, which is where the answer lives.
-fn asked<R: Default>(ask: impl FnOnce(Object) -> R) -> R {
+fn asked<R: Default>(ask: impl FnOnce(Gc<RuntimeSongLoader>) -> R) -> R {
     songs::owner().map_or(R::default(), ask)
 }
 
