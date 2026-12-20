@@ -131,7 +131,6 @@ enum sc_service {
     SC_SERVICE_ROTATION_SPAWN_LINES_OVERRIDE,
     SC_SERVICE_ONE_SABER_OVERRIDE,
 };
-void sc_zenject_install(int32_t location, void (*install)(void* context, Zenject::DiContainer* container), void* context);
 void sc_zenject_bind(Zenject::DiContainer* container, int32_t service);
 
 // BSML::MainThreadScheduler, see rust/songcore/src/main_thread.rs.

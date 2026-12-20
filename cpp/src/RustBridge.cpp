@@ -28,7 +28,6 @@
 #include "bsml/BSML.hpp"
 #include "bsml/BSML-Lite/Creation/Image.hpp"
 #include "bsml/BSML/MainThreadScheduler.hpp"
-#include "lapiz/zenject/Zenjector.hpp"
 #include "Zenject/FromBinderNonGeneric.hpp"
 #include "Zenject/ConcreteIdArgConditionCopyNonLazyBinder.hpp"
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
@@ -99,12 +98,6 @@ void sc_install() noexcept {
     custom_types::Register::AutoRegister();
     BSML::Init();
     Hooks::InstallHooks();
-}
-
-void sc_zenject_install(int32_t location, void (*install)(void* context, Zenject::DiContainer* container), void* context) {
-    Lapiz::Zenject::Zenjector::Get()->Install(static_cast<Lapiz::Zenject::Location>(location), [install, context](Zenject::DiContainer* container) {
-        install(context, container);
-    });
 }
 
 }
