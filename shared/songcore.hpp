@@ -1,10 +1,10 @@
 #pragma once
 
-// C++ bindings over SongCore's C ABI. Text is UTF-8 and crosses as
-// std::string_view (borrowed like the ABI's) or std::string (when the query
-// copies it out); StringW and the game's types appear only where the value
-// is one, like BeatmapKey. Levels given to a callback are borrowed for it,
-// as the C headers say.
+// C++ bindings over SongCore's C ABI. Text crosses as SongCoreStr, which is
+// a std::string_view in C++ either way; std::string appears when the query
+// copies it out. The game's types appear only where the value is one, like
+// BeatmapKey. Levels given to a callback are borrowed for it, as the C
+// headers say.
 //
 // Every event below is the same shape: the callback lives in a registry
 // keyed by a fresh address, the C trampoline carries only that address, and
@@ -37,10 +37,6 @@
 #include "songcore.h"
 
 namespace songcore {
-
-/// The ABI's text, borrowed: valid while the call or callback that handed it
-/// over runs, as the C headers promise.
-inline std::string_view text(songcore_str value) { return {value.data, value.len}; }
 
 /// Ends a subscription and releases its callback. Safe while the event runs:
 /// see the file comment.
@@ -129,12 +125,12 @@ public:
     songcore_level const* get() const { return level; }
 
     // The ABI hands these out as slices of the held level, alive while it is.
-    std::string_view path() const { return text(songcore_level_path(level)); }
-    std::string_view id() const { return text(songcore_level_id(level)); }
+    std::string_view path() const { return songcore_level_path(level); }
+    std::string_view id() const { return songcore_level_id(level); }
     /// Empty when the level has no hash.
-    std::string_view hash() const { return text(songcore_level_hash(level)); }
+    std::string_view hash() const { return songcore_level_hash(level); }
     /// The text of the level's Info.dat.
-    std::string_view info() const { return text(songcore_level_info(level)); }
+    std::string_view info() const { return songcore_level_info(level); }
     bool is_wip() const { return songcore_level_is_wip(level); }
     /// 2 for a V2 or V3 Info.dat, 4 for V4.
     std::int32_t info_version() const { return songcore_level_info_version(level); }
@@ -199,8 +195,6 @@ struct LevelSelected {
 
 namespace detail {
 
-inline songcore_str of(std::string_view text) { return {text.data(), text.size()}; }
-
 inline std::optional<Level> held(songcore_level const* found) {
     if (!found) {
         return std::nullopt;
@@ -255,19 +249,15 @@ inline void unsubscribe(Registry<Callback>& handlers, void const* key, uint64_t 
 
 // Capabilities
 
-inline void register_capability(std::string_view capability) {
-    songcore_register_capability(detail::of(capability));
-}
-inline void unregister_capability(std::string_view capability) {
-    songcore_unregister_capability(detail::of(capability));
-}
+inline void register_capability(std::string_view capability) { songcore_register_capability(capability); }
+inline void unregister_capability(std::string_view capability) { songcore_unregister_capability(capability); }
 inline bool is_capability_registered(std::string_view capability) {
-    return songcore_is_capability_registered(detail::of(capability));
+    return songcore_is_capability_registered(capability);
 }
 inline std::vector<std::string> capabilities() {
     std::vector<std::string> found;
     songcore_capabilities(
-        +[](void* user, songcore_str value) { static_cast<std::vector<std::string>*>(user)->emplace_back(text(value)); },
+        +[](void* user, SongCoreStr value) { static_cast<std::vector<std::string>*>(user)->emplace_back(value); },
         &found);
     return found;
 }
@@ -285,8 +275,8 @@ inline Subscription on_capabilities_updated(detail::CapabilityChanged callback) 
     auto& handlers = detail::capabilities_updated_handlers();
     handlers.add(key, std::move(callback));
     auto const id = songcore_on_capabilities_updated(
-        +[](void* user, songcore_str capability, std::int32_t kind) {
-            detail::capabilities_updated_handlers().invoke(user, text(capability),
+        +[](void* user, SongCoreStr capability, std::int32_t kind) {
+            detail::capabilities_updated_handlers().invoke(user, capability,
                                                            static_cast<songcore_event_kind>(kind));
         },
         key);
@@ -300,10 +290,10 @@ namespace detail {
 
 inline Characteristic copy(songcore_characteristic const& characteristic) {
     return Characteristic{
-        .serialized_name = std::string(text(characteristic.serialized_name)),
-        .compound_id_part_name = std::string(text(characteristic.compound_id_part_name)),
-        .name_localization_key = std::string(text(characteristic.name_localization_key)),
-        .description_localization_key = std::string(text(characteristic.description_localization_key)),
+        .serialized_name = std::string(characteristic.serialized_name),
+        .compound_id_part_name = std::string(characteristic.compound_id_part_name),
+        .name_localization_key = std::string(characteristic.name_localization_key),
+        .description_localization_key = std::string(characteristic.description_localization_key),
         .sorting_order = characteristic.sorting_order,
         .requires_360_movement = characteristic.requires_360_movement,
         .contains_rotation_events = characteristic.contains_rotation_events,
@@ -319,19 +309,18 @@ inline void register_characteristic(UnityEngine::Sprite* icon, std::string_view 
                                     std::string_view description_localization_key, std::string_view serialized_name,
                                     std::string_view compound_id_part_name, bool requires_360_movement,
                                     bool contains_rotation_events, std::int32_t sorting_order) {
-    songcore_register_characteristic(
-        reinterpret_cast<songcore_sprite*>(icon), detail::of(name_localization_key),
-        detail::of(description_localization_key), detail::of(serialized_name), detail::of(compound_id_part_name),
-        requires_360_movement, contains_rotation_events, sorting_order);
+    songcore_register_characteristic(reinterpret_cast<songcore_sprite*>(icon), name_localization_key,
+                                     description_localization_key, serialized_name, compound_id_part_name,
+                                     requires_360_movement, contains_rotation_events, sorting_order);
 }
 inline void unregister_characteristic(std::string_view serialized_name) {
-    songcore_unregister_characteristic(detail::of(serialized_name));
+    songcore_unregister_characteristic(serialized_name);
 }
 
 inline std::optional<Characteristic> characteristic_by_serialized_name(std::string_view serialized_name) {
     std::optional<Characteristic> found;
     songcore_characteristic_by_serialized_name(
-        detail::of(serialized_name),
+        serialized_name,
         +[](void* user, songcore_characteristic const* characteristic) {
             *static_cast<std::optional<Characteristic>*>(user) = detail::copy(*characteristic);
         },
@@ -385,9 +374,7 @@ inline Subscription on_characteristics_updated(detail::CharacteristicChanged cal
 
 inline Completion refresh_songs(bool full_refresh) { return Completion(songcore_refresh_songs(full_refresh)); }
 inline void refresh_level_packs() { songcore_refresh_level_packs(); }
-inline Completion delete_song(std::string_view path) {
-    return Completion(songcore_delete_song(detail::of(path)));
-}
+inline Completion delete_song(std::string_view path) { return Completion(songcore_delete_song(path)); }
 inline Completion delete_level(Level const& level) { return Completion(songcore_delete_level(level.get())); }
 
 inline bool are_songs_refreshing() { return songcore_are_songs_refreshing(); }
@@ -405,15 +392,9 @@ void all_levels(F&& visit) {
         &visit);
 }
 
-inline std::optional<Level> level_by_path(std::string_view path) {
-    return detail::held(songcore_level_by_path(detail::of(path)));
-}
-inline std::optional<Level> level_by_id(std::string_view id) {
-    return detail::held(songcore_level_by_id(detail::of(id)));
-}
-inline std::optional<Level> level_by_hash(std::string_view hash) {
-    return detail::held(songcore_level_by_hash(detail::of(hash)));
-}
+inline std::optional<Level> level_by_path(std::string_view path) { return detail::held(songcore_level_by_path(path)); }
+inline std::optional<Level> level_by_id(std::string_view id) { return detail::held(songcore_level_by_id(id)); }
+inline std::optional<Level> level_by_hash(std::string_view hash) { return detail::held(songcore_level_by_hash(hash)); }
 
 /// The first level `predicate` wants, each tested one borrowed at a time.
 template <typename F>
@@ -429,31 +410,31 @@ std::optional<Level> level_by_function(F&& predicate) {
 inline std::string preferred_level_path() {
     std::string path;
     songcore_preferred_level_path(
-        +[](void* user, songcore_str value) { static_cast<std::string*>(user)->assign(text(value)); }, &path);
+        +[](void* user, SongCoreStr value) { static_cast<std::string*>(user)->assign(value); }, &path);
     return path;
 }
 inline std::string preferred_wip_level_path() {
     std::string path;
     songcore_preferred_wip_level_path(
-        +[](void* user, songcore_str value) { static_cast<std::string*>(user)->assign(text(value)); }, &path);
+        +[](void* user, SongCoreStr value) { static_cast<std::string*>(user)->assign(value); }, &path);
     return path;
 }
 inline std::vector<std::string> root_level_paths() {
     std::vector<std::string> paths;
     songcore_root_level_paths(
-        +[](void* user, songcore_str value) { static_cast<std::vector<std::string>*>(user)->emplace_back(text(value)); },
+        +[](void* user, SongCoreStr value) { static_cast<std::vector<std::string>*>(user)->emplace_back(value); },
         &paths);
     return paths;
 }
 inline std::vector<std::string> root_wip_level_paths() {
     std::vector<std::string> paths;
     songcore_root_wip_level_paths(
-        +[](void* user, songcore_str value) { static_cast<std::vector<std::string>*>(user)->emplace_back(text(value)); },
+        +[](void* user, SongCoreStr value) { static_cast<std::vector<std::string>*>(user)->emplace_back(value); },
         &paths);
     return paths;
 }
-inline void add_level_path(std::string_view path, bool wip) { songcore_add_level_path(detail::of(path), wip); }
-inline void remove_level_path(std::string_view path, bool wip) { songcore_remove_level_path(detail::of(path), wip); }
+inline void add_level_path(std::string_view path, bool wip) { songcore_add_level_path(path, wip); }
+inline void remove_level_path(std::string_view path, bool wip) { songcore_remove_level_path(path, wip); }
 
 /// Null before the loader starts.
 inline GlobalNamespace::BeatmapLevelPack* custom_level_pack() {
@@ -504,11 +485,10 @@ inline Subscription on_songs_will_refresh(detail::SongLoaderEvent callback) {
     auto const key = new char;
     auto& handlers = detail::songs_will_refresh_handlers();
     handlers.add(key, std::move(callback));
-    auto const id = songcore_on_songs_will_refresh(
-        +[](void* user) { detail::songs_will_refresh_handlers().invoke(user); }, key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_songs_will_refresh);
-    });
+    auto const id =
+        songcore_on_songs_will_refresh(+[](void* user) { detail::songs_will_refresh_handlers().invoke(user); }, key);
+    return Subscription(
+        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_songs_will_refresh); });
 }
 
 inline Subscription on_songs_loaded(detail::SongsLoaded callback) {
@@ -520,9 +500,8 @@ inline Subscription on_songs_loaded(detail::SongsLoaded callback) {
             detail::songs_loaded_handlers().invoke(user, std::span(levels, count));
         },
         key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_songs_loaded);
-    });
+    return Subscription(
+        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_songs_loaded); });
 }
 
 inline Subscription on_song_will_be_deleted(detail::SongDeleted callback) {
@@ -530,24 +509,20 @@ inline Subscription on_song_will_be_deleted(detail::SongDeleted callback) {
     auto& handlers = detail::song_will_be_deleted_handlers();
     handlers.add(key, std::move(callback));
     auto const id = songcore_on_song_will_be_deleted(
-        +[](void* user, songcore_level const* level) {
-            detail::song_will_be_deleted_handlers().invoke(user, *level);
-        },
+        +[](void* user, songcore_level const* level) { detail::song_will_be_deleted_handlers().invoke(user, *level); },
         key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_song_will_be_deleted);
-    });
+    return Subscription(
+        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_song_will_be_deleted); });
 }
 
 inline Subscription on_song_deleted(detail::SongLoaderEvent callback) {
     auto const key = new char;
     auto& handlers = detail::song_deleted_handlers();
     handlers.add(key, std::move(callback));
-    auto const id = songcore_on_song_deleted(
-        +[](void* user) { detail::song_deleted_handlers().invoke(user); }, key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_song_deleted);
-    });
+    auto const id =
+        songcore_on_song_deleted(+[](void* user) { detail::song_deleted_handlers().invoke(user); }, key);
+    return Subscription(
+        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_song_deleted); });
 }
 
 inline Subscription on_custom_level_packs_will_refresh(detail::PacksRefreshed callback) {
@@ -601,34 +576,33 @@ inline Subscription on_level_was_selected(detail::LevelSelectedEvent callback) {
                 songcore::LevelSelected{
                     .is_custom = selected->is_custom,
                     .is_wip = selected->is_wip,
-                    .level_id = text(selected->level_id),
-                    .hash = text(selected->hash),
+                    .level_id = selected->level_id,
+                    .hash = selected->hash,
                     .level_pack = reinterpret_cast<GlobalNamespace::BeatmapLevelPack*>(selected->level_pack),
                     .beatmap_level = reinterpret_cast<GlobalNamespace::BeatmapLevel*>(selected->beatmap_level),
                     .beatmap_key = *reinterpret_cast<GlobalNamespace::BeatmapKey const*>(&selected->beatmap_key),
                     .custom_level = selected->custom_level,
-                    .characteristic_name = text(selected->characteristic_name),
+                    .characteristic_name = selected->characteristic_name,
                 });
         },
         key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_level_was_selected);
-    });
+    return Subscription(
+        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_level_was_selected); });
 }
 
 // The play button
 
 inline void disable_play_button(std::string_view mod_id, std::string_view reason) {
-    songcore_disable_play_button(detail::of(mod_id), detail::of(reason));
+    songcore_disable_play_button(mod_id, reason);
 }
-inline void enable_play_button(std::string_view mod_id) { songcore_enable_play_button(detail::of(mod_id)); }
+inline void enable_play_button(std::string_view mod_id) { songcore_enable_play_button(mod_id); }
 inline std::vector<DisablingMod> play_button_disabling_mods() {
     std::vector<DisablingMod> mods;
     songcore_play_button_disabling_mods(
         +[](void* user, songcore_disabling_mod const* disabling, std::size_t count) {
             auto& mods = *static_cast<std::vector<DisablingMod>*>(user);
             for (auto const& one : std::span(disabling, count)) {
-                mods.push_back(DisablingMod{.mod_id = std::string(text(one.mod_id)), .reason = std::string(text(one.reason))});
+                mods.push_back(DisablingMod{.mod_id = std::string(one.mod_id), .reason = std::string(one.reason)});
             }
         },
         &mods);
@@ -651,7 +625,7 @@ inline Subscription on_play_button_disabling_mods_changed(detail::DisablingModsC
         +[](void* user, songcore_disabling_mod const* disabling, std::size_t count) {
             std::vector<DisablingMod> mods;
             for (auto const& one : std::span(disabling, count)) {
-                mods.push_back(DisablingMod{.mod_id = std::string(text(one.mod_id)), .reason = std::string(text(one.reason))});
+                mods.push_back(DisablingMod{.mod_id = std::string(one.mod_id), .reason = std::string(one.reason)});
             }
             detail::disabling_mods_changed_handlers().invoke(user, std::move(mods));
         },

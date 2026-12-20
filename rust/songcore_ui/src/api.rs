@@ -1,7 +1,7 @@
 //! SongCore's public C ABI, declared in `shared/songcore.h`. It replaces the
 //! C++ `SongCore::API` namespace.
 //!
-//! Strings are UTF-8 `songcore_str`s. Those passed in are read during the
+//! Strings are UTF-8 `SongCoreStr`s. Those passed in are read during the
 //! call. Those passed out are valid until the call or callback returns,
 //! except the strings of a held `songcore_level`, which live as long as it.
 

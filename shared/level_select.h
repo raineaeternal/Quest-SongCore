@@ -18,9 +18,9 @@ typedef struct {
 typedef struct {
     bool is_custom;
     bool is_wip;
-    songcore_str level_id;
+    SongCoreStr level_id;
     // Empty when the level has no hash.
-    songcore_str hash;
+    SongCoreStr hash;
     // Can be null in the favourites and search views.
     songcore_beatmap_level_pack* level_pack;
     songcore_beatmap_level* beatmap_level;
@@ -29,7 +29,7 @@ typedef struct {
     songcore_level const* custom_level;
     // The characteristic's serialized name, when the level's Info.dat has
     // details for the selected difficulty. Otherwise empty.
-    songcore_str characteristic_name;
+    SongCoreStr characteristic_name;
 } songcore_level_selected;
 
 // Runs on the main thread.
