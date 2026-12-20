@@ -45,15 +45,15 @@ using SongCore::SongLoader::CustomBeatmapLevel;
 static std::thread::id mainThreadId;
 
 extern "C" {
-CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, Il2CppString* json) {
+CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, StringW json) {
     return Guard("Reading custom level info v2", [&] {
-        return SaveDataFactory::Create(data, StringW(json));
+        return SaveDataFactory::Create(data, json);
     });
 }
 
-CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, Il2CppString* json) {
+CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, StringW json) {
     return Guard("Reading custom level info v4", [&] {
-        return SaveDataFactory::Create(data, StringW(json));
+        return SaveDataFactory::Create(data, json);
     });
 }
 
@@ -69,8 +69,8 @@ CustomBeatmapLevel* sc_new_level(sc_level_args const* args) {
             args->song_name,
             args->song_sub_name,
             args->song_author,
-            ArrayW<StringW>(args->mappers),
-            ArrayW<StringW>(args->lighters),
+            args->mappers,
+            args->lighters,
             args->bpm,
             args->loudness,
             args->time_offset,

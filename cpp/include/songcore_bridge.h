@@ -10,6 +10,8 @@
 #include <stdint.h>
 
 #include "beatsaber-hook/api.hpp"
+#include "beatsaber-hook/arrayw.hpp"
+#include "beatsaber-hook/stringw.hpp"
 
 #include "BeatmapLevelSaveDataVersion4/BeatmapLevelSaveData.hpp"
 #include "GlobalNamespace/BeatmapBasicData.hpp"
@@ -51,12 +53,12 @@ struct sc_level_args {
     SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* save_data_v2;
     SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* save_data_v4;
     GlobalNamespace::FileSystemBeatmapLevelData* level_data;
-    Il2CppString* id;
-    Il2CppString* song_name;
-    Il2CppString* song_sub_name;
-    Il2CppString* song_author;
-    Il2CppArray* mappers;
-    Il2CppArray* lighters;
+    StringW id;
+    StringW song_name;
+    StringW song_sub_name;
+    StringW song_author;
+    ArrayW<StringW> mappers;
+    ArrayW<StringW> lighters;
     float bpm;
     float loudness;
     float time_offset;
@@ -72,8 +74,8 @@ extern "C" {
 
 // These take the game's save data and the JSON it came from, and return the
 // custom one. Null after logging an error.
-SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, Il2CppString* json);
-SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, Il2CppString* json);
+SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, StringW json);
+SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, StringW json);
 SongCore::SongLoader::CustomBeatmapLevel* sc_new_level(sc_level_args const* args);
 // A CustomBeatmapLevel's IBeatmapLevelData. Null if `level` is not one.
 GlobalNamespace::IBeatmapLevelData* sc_custom_level_data(GlobalNamespace::BeatmapLevel* level);

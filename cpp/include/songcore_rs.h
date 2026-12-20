@@ -7,9 +7,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "beatsaber-hook/stringw.hpp"
+
 // The classes named below. Everything crossing is a pointer, and every caller
 // already includes the real headers for what it passes, so these only declare.
-struct Il2CppString;
 
 namespace GlobalNamespace {
 class AppStaticSettingsSO;
@@ -133,7 +134,7 @@ bool songcore_rs_characteristic_name(int32_t characteristic, char* out, size_t o
 struct songcore_rs_beatmap_key {
     int32_t characteristic;
     int32_t difficulty;
-    Il2CppString* level_id;
+    StringW level_id;
     int32_t gameplay_type;
 };
 void songcore_rs_level_selected(GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
