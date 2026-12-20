@@ -60,6 +60,7 @@ fn beatmap_characteristic_from_serialized_name(
     }
 }
 
+/// Null when no characteristic has this name.
 fn registered_so(serialized_name: &str) -> Gc<BeatmapCharacteristicSO> {
     characteristics::by_serialized_name(serialized_name)
         .and_then(|info| info.characteristic_so)
@@ -78,9 +79,9 @@ fn get_beatmap_characteristic_by_serialized_name(
     }
     let name = utils::read_or_empty(serialized_name);
     info!("GetBeatmapCharacteristicBySerializedName failed to find characteristic with serialized name '{name}'");
-    let result = registered_so(&name);
-    if !result.is_null() {
-        return result;
+    let registered = registered_so(&name);
+    if !registered.is_null() {
+        return registered;
     }
     warn!(
         "GetBeatmapCharacteristicBySerializedName STILL failed to find characteristic with \

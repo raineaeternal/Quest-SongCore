@@ -6,7 +6,7 @@
 use log::warn;
 
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack};
-use quest_hook::libil2cpp::Gc;
+use quest_hook::libil2cpp::{Gc, NonNullGc};
 use song_load_rs::library;
 
 use crate::characteristics;
@@ -19,7 +19,7 @@ use crate::CUSTOM_LEVEL_PREFIX;
 #[derive(Clone)]
 pub struct LevelWasSelected {
     pub level_pack: Gc<BeatmapLevelPack>,
-    pub beatmap_level: Gc<BeatmapLevel>,
+    pub beatmap_level: NonNullGc<BeatmapLevel>,
     pub beatmap_key: BeatmapKey,
     pub is_custom: bool,
     pub is_wip: bool,
@@ -44,9 +44,9 @@ pub unsafe fn select(
     beatmap_level: Gc<BeatmapLevel>,
     key: *const BeatmapKey,
 ) {
-    if beatmap_level.is_null() {
+    let Some(beatmap_level) = NonNullGc::new(beatmap_level) else {
         return;
-    }
+    };
     // SAFETY: the caller vouches for `key`.
     let key = unsafe { *key };
     let level_id = key.level_id();

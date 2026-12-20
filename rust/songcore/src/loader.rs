@@ -31,7 +31,7 @@ use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
 use bs_cordl::UnityEngine::{Color, JsonUtility};
 use log::{error, warn};
 use quest_hook::libil2cpp::{
-    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, Returned,
+    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, Returned,
     unsafe_impl_value_type, write_barrier,
 };
 use smallvec::{SmallVec, smallvec};
@@ -84,7 +84,7 @@ pub struct LoadedLevel {
     /// Has the level's files, for the game to open by path.
     pub folder: PathBuf,
     /// A `CustomBeatmapLevel`.
-    pub object: Gc<BeatmapLevel>,
+    pub object: NonNullGc<BeatmapLevel>,
     /// The parts of the `Info.dat` that the C ABI hands to mods.
     pub info: LevelInfo,
 }
@@ -293,42 +293,37 @@ fn read_info(source: &BeatmapSource) -> Result<String> {
     read(source, source.get_info_dat_name().context("no info.dat")?)
 }
 
-fn from_json<T: Class>(json: &str) -> Result<Gc<T>>
+fn from_json<T: Class>(json: &str) -> Result<NonNullGc<T>>
 where
     Gc<T>: Argument + Returned,
 {
     let parsed =
         JsonUtility::FromJson_Il2CppString0::<Gc<T>>(Il2CppString::new(json)).exception_text()?;
-    ensure!(!parsed.is_null(), "parsed JSON is null");
-    Ok(parsed)
+    parsed.ensure_nonnull().context("parsed JSON")
 }
 
 /// Parses a V2 or V3 Info.dat into a `CustomLevelInfoSaveDataV2`.
-fn parse_v3(info: &str) -> Result<Gc<StandardLevelInfoSaveData>> {
+fn parse_v3(info: &str) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
     let json = Il2CppString::new(info);
     let data = StandardLevelInfoSaveData::DeserializeFromJSONString(json).exception_text()?;
     ensure!(!data.is_null(), "save data is null");
-    let custom = unsafe { sc_custom_save_data_v3(data, json) };
-    ensure!(!custom.is_null(), "custom save data is null");
-    Ok(custom)
+    NonNullGc::new(unsafe { sc_custom_save_data_v3(data, json) }).context("custom save data is null")
 }
 
 /// Parses a V4 Info.dat into a `CustomBeatmapLevelSaveDataV4`.
-fn parse_v4(info: &str) -> Result<Gc<BeatmapLevelSaveData>> {
+fn parse_v4(info: &str) -> Result<NonNullGc<BeatmapLevelSaveData>> {
     let json = Il2CppString::new(info);
     let data = JsonConvert::DeserializeObject_Il2CppString3::<Gc<BeatmapLevelSaveData>>(json)
         .exception_text()?;
     ensure!(!data.is_null(), "save data is null");
-    let custom = unsafe { sc_custom_save_data_v4(data, json) };
-    ensure!(!custom.is_null(), "custom save data is null");
-    Ok(custom)
+    NonNullGc::new(unsafe { sc_custom_save_data_v4(data, json) }).context("custom save data is null")
 }
 
-pub fn save_data_v3(source: &BeatmapSource) -> Result<Gc<StandardLevelInfoSaveData>> {
+pub fn save_data_v3(source: &BeatmapSource) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
     parse_v3(&read_info(source)?)
 }
 
-pub fn save_data_v4(source: &BeatmapSource) -> Result<Gc<BeatmapLevelSaveData>> {
+pub fn save_data_v4(source: &BeatmapSource) -> Result<NonNullGc<BeatmapLevelSaveData>> {
     parse_v4(&read_info(source)?)
 }
 
@@ -405,7 +400,7 @@ fn length_v4(files: &LevelFiles) -> Result<f32> {
     }
 
     let audio = read(source, files.audio_data.context("no audio data file")?)?;
-    let mut tempo = BpmTimeProcessor::New_AudioSaveData2(from_json::<AudioSaveData>(&audio)?)
+    let mut tempo = BpmTimeProcessor::New_AudioSaveData2(from_json::<AudioSaveData>(&audio)?.into())
         .exception_text()?;
     tempo.ConvertBeatToTime(last_beat).exception_text()
 }
@@ -770,14 +765,13 @@ impl Loader {
         source: &BeatmapSource,
         folder: &Path,
         wip: bool,
-        save_data: Gc<StandardLevelInfoSaveData>,
+        data: NonNullGc<StandardLevelInfoSaveData>,
         info: LevelInfo,
     ) -> Result<LoadedLevel> {
-        ensure!(!save_data.is_null(), "save data is null");
-        let mut data = save_data;
-
         // Replace null fields, which other mods read later.
-        let fields = &mut *data;
+        // This copies the pointer, so it writes to the same object.
+        let mut fields = data;
+        let fields = &mut *fields;
         for name in [
             &mut fields._environmentName,
             &mut fields._allDirectionsEnvironmentName,
@@ -850,7 +844,7 @@ impl Loader {
 
         let object = new_level(LevelArgs {
             folder: c_folder.as_ptr(),
-            save_data_v2: data,
+            save_data_v2: data.into(),
             save_data_v4: Gc::null(),
             level_data,
             id: Il2CppString::new(&id),
@@ -883,11 +877,9 @@ impl Loader {
         source: &BeatmapSource,
         folder: &Path,
         wip: bool,
-        save_data: Gc<BeatmapLevelSaveData>,
+        data: NonNullGc<BeatmapLevelSaveData>,
         info: LevelInfo,
     ) -> Result<LoadedLevel> {
-        ensure!(!save_data.is_null(), "save data is null");
-        let data = save_data;
         let maps = data
             .difficultyBeatmaps
             .as_ref()
@@ -945,7 +937,7 @@ impl Loader {
         let object = new_level(LevelArgs {
             folder: c_folder.as_ptr(),
             save_data_v2: Gc::null(),
-            save_data_v4: data,
+            save_data_v4: data.into(),
             level_data,
             id: Il2CppString::new(&id),
             song_name: data.song.title,
@@ -975,7 +967,7 @@ impl Loader {
     }
 }
 
-fn new_level(mut args: LevelArgs) -> Result<Gc<BeatmapLevel>> {
+fn new_level(mut args: LevelArgs) -> Result<NonNullGc<BeatmapLevel>> {
     for string in [
         &mut args.song_name,
         &mut args.song_sub_name,
@@ -986,15 +978,13 @@ fn new_level(mut args: LevelArgs) -> Result<Gc<BeatmapLevel>> {
         }
     }
     // SAFETY: every reference in `args` is live and of the class C++ expects.
-    let level = unsafe { sc_new_level(&args) };
-    ensure!(!level.is_null(), "level is null");
-    Ok(level)
+    NonNullGc::new(unsafe { sc_new_level(&args) }).context("level is null")
 }
 
 /// Unwraps for C++, logging an error and returning null.
-pub fn or_log<T>(folder: &Path, result: Result<Gc<T>>) -> *mut T {
+pub fn or_log<T>(folder: &Path, result: Result<NonNullGc<T>>) -> *mut T {
     match result {
-        Ok(mut object) => object.get_pointer_mut(),
+        Ok(object) => object.as_gc().get_pointer_mut(),
         Err(error) => {
             warn!("Cannot load {}: {error:#}", folder.display());
             null_mut()

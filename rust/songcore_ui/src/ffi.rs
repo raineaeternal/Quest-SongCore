@@ -9,7 +9,7 @@ use std::path::Path;
 use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelsRepository, StandardLevelInfoSaveData};
 use log::{error, info, warn};
-use quest_hook::libil2cpp::{Gc, SafePtr};
+use quest_hook::libil2cpp::{Gc, NonNullGc, SafePtr};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
@@ -214,6 +214,10 @@ pub unsafe extern "C" fn songcore_rs_load_level_v3(
     save_data: Gc<StandardLevelInfoSaveData>,
 ) -> *mut BeatmapLevel {
     let folder = unsafe { path(folder) };
+    let Some(save_data) = NonNullGc::new(save_data) else {
+        warn!("Cannot load {}: save data is null", folder.display());
+        return std::ptr::null_mut();
+    };
     let source = BeatmapSource::Directory(folder.to_owned());
     let info = LevelInfo::read(&source);
     loader::or_log(
@@ -236,6 +240,10 @@ pub unsafe extern "C" fn songcore_rs_load_level_v4(
     save_data: Gc<BeatmapLevelSaveData>,
 ) -> *mut BeatmapLevel {
     let folder = unsafe { path(folder) };
+    let Some(save_data) = NonNullGc::new(save_data) else {
+        warn!("Cannot load {}: save data is null", folder.display());
+        return std::ptr::null_mut();
+    };
     let source = BeatmapSource::Directory(folder.to_owned());
     let info = LevelInfo::read(&source);
     loader::or_log(

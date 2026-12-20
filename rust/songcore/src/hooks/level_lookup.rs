@@ -29,10 +29,11 @@ pub fn install() {
 
 const CUSTOM_PREFIX: &str = "custom_level_";
 
-/// The game object of the level with this id.
-fn level_object(id: &str) -> Option<Gc<BeatmapLevel>> {
-    let level = songs::by_id(id)?;
-    Some(level.object.object.as_weak())
+/// The game object of the level with this id. Null if there is none.
+fn level_object(id: &str) -> Gc<BeatmapLevel> {
+    songs::by_id(id)
+        .map(|level| level.object.object.as_weak())
+        .unwrap_or_default()
 }
 
 /// What the game's own repository hands out for a level it does not have.
@@ -48,6 +49,7 @@ fn not_found() -> LoadBeatmapLevelDataResult {
 
 /// The data `level` was loaded with. Null unless it is a custom level.
 fn level_data(level: Gc<BeatmapLevel>) -> Gc<IBeatmapLevelData> {
+    let level = level?;
     // SAFETY: the shim takes and returns live il2cpp objects, and hands back
     // what the level already held.
     unsafe { sc_custom_level_data(level) }
@@ -63,7 +65,7 @@ fn get_level_by_id(
     if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
         return result;
     }
-    level_object(&level_id.to_string_lossy()).unwrap_or(result)
+    level_object(&level_id.to_string_lossy())
 }
 
 #[hook("", "BeatmapLevelsModel", "GetBeatmapLevel")]
@@ -76,7 +78,7 @@ fn get_level(
     if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
         return result;
     }
-    level_object(&level_id.to_string_lossy()).unwrap_or(result)
+    level_object(&level_id.to_string_lossy())
 }
 
 #[hook("", "BeatmapLevelsModel", "CheckBeatmapLevelDataExistsAsync")]
@@ -89,8 +91,7 @@ fn level_data_exists(
     if custom_id(level_id, CUSTOM_PREFIX) {
         // The C++ answered this on a StartTask worker. The library read is a
         // map lookup, so the answer can go straight back.
-        let exists = level_object(&level_id.to_string_lossy())
-            .is_some_and(|level| !level_data(level).is_null());
+        let exists = !level_data(level_object(&level_id.to_string_lossy())).is_null();
         return completed_task(exists);
     }
     level_data_exists.original(this, level_id, version, token)
@@ -130,10 +131,7 @@ fn load_level_data(
         }
     }
 
-    let Some(object) = level_object(&level_id.to_string_lossy()) else {
-        return completed_task(not_found());
-    };
-    data = level_data(object);
+    let data = level_data(level_object(&level_id.to_string_lossy()));
     if data.is_null() {
         return completed_task(not_found());
     }

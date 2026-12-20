@@ -1,5 +1,5 @@
 # quest-hook-rs needs nightly. .github/workflows/build-ndk.yml names the same toolchain.
 [toolchain]
-channel = "nightly-2026-08-13"
+channel = "nightly"
 targets = ["aarch64-linux-android"]
 components = ["clippy", "rustfmt", "rustc-codegen-cranelift-preview"]
