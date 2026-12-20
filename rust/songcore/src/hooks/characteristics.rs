@@ -7,7 +7,7 @@ use log::{info, warn};
 use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppString};
 
-use crate::characteristics;
+use crate::registry;
 use crate::types::Characteristic;
 use crate::utils::{self, call_static};
 
@@ -25,11 +25,11 @@ pub fn install() {
 // The game keeps characteristics as enum values in memory but writes their
 // names to PlayerData.dat, mapping every value it does not know to Standard.
 // That would merge custom scores into Standard scores on the next load. The
-// service's lists are used because player data can load before the scene's
-// LevelLoader has initialized them.
+// registry is used, not the `characteristics` service, because player data can
+// load before the scene's LevelLoader has initialized the service.
 #[hook("", "BeatmapCharacteristicExtensions", "SerializedName")]
 fn characteristic_serialized_name(characteristic: Characteristic) -> Gc<Il2CppString> {
-    match characteristics::by_characteristic(characteristic) {
+    match registry::registered_characteristic(characteristic) {
         Some(info) => utils::string(&info.serialized_name),
         None => characteristic_serialized_name.original(characteristic),
     }
@@ -51,7 +51,7 @@ fn beatmap_characteristic_from_serialized_name(
         return false;
     }
     let name = utils::read_or_empty(name);
-    match characteristics::by_serialized_name(&name) {
+    match registry::registered_characteristic_by_name(&name) {
         Some(info) => {
             characteristic.set(Characteristic(info.sorting_order));
             true
@@ -62,7 +62,7 @@ fn beatmap_characteristic_from_serialized_name(
 
 /// Null when no characteristic has this name.
 fn registered_so(serialized_name: &str) -> Gc<BeatmapCharacteristicSO> {
-    characteristics::by_serialized_name(serialized_name)
+    registry::registered_characteristic_by_name(serialized_name)
         .and_then(|info| info.characteristic_so)
         .map(|so| so.as_weak())
         .unwrap_or_default()
