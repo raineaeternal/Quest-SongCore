@@ -18,10 +18,11 @@ uint64_t songcore_on_songs_will_refresh(void (*callback)(void* user), void* user
 bool songcore_off_songs_will_refresh(uint64_t subscription);
 uint64_t songcore_on_songs_loaded(songcore_visit_levels callback, void* user);
 bool songcore_off_songs_loaded(uint64_t subscription);
-// `repository` is the custom BeatmapLevelsRepository.
-uint64_t songcore_on_custom_level_packs_will_refresh(void (*callback)(void* user, void* repository), void* user);
+uint64_t songcore_on_custom_level_packs_will_refresh(
+    void (*callback)(void* user, songcore_beatmap_levels_repository* repository), void* user);
 bool songcore_off_custom_level_packs_will_refresh(uint64_t subscription);
-uint64_t songcore_on_custom_level_packs_refreshed(void (*callback)(void* user, void* repository), void* user);
+uint64_t songcore_on_custom_level_packs_refreshed(
+    void (*callback)(void* user, songcore_beatmap_levels_repository* repository), void* user);
 bool songcore_off_custom_level_packs_refreshed(uint64_t subscription);
 uint64_t songcore_on_song_will_be_deleted(void (*callback)(void* user, songcore_level const* level), void* user);
 bool songcore_off_song_will_be_deleted(uint64_t subscription);
@@ -40,10 +41,10 @@ bool songcore_are_songs_loaded(void);
 float songcore_load_progress(void);
 void songcore_all_levels(songcore_visit_levels visit, void* user);
 
-// Null before the loader starts. BeatmapLevelPack and BeatmapLevelsRepository.
-void* songcore_custom_level_pack(void);
-void* songcore_custom_wip_level_pack(void);
-void* songcore_custom_beatmap_levels_repository(void);
+// Null before the loader starts.
+songcore_beatmap_level_pack* songcore_custom_level_pack(void);
+songcore_beatmap_level_pack* songcore_custom_wip_level_pack(void);
+songcore_beatmap_levels_repository* songcore_custom_beatmap_levels_repository(void);
 
 songcore_level const* songcore_level_by_path(songcore_str level_path);
 songcore_level const* songcore_level_by_id(songcore_str level_id);

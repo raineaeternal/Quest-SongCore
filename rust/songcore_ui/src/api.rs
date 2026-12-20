@@ -129,8 +129,8 @@ pub struct CharacteristicC {
     sorting_order: i32,
     requires_360_movement: bool,
     contains_rotation_events: bool,
-    icon: *mut c_void,
-    characteristic_so: *mut c_void,
+    icon: *mut songcore_sprite,
+    characteristic_so: *mut songcore_characteristic_so,
 }
 
 fn characteristic_c(info: &CharacteristicInfo) -> CharacteristicC {
@@ -147,7 +147,39 @@ fn characteristic_c(info: &CharacteristicInfo) -> CharacteristicC {
     }
 }
 
-fn object<T>(object: Gc<T>) -> *mut c_void {
+/// The il2cpp classes the ABI hands out by pointer alone. The C++ casts them
+/// to its bs_cordl types. See `shared/common.h`.
+#[repr(C)]
+pub struct songcore_il2cpp_string {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct songcore_sprite {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct songcore_beatmap_level {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct songcore_beatmap_level_data {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct songcore_beatmap_level_pack {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct songcore_beatmap_levels_repository {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct songcore_characteristic_so {
+    _opaque: [u8; 0],
+}
+
+/// A managed object as one of those opaque pointers.
+fn object<T, O>(object: Gc<T>) -> *mut O {
     object.get_pointer().cast_mut().cast()
 }
 
@@ -165,7 +197,7 @@ unsafe impl Sync for User {}
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn songcore_register_characteristic(
-    icon: *mut c_void,
+    icon: *mut songcore_sprite,
     name_localization_key: Str,
     description_localization_key: Str,
     serialized_name: Str,
@@ -417,7 +449,9 @@ pub unsafe extern "C" fn songcore_level_info_version(level: *const LevelHandle) 
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_beatmap_level(level: *const LevelHandle) -> *mut c_void {
+pub unsafe extern "C" fn songcore_level_beatmap_level(
+    level: *const LevelHandle,
+) -> *mut songcore_beatmap_level {
     unsafe { level_ref(level) }
         .map_or(std::ptr::null_mut(), |level| object(level.level.object.object.as_weak()))
 }
@@ -429,7 +463,7 @@ pub unsafe extern "C" fn songcore_level_beatmap_level(level: *const LevelHandle)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_beatmap_level_data(
     level: *const LevelHandle,
-) -> *mut c_void {
+) -> *mut songcore_beatmap_level_data {
     unsafe { level_ref(level) }.map_or(std::ptr::null_mut(), |level| {
         // SAFETY: the level's object lives as long as the handle.
         object(unsafe { bridge::sc_custom_level_data(level.level.object.object.as_weak()) })
@@ -492,7 +526,10 @@ macro_rules! repository_event {
         /// The callback gets the `CustomBeatmapLevelsRepository` the packs
         /// went into.
         #[unsafe(no_mangle)]
-        pub extern "C" fn $on(callback: extern "C" fn(*mut c_void, *mut c_void), user: *mut c_void) -> u64 {
+        pub extern "C" fn $on(
+            callback: extern "C" fn(*mut c_void, *mut songcore_beatmap_levels_repository),
+            user: *mut c_void,
+        ) -> u64 {
             let user = User(user);
             $event.subscribe(move |repository| {
                 let user = user;
@@ -647,19 +684,19 @@ pub extern "C" fn songcore_all_levels(
 
 /// The custom levels' `BeatmapLevelPack`, or null before the loader starts.
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_custom_level_pack() -> *mut c_void {
+pub extern "C" fn songcore_custom_level_pack() -> *mut songcore_beatmap_level_pack {
     // SAFETY: as for `songcore_are_songs_loaded`.
     object(unsafe { asked(|owner| bridge::sc_custom_level_pack(owner)) })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_custom_wip_level_pack() -> *mut c_void {
+pub extern "C" fn songcore_custom_wip_level_pack() -> *mut songcore_beatmap_level_pack {
     // SAFETY: as above.
     object(unsafe { asked(|owner| bridge::sc_custom_wip_level_pack(owner)) })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut c_void {
+pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut songcore_beatmap_levels_repository {
     // SAFETY: as above.
     object(unsafe { asked(|owner| bridge::sc_repository(owner)) })
 }
@@ -726,8 +763,8 @@ pub struct LevelSelectedC {
     /// Empty when the level has no hash.
     hash: Str,
     /// May be null in the favourites and search views.
-    level_pack: *mut c_void,
-    beatmap_level: *mut c_void,
+    level_pack: *mut songcore_beatmap_level_pack,
+    beatmap_level: *mut songcore_beatmap_level,
     beatmap_key: BeatmapKey,
     /// Borrowed for the callback. Null when the level is not custom.
     custom_level: *const LevelHandle,
