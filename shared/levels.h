@@ -23,11 +23,11 @@ typedef void (*songcore_visit_levels)(void* user, songcore_level const* const* l
 
 songcore_level const* songcore_level_retain(songcore_level const* level);
 void songcore_level_release(songcore_level const* level);
-songcore_str songcore_level_path(songcore_level const* level);
-songcore_str songcore_level_id(songcore_level const* level);
-songcore_str songcore_level_hash(songcore_level const* level);
+SongCoreStr songcore_level_path(songcore_level const* level);
+SongCoreStr songcore_level_id(songcore_level const* level);
+SongCoreStr songcore_level_hash(songcore_level const* level);
 // The text of the level's Info.dat.
-songcore_str songcore_level_info(songcore_level const* level);
+SongCoreStr songcore_level_info(songcore_level const* level);
 bool songcore_level_is_wip(songcore_level const* level);
 // 2 for a V2 or V3 Info.dat, 4 for V4.
 int32_t songcore_level_info_version(songcore_level const* level);

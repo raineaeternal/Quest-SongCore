@@ -81,7 +81,7 @@ the headers and that file the same.
 | Header | Contents |
 | --- | --- |
 | `songcore.h` | Includes all the others. |
-| `common.h` | `songcore_str`, `songcore_event_kind` and the string visitor. |
+| `common.h` | `SongCoreStr`, `songcore_event_kind` and the string visitor. |
 | `capabilities.h` | Capabilities. |
 | `play_button.h` | Mods that disable the play button. |
 | `characteristics.h` | Custom characteristics. |
@@ -94,7 +94,7 @@ Each header includes what it needs, so a mod can include only the headers it use
 - A `songcore_level` is a reference-counted loaded level. Callbacks borrow it. The
   `songcore_level_by_*` functions return a held level. Release it with
   `songcore_level_release`.
-- Strings are UTF-8 `songcore_str` values with a length and no terminator.
+- Strings are UTF-8 `SongCoreStr` values with a length and no terminator.
 - An event function returns a subscription handle. Give it to the matching `songcore_off_*`
   function to unsubscribe.
 - The level details are the raw `Info.dat` text from `songcore_level_info`. The C++ API

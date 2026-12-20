@@ -7,10 +7,10 @@ extern "C" {
 #endif
 
 typedef struct {
-    songcore_str serialized_name;
-    songcore_str compound_id_part_name;
-    songcore_str name_localization_key;
-    songcore_str description_localization_key;
+    SongCoreStr serialized_name;
+    SongCoreStr compound_id_part_name;
+    SongCoreStr name_localization_key;
+    SongCoreStr description_localization_key;
     int32_t sorting_order;
     bool requires_360_movement;
     bool contains_rotation_events;
@@ -22,14 +22,14 @@ typedef void (*songcore_visit_characteristic)(void* user, songcore_characteristi
 
 // Creates the BeatmapCharacteristicSO and keeps it. Call at late_load at the
 // latest.
-void songcore_register_characteristic(songcore_sprite* icon, songcore_str name_localization_key,
-                                      songcore_str description_localization_key, songcore_str serialized_name,
-                                      songcore_str compound_id_part_name, bool requires_360_movement,
+void songcore_register_characteristic(songcore_sprite* icon, SongCoreStr name_localization_key,
+                                      SongCoreStr description_localization_key, SongCoreStr serialized_name,
+                                      SongCoreStr compound_id_part_name, bool requires_360_movement,
                                       bool contains_rotation_events, int32_t sorting_order);
-void songcore_unregister_characteristic(songcore_str serialized_name);
+void songcore_unregister_characteristic(SongCoreStr serialized_name);
 // These find registered characteristics only, not the game's. They call
 // `visit` and return true if one is found.
-bool songcore_characteristic_by_serialized_name(songcore_str serialized_name, songcore_visit_characteristic visit,
+bool songcore_characteristic_by_serialized_name(SongCoreStr serialized_name, songcore_visit_characteristic visit,
                                                 void* user);
 bool songcore_characteristic_by_value(int32_t characteristic, songcore_visit_characteristic visit, void* user);
 void songcore_characteristics(songcore_visit_characteristic visit, void* user);

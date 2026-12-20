@@ -10,7 +10,7 @@ extern "C" {
 // Returns a completion that is already done if the loader has not started.
 songcore_completion* songcore_refresh_songs(bool full_refresh);
 void songcore_refresh_level_packs(void);
-songcore_completion* songcore_delete_song(songcore_str level_path);
+songcore_completion* songcore_delete_song(SongCoreStr level_path);
 songcore_completion* songcore_delete_level(songcore_level const* level);
 
 // These run on the main thread.
@@ -33,8 +33,8 @@ void songcore_preferred_level_path(songcore_visit_str visit, void* user);
 void songcore_preferred_wip_level_path(songcore_visit_str visit, void* user);
 void songcore_root_level_paths(songcore_visit_str visit, void* user);
 void songcore_root_wip_level_paths(songcore_visit_str visit, void* user);
-void songcore_add_level_path(songcore_str path, bool wip);
-void songcore_remove_level_path(songcore_str path, bool wip);
+void songcore_add_level_path(SongCoreStr path, bool wip);
+void songcore_remove_level_path(SongCoreStr path, bool wip);
 
 bool songcore_are_songs_refreshing(void);
 bool songcore_are_songs_loaded(void);
@@ -46,9 +46,9 @@ songcore_beatmap_level_pack* songcore_custom_level_pack(void);
 songcore_beatmap_level_pack* songcore_custom_wip_level_pack(void);
 songcore_beatmap_levels_repository* songcore_custom_beatmap_levels_repository(void);
 
-songcore_level const* songcore_level_by_path(songcore_str level_path);
-songcore_level const* songcore_level_by_id(songcore_str level_id);
-songcore_level const* songcore_level_by_hash(songcore_str hash);
+songcore_level const* songcore_level_by_path(SongCoreStr level_path);
+songcore_level const* songcore_level_by_id(SongCoreStr level_id);
+songcore_level const* songcore_level_by_hash(SongCoreStr hash);
 songcore_level const* songcore_level_by_function(bool (*predicate)(void* user, songcore_level const* level),
                                                  void* user);
 
