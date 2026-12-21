@@ -91,7 +91,7 @@ Zenject = [
 # cache, which hooks::level_lookup fills).
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.1.0"
+tag = "v4700.2.0"
 features = [
     "AppStaticSettingsSO",
     "AnnotatedBeatmapLevelCollectionCell",
