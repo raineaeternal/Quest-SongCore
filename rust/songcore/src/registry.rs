@@ -5,14 +5,15 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use bs_cordl::GlobalNamespace::BeatmapCharacteristicSO;
-use bs_cordl::UnityEngine::{ScriptableObject, Sprite, TextureWrapMode};
+use bs_cordl::GlobalNamespace::{
+    BeatmapCharacteristic, BeatmapCharacteristicExtensions, BeatmapCharacteristicSO,
+};
+use bs_cordl::UnityEngine::{HideFlags, ScriptableObject, Sprite, TextureWrapMode};
 use log::warn;
-use quest_hook::libil2cpp::{Gc, RefType, Returned, SafePtr};
+use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, RefType, SafePtr, write_barrier};
 
 use crate::event::Event;
-use crate::types::{Characteristic, HideFlags};
-use crate::utils::{call, call_static, object, read_or_empty, store, string};
+use crate::types::Characteristic;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(i32)]
@@ -41,7 +42,9 @@ pub mod capabilities {
     }
 
     pub fn register(capability: &[u8]) {
-        let mut registered = REGISTERED.lock().expect("the capability lock is never poisoned");
+        let mut registered = REGISTERED
+            .lock()
+            .expect("the capability lock is never poisoned");
         let sanitized = sanitize(capability);
         if registered.contains(&sanitized) {
             warn!(
@@ -56,7 +59,9 @@ pub mod capabilities {
     }
 
     pub fn unregister(capability: &[u8]) {
-        let mut registered = REGISTERED.lock().expect("the capability lock is never poisoned");
+        let mut registered = REGISTERED
+            .lock()
+            .expect("the capability lock is never poisoned");
         let sanitized = sanitize(capability);
         let Some(index) = registered.iter().position(|other| *other == sanitized) else {
             warn!(
@@ -99,7 +104,9 @@ pub mod play_button {
     pub static DISABLING_MODS_CHANGED: Event<Vec<DisablingMod>> = Event::new();
 
     pub fn disable(mod_id: &[u8], reason: &[u8]) {
-        let mut disabling = DISABLING.lock().expect("the play button lock is never poisoned");
+        let mut disabling = DISABLING
+            .lock()
+            .expect("the play button lock is never poisoned");
         if let Some(current) = disabling.iter().find(|other| other.id == mod_id) {
             warn!(
                 "Mod {} tried disabling the play button twice, which is not supported! current reason: {}, new reason: {}",
@@ -119,7 +126,9 @@ pub mod play_button {
     }
 
     pub fn enable(mod_id: &[u8]) {
-        let mut disabling = DISABLING.lock().expect("the play button lock is never poisoned");
+        let mut disabling = DISABLING
+            .lock()
+            .expect("the play button lock is never poisoned");
         let Some(index) = disabling.iter().position(|other| other.id == mod_id) else {
             warn!(
                 "Mod {} tried enabling the play button twice, which is not supported!",
@@ -167,54 +176,49 @@ impl std::fmt::Debug for CharacteristicInfo {
     }
 }
 
-fn extension<R: Returned>(name: &str, characteristic: Characteristic) -> Option<R> {
-    call_static("", "BeatmapCharacteristicExtensions", name, (characteristic,))
-}
-
-fn safe<T: RefType>(object: Gc<T>) -> Option<SafePtr<T>> {
-    (!object.is_null()).then(|| SafePtr::new(object))
-}
-
-fn clamp_icon(icon: Gc<Sprite>) {
-    let mut icon = icon;
-    if let Some(icon) = icon.as_mut()
-        && let Some(mut texture) = icon.get_texture().ok()
-        && let Some(texture) = texture.as_mut()
+fn clamp_icon(mut icon: NonNullGc<Sprite>) {
+    if let Some(mut texture) = icon
+        .get_texture()
+        .ok()
+        .and_then(|texture| texture.as_nonnull())
     {
         let _ = texture.set_wrapMode(TextureWrapMode::Clamp);
     }
 }
 
 /// A `BeatmapCharacteristicSO` that a mod, not the content loader, owns.
-fn new_characteristic_so() -> Gc<BeatmapCharacteristicSO> {
-    let Ok(mut so) = ScriptableObject::CreateInstance_1::<Gc<BeatmapCharacteristicSO>>() else {
-        return Gc::null();
-    };
-    if let Some(object) = so.as_mut().map(object)
-        && let Some(flags) = call::<_, HideFlags, 0>(object, "get_hideFlags", ()) {
-            let flags = HideFlags(flags.0 | HideFlags::DONT_UNLOAD_UNUSED_ASSET);
-            let _: Option<()> = call(object, "set_hideFlags", (flags,));
-        }
-    so
+fn new_characteristic_so() -> Option<NonNullGc<BeatmapCharacteristicSO>> {
+    let mut so = ScriptableObject::CreateInstance_1::<Gc<BeatmapCharacteristicSO>>()
+        .ok()?
+        .as_nonnull()?;
+    // A new object has no other flags to keep.
+    let _ = so.set_hideFlags(HideFlags::DontUnloadUnusedAsset);
+    Some(so)
 }
 
 impl CharacteristicInfo {
     /// From one of the game's characteristics.
-    pub fn from_game(characteristic: Characteristic, icon: Gc<Sprite>) -> Self {
-        let text = |name: &str| {
-            extension::<Gc<quest_hook::libil2cpp::Il2CppString>>(name, characteristic)
-                .map(read_or_empty)
+    pub fn from_game(characteristic: BeatmapCharacteristic, icon: Gc<Sprite>) -> Self {
+        use BeatmapCharacteristicExtensions as Extensions;
+
+        let text = |text: quest_hook::libil2cpp::Result<Gc<Il2CppString>>| {
+            text.ok()
+                .and_then(|text| text.as_nonnull())
+                .map(|text| text.to_string_lossy())
                 .unwrap_or_default()
         };
         Self {
-            serialized_name: text("SerializedName"),
-            compound_id_part_name: text("CompoundIdPartName"),
-            name_localization_key: text("NameLocalizationKey"),
-            description_localization_key: text("HintLocalizationKey"),
-            sorting_order: characteristic.0,
-            requires_360_movement: extension("Requires360Movement", characteristic).unwrap_or(false),
-            contains_rotation_events: extension("ContainsRotationEvents", characteristic).unwrap_or(false),
-            icon: safe(icon),
+            serialized_name: text(Extensions::SerializedName_BeatmapCharacteristic0(
+                characteristic,
+            )),
+            compound_id_part_name: text(Extensions::CompoundIdPartName(characteristic)),
+            name_localization_key: text(Extensions::NameLocalizationKey(characteristic)),
+            description_localization_key: text(Extensions::HintLocalizationKey(characteristic)),
+            sorting_order: characteristic as i32,
+            requires_360_movement: Extensions::Requires360Movement(characteristic).unwrap_or(false),
+            contains_rotation_events: Extensions::ContainsRotationEvents(characteristic)
+                .unwrap_or(false),
+            icon: icon.as_nonnull().map(SafePtr::new),
             characteristic_so: None,
         }
     }
@@ -231,23 +235,23 @@ impl CharacteristicInfo {
         contains_rotation_events: bool,
         sorting_order: i32,
     ) -> Self {
-        clamp_icon(icon);
-        let mut so = new_characteristic_so();
-        if let Some(characteristic) = so.as_mut() {
-            store(&mut characteristic._icon, icon);
-            store(
-                &mut characteristic._descriptionLocalizationKey,
-                string(description_localization_key),
-            );
-            store(&mut characteristic._serializedName, string(serialized_name));
-            store(
-                &mut characteristic._characteristicNameLocalizationKey,
-                string(name_localization_key),
-            );
-            store(
-                &mut characteristic._compoundIdPartName,
-                string(compound_id_part_name),
-            );
+        if let Some(icon) = icon.as_nonnull() {
+            clamp_icon(icon);
+        }
+        let so = new_characteristic_so();
+        if let Some(mut characteristic) = so {
+            characteristic._icon = icon;
+            write_barrier(&mut characteristic._icon);
+            characteristic._descriptionLocalizationKey =
+                Il2CppString::new(description_localization_key);
+            write_barrier(&mut characteristic._descriptionLocalizationKey);
+            characteristic._serializedName = Il2CppString::new(serialized_name);
+            write_barrier(&mut characteristic._serializedName);
+            characteristic._characteristicNameLocalizationKey =
+                Il2CppString::new(name_localization_key);
+            write_barrier(&mut characteristic._characteristicNameLocalizationKey);
+            characteristic._compoundIdPartName = Il2CppString::new(compound_id_part_name);
+            write_barrier(&mut characteristic._compoundIdPartName);
             characteristic._requires360Movement = requires_360_movement;
             characteristic._containsRotationEvents = contains_rotation_events;
             characteristic._sortingOrder = sorting_order;
@@ -260,19 +264,19 @@ impl CharacteristicInfo {
             sorting_order,
             requires_360_movement,
             contains_rotation_events,
-            icon: safe(icon),
-            characteristic_so: safe(so),
+            icon: icon.as_nonnull().map(SafePtr::new),
+            characteristic_so: so.map(SafePtr::new),
         }
     }
 
     pub fn icon(&self) -> Gc<Sprite> {
-        self.icon.as_ref().map(SafePtr::as_weak).unwrap_or_default()
+        self.icon.as_ref().map(SafePtr::as_gc).unwrap_or_default()
     }
 
     pub fn so(&self) -> Gc<BeatmapCharacteristicSO> {
         self.characteristic_so
             .as_ref()
-            .map(SafePtr::as_weak)
+            .map(SafePtr::as_gc)
             .unwrap_or_default()
     }
 }

@@ -3,13 +3,14 @@
 //! characteristics, which the game knows only as enum values.
 
 use bs_cordl::GlobalNamespace::{BeatmapCharacteristicCollection, BeatmapCharacteristicSO};
+use bs_cordl::UnityEngine::Object;
 use log::{info, warn};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppString};
+use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppString, RefType};
 
 use crate::registry;
 use crate::types::Characteristic;
-use crate::utils::{self, call_static};
+
 
 /// The characteristic the game falls back to when none is found.
 const MISSING_CHARACTERISTIC: &str = "MissingCharacteristic";
@@ -30,7 +31,7 @@ pub fn install() {
 #[hook("", "BeatmapCharacteristicExtensions", "SerializedName")]
 fn characteristic_serialized_name(characteristic: Characteristic) -> Gc<Il2CppString> {
     match registry::registered_characteristic(characteristic) {
-        Some(info) => utils::string(&info.serialized_name),
+        Some(info) => Il2CppString::new(&info.serialized_name),
         None => characteristic_serialized_name.original(characteristic),
     }
 }
@@ -47,11 +48,10 @@ fn beatmap_characteristic_from_serialized_name(
     if built_in {
         return true;
     }
-    if name.is_null() {
+    let Some(name) = name.as_nonnull() else {
         return false;
-    }
-    let name = utils::read_or_empty(name);
-    match registry::registered_characteristic_by_name(&name) {
+    };
+    match registry::registered_characteristic_by_name(&name.to_string_lossy()) {
         Some(info) => {
             characteristic.set(Characteristic(info.sorting_order));
             true
@@ -64,7 +64,7 @@ fn beatmap_characteristic_from_serialized_name(
 fn registered_so(serialized_name: &str) -> Gc<BeatmapCharacteristicSO> {
     registry::registered_characteristic_by_name(serialized_name)
         .and_then(|info| info.characteristic_so)
-        .map(|so| so.as_weak())
+        .map(|so| so.as_gc())
         .unwrap_or_default()
 }
 
@@ -77,7 +77,7 @@ fn get_beatmap_characteristic_by_serialized_name(
     if alive(result) {
         return result;
     }
-    let name = utils::read_or_empty(serialized_name);
+    let name = serialized_name.as_ref().map(Il2CppString::to_string_lossy).unwrap_or_default();
     info!("GetBeatmapCharacteristicBySerializedName failed to find characteristic with serialized name '{name}'");
     let registered = registered_so(&name);
     if !registered.is_null() {
@@ -91,13 +91,9 @@ fn get_beatmap_characteristic_by_serialized_name(
 }
 
 /// `UnityW`'s truth: not null and not destroyed.
-fn alive<T>(object: Gc<T>) -> bool {
-    !object.is_null()
-        && call_static::<_, bool, 1>(
-            "UnityEngine",
-            "Object",
-            "op_Implicit",
-            (utils::any(object),),
-        )
-        .unwrap_or(false)
+/// TODO MOve this to utils and mkae a UnityW like wrapper for `Gc<T>` that implements `Deref` and `DerefMut` to `T` and has an `alive()` method.
+fn alive<T: RefType>(object: Gc<T>) -> bool {
+    object
+        .cast()
+        .is_ok_and(|object| Object::op_Implicit(object).unwrap_or(false))
 }

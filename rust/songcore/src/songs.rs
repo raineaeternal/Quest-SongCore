@@ -298,7 +298,7 @@ pub fn owner() -> Option<Gc<RuntimeSongLoader>> {
     HOST.read()
         .expect("the host lock is never poisoned")
         .as_ref()
-        .map(|host| host.owner.as_weak())
+        .map(|host| host.owner.as_gc())
 }
 
 /// Ignores case, as does [`by_hash`].
@@ -327,7 +327,7 @@ pub fn refresh_level_packs() {
         .read()
         .expect("the host lock is never poisoned")
         .as_ref()
-        .map(|host| host.owner.as_weak())
+        .map(|host| host.owner.as_gc())
     else {
         return;
     };
@@ -360,7 +360,7 @@ fn run(first: Refresh<Host, Done>) {
 }
 
 fn refresh_now(host: &Host, full: bool) {
-    let owner = host.owner.as_weak();
+    let owner = host.owner.as_gc();
     // The C ABI events, then the C++'s own and its bookkeeping, both before
     // the step runs, as the C++'s single event list did.
     main_thread::run_and_wait(|| SONGS_WILL_REFRESH.invoke(&()));
@@ -447,7 +447,7 @@ fn load_all(host: &Host, paths: BTreeMap<PathBuf, bool>) -> Vec<(PathBuf, Level)
         .filter_map(|(path, wip)| {
             let level = load(&host.loader, &path, wip);
             // SAFETY: `host` keeps the owner alive.
-            unsafe { sc_song_loaded(host.owner.as_weak()) };
+            unsafe { sc_song_loaded(host.owner.as_gc()) };
             Some((path, level?))
         })
         .collect::<Vec<_>>()
@@ -492,9 +492,9 @@ fn publish(host: &Host) {
     main_thread::run_and_wait(move || SONGS_LOADED.invoke(&sent));
     let songs: Vec<_> = levels
         .iter()
-        .map(|(path, level)| CSong::new(path, level.wip, level.object.object.as_weak()))
+        .map(|(path, level)| CSong::new(path, level.wip, level.object.object.as_gc()))
         .collect();
-    let owner = host.owner.as_weak();
+    let owner = host.owner.as_gc();
     // SAFETY: `host` and `levels` keep everything alive.
     unsafe { sc_songs_loaded(owner, songs.as_ptr(), songs.len()) };
 }
@@ -517,9 +517,9 @@ fn delete_now(owner: &SafePtr<RuntimeSongLoader>, path: &Path) {
 
     let deleted = (path.clone(), level.clone());
     main_thread::run_and_wait(move || SONG_WILL_BE_DELETED.invoke(&deleted));
-    let song = CSong::new(&path, level.wip, level.object.object.as_weak());
+    let song = CSong::new(&path, level.wip, level.object.object.as_gc());
     // SAFETY: `owner`, `path` and `level` outlive both calls.
-    unsafe { sc_song_will_be_deleted(owner.as_weak(), &song) };
+    unsafe { sc_song_will_be_deleted(owner.as_gc(), &song) };
     for path in [&path, &level.folder] {
         if let Err(error) = remove(path) {
             warn!("Cannot delete {}: {error}", path.display());
@@ -530,7 +530,7 @@ fn delete_now(owner: &SafePtr<RuntimeSongLoader>, path: &Path) {
         .expect("the library lock is never poisoned")
         .remove(&path);
     // As in the C++, deleted levels stay findable until the next refresh.
-    unsafe { sc_song_deleted(owner.as_weak(), &song) };
+    unsafe { sc_song_deleted(owner.as_gc(), &song) };
     main_thread::run_and_wait(|| SONG_DELETED.invoke(&()));
 }
 

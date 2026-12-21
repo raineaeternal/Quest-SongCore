@@ -9,13 +9,12 @@ use bs_cordl::GlobalNamespace::ColorScheme;
 use bs_cordl::UnityEngine::Color;
 use log::warn;
 use quest_hook::hook;
-use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject};
+use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject, Il2CppString};
 
 use crate::characteristics;
 use crate::config::CONFIG;
 use crate::songs;
 use crate::types::BeatmapKey;
-use crate::utils::{call_on, string};
 
 pub fn install() {
     install!(gameplay_core_scene_setup_data_ctor,);
@@ -29,10 +28,6 @@ fn color(value: song_load_rs::details::Color) -> Color {
         b: value.b,
         a: value.a,
     }
-}
-
-fn get_color(scheme: Gc<ColorScheme>, getter: &str) -> Color {
-    call_on(scheme, getter, ()).unwrap_or_default()
 }
 
 fn is_clear(color: &Color) -> bool {
@@ -70,16 +65,22 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
         return base;
     };
 
-    // The base scheme's colors, taken through the getters, as the C++ did.
-    let mut saber_a = get_color(base, "get_saberAColor");
-    let mut saber_b = get_color(base, "get_saberBColor");
-    let mut environment_0 = get_color(base, "get_environmentColor0");
-    let mut environment_1 = get_color(base, "get_environmentColor1");
-    let mut environment_w = get_color(base, "get_environmentColorW");
-    let mut environment_0_boost = get_color(base, "get_environmentColor0Boost");
-    let mut environment_1_boost = get_color(base, "get_environmentColor1Boost");
-    let mut environment_w_boost = get_color(base, "get_environmentColorWBoost");
-    let mut obstacles = get_color(base, "get_obstaclesColor");
+    // The base scheme's colors, taken through the getters, as the C++ did. The
+    // map's colors apply without a base scheme too, on top of clear ones.
+    let base_color = |getter: fn(&mut ColorScheme) -> quest_hook::libil2cpp::Result<Color>| {
+        base.as_nonnull()
+            .and_then(|mut scheme| getter(&mut scheme).ok())
+            .unwrap_or_default()
+    };
+    let mut saber_a = base_color(ColorScheme::get_saberAColor);
+    let mut saber_b = base_color(ColorScheme::get_saberBColor);
+    let mut environment_0 = base_color(ColorScheme::get_environmentColor0);
+    let mut environment_1 = base_color(ColorScheme::get_environmentColor1);
+    let mut environment_w = base_color(ColorScheme::get_environmentColorW);
+    let mut environment_0_boost = base_color(ColorScheme::get_environmentColor0Boost);
+    let mut environment_1_boost = base_color(ColorScheme::get_environmentColor1Boost);
+    let mut environment_w_boost = base_color(ColorScheme::get_environmentColorWBoost);
+    let mut obstacles = base_color(ColorScheme::get_obstaclesColor);
 
     let set = |target: &mut Color, value: Option<song_load_rs::details::Color>| {
         if let Some(value) = value {
@@ -105,12 +106,12 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
         set(&mut environment_w_boost, colors.env_color_white_boost);
     }
     let use_boost = !is_clear(&environment_0_boost) && !is_clear(&environment_1_boost);
-    let name = || string("SongCoreOverrideColorScheme");
+    let name = Il2CppString::new("SongCoreOverrideColorScheme");
     ColorScheme::New_Il2CppString_Il2CppString__cordl_bool_Il2CppString__cordl_bool__cordl_bool_Color_Color__cordl_bool_Color_Color_Color__cordl_bool_Color_Color_Color_Color1(
-        name(),
-        name(),
+        name,
+        name,
         true,
-        name(),
+        name,
         false,
         true,
         saber_a,

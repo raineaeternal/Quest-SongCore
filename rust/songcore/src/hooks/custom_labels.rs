@@ -7,21 +7,21 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use bs_cordl::GlobalNamespace::{
-    BeatmapCharacteristicSegmentedControlController, BeatmapDifficultySegmentedControlController,
-    BeatmapLevel, StandardLevelDetailView,
+    BeatmapCharacteristicSegmentedControlController, BeatmapDifficultyMethods,
+    BeatmapDifficultySegmentedControlController, BeatmapLevel, StandardLevelDetailView,
 };
 use bs_cordl::HMUI::IconSegmentedControl_DataItem;
-use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
+use bs_cordl::System::Collections::Generic::List_1;
 use bs_cordl::System::Nullable_1;
 use log::{error, info};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString};
+use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, NonNullGc};
 
 use crate::bridge;
 use crate::characteristics;
 use crate::songs::{self, Level};
-use crate::types::{BeatmapKey, Characteristic, Difficulty, reinterpret};
-use crate::utils::{call_static, list_items, read_or_empty, string};
+use crate::types::{BeatmapKey, Characteristic, Difficulty, GameplayType};
+
 
 pub fn install() {
     install!(set_content, handle_characteristic_selected,);
@@ -29,21 +29,26 @@ pub fn install() {
 
 /// Only custom levels carry the `Info.dat` details, so the library answers
 /// for the C++'s cast to `CustomBeatmapLevel`.
-fn custom_level(level: Gc<BeatmapLevel>) -> Option<(std::path::PathBuf, Level)> {
-    let level = level.as_ref()?;
+fn custom_level(level: NonNullGc<BeatmapLevel>) -> Option<(std::path::PathBuf, Level)> {
     if !Il2CppClass::find("SongCore::SongLoader", "CustomBeatmapLevel")
         .is_some_and(|custom| custom.is_assignable_from(level.class()))
     {
         return None;
     }
-    songs::by_id_located(&read_or_empty(level.levelID))
+    // SongCore gives every level it creates an id.
+    songs::by_id_located(&level.levelID.to_string_lossy())
 }
 
 /// The view's key. `types::BeatmapKey` mirrors `bs_cordl`'s with the enums as
 /// plain integers, which is what the game's values are.
 fn beatmap_key(view: &StandardLevelDetailView) -> BeatmapKey {
-    // SAFETY: the mirror has the same fields, in order, all ints and pointers.
-    unsafe { std::ptr::read(&view._beatmapKey_k__BackingField as *const _ as *const BeatmapKey) }
+    let key = &view._beatmapKey_k__BackingField;
+    BeatmapKey {
+        characteristic: Characteristic(key.characteristic as i32),
+        difficulty: Difficulty(key.difficulty as i32),
+        level_id: key.levelId,
+        gameplay_type: GameplayType(key.gameplayType as i32),
+    }
 }
 
 #[hook("", "StandardLevelDetailView", "SetContent")]
@@ -65,11 +70,15 @@ fn set_content(
         default_characteristic,
         player_data,
     );
-    let Some((path, custom)) = custom_level(level) else {
+    let Some((path, custom)) = level.as_nonnull().and_then(custom_level) else {
         return;
     };
-    set_characteristic_labels(this._beatmapCharacteristicSegmentedControlController, &path, &custom);
-    set_difficulty_labels(this._beatmapDifficultySegmentedControlController, &custom, &beatmap_key(this));
+    if let Some(control) = this._beatmapCharacteristicSegmentedControlController.as_nonnull() {
+        set_characteristic_labels(control, &path, &custom);
+    }
+    if let Some(control) = this._beatmapDifficultySegmentedControlController.as_nonnull() {
+        set_difficulty_labels(control, &custom, &beatmap_key(this));
+    }
 }
 
 /// After a characteristic is selected, the difficulty labels are set again.
@@ -84,31 +93,42 @@ fn handle_characteristic_selected(
     characteristic: Characteristic,
 ) {
     handle_characteristic_selected.original(this, controller, characteristic);
-    let Some((_, custom)) = custom_level(this._beatmapLevel) else {
+    let Some((_, custom)) = this._beatmapLevel.as_nonnull().and_then(custom_level) else {
         return;
     };
-    set_difficulty_labels(this._beatmapDifficultySegmentedControlController, &custom, &beatmap_key(this));
+    if let Some(control) = this._beatmapDifficultySegmentedControlController.as_nonnull() {
+        set_difficulty_labels(control, &custom, &beatmap_key(this));
+    }
 }
 
 fn set_characteristic_labels(
-    mut control: Gc<BeatmapCharacteristicSegmentedControlController>,
+    control: NonNullGc<BeatmapCharacteristicSegmentedControlController>,
     level_path: &Path,
     level: &Level,
 ) {
     let Some(details) = level.object.details.as_ref() else {
         return;
     };
-    let Some(control) = control.as_mut() else {
+    let Some(mut segmented) = control._segmentedControl.as_nonnull() else {
         return;
     };
-    let available = list_items(reinterpret::<_, List_1<Characteristic>>(
-        control._currentlyAvailableBeatmapCharacteristics,
-    ));
+    // The same C# list, with the enum as a plain integer.
+    let available = match control
+        ._currentlyAvailableBeatmapCharacteristics
+        .cast::<List_1<Characteristic>>()
+    {
+        Ok(list) => list.as_nonnull(),
+        Err(error) => return error!("Unexpected characteristic list: {error}"),
+    };
+    let Some(available) = available else {
+        return;
+    };
+    let available = &available._items.as_slice()[..available._size as usize];
     let mut success = !available.is_empty();
-    let selected = control._segmentedControl.as_ref().map_or(0, |control| control._selectedCellNumber);
+    let selected = segmented._selectedCellNumber;
     let mut items: Vec<Gc<IconSegmentedControl_DataItem>> = Vec::new();
 
-    for characteristic in available {
+    for &characteristic in available {
         let Some(info) = characteristics::by_characteristic(characteristic) else {
             success = false;
             break;
@@ -122,7 +142,7 @@ fn set_characteristic_labels(
             .characteristic_label
             .as_deref()
             .unwrap_or(&characteristic.characteristic_name);
-        let mut icon = info.icon.map(|icon| icon.as_weak()).unwrap_or_default();
+        let mut icon = info.icon.map(|icon| icon.as_gc()).unwrap_or_default();
         if let Some(file) = characteristic
             .characteristic_icon_image_file_name
             .as_deref()
@@ -137,7 +157,7 @@ fn set_characteristic_labels(
                 icon = loaded;
             }
         }
-        match IconSegmentedControl_DataItem::New(icon, string(label), true) {
+        match IconSegmentedControl_DataItem::New(icon, Il2CppString::new(label), true) {
             Ok(item) => items.push(item),
             Err(error) => {
                 error!("IconSegmentedControl.DataItem failed: {error:?}");
@@ -150,10 +170,6 @@ fn set_characteristic_labels(
     if !success {
         return;
     }
-    let mut segmented = control._segmentedControl;
-    let Some(segmented) = segmented.as_mut() else {
-        return;
-    };
     if let Err(error) = segmented.SetData(Il2CppArray::new(items)) {
         error!("IconSegmentedControl.SetData threw: {error:?}");
         return;
@@ -162,42 +178,48 @@ fn set_characteristic_labels(
 }
 
 fn set_difficulty_labels(
-    mut control: Gc<BeatmapDifficultySegmentedControlController>,
+    control: NonNullGc<BeatmapDifficultySegmentedControlController>,
     level: &Level,
     key: &BeatmapKey,
 ) {
     let Some(details) = level.object.details.as_ref() else {
         return;
     };
-    let Some(control) = control.as_mut() else {
+    let Some(mut segmented) = control._difficultySegmentedControl.as_nonnull() else {
         return;
     };
     let Some(info) = characteristics::by_characteristic(key.characteristic) else {
         error!("Characteristics are uninitialized, cannot set custom difficulty labels");
         return;
     };
-    let difficulties = list_items(reinterpret::<_, List_1<Difficulty>>(control._difficulties));
+    // The same C# list, with the enum as a plain integer.
+    let difficulties = match control._difficulties.cast::<List_1<Difficulty>>() {
+        Ok(list) => list.as_nonnull(),
+        Err(error) => return error!("Unexpected difficulty list: {error}"),
+    };
+    let Some(difficulties) = difficulties else {
+        return;
+    };
+    let difficulties = &difficulties._items.as_slice()[..difficulties._size as usize];
     let mut success = !difficulties.is_empty();
-    let selected = control
-        ._difficultySegmentedControl
-        .as_ref()
-        .map_or(0, |control| control._selectedCellNumber);
-    let Ok(mut labels) = List_1::<Gc<Il2CppString>>::New_0() else {
+    let selected = segmented._selectedCellNumber;
+    let Some(mut labels) = List_1::<Gc<Il2CppString>>::New_0()
+        .ok()
+        .and_then(|labels| labels.as_nonnull())
+    else {
         return;
     };
 
-    for difficulty in difficulties {
+    for &difficulty in difficulties {
         let Some(level_difficulty) = details.difficulty(&info.serialized_name, difficulty.0) else {
             success = false;
             break;
         };
         let label = match level_difficulty.custom_diff_label.as_deref() {
-            Some(label) if !label.is_empty() => string(label),
+            Some(label) if !label.is_empty() => Il2CppString::new(label),
             _ => difficulty_name(difficulty),
         };
-        if let Some(labels) = labels.as_mut()
-            && let Err(error) = labels.Add(label)
-        {
+        if let Err(error) = labels.Add(label) {
             error!("Adding a label threw: {error:?}");
             success = false;
             break;
@@ -207,19 +229,17 @@ fn set_difficulty_labels(
     if !success {
         return;
     }
-    let mut segmented = control._difficultySegmentedControl;
-    let Some(segmented) = segmented.as_mut() else {
-        return;
-    };
-    let texts: Gc<IReadOnlyList_1<Gc<Il2CppString>>> = reinterpret(labels);
-    if let Err(error) = segmented.SetTexts(texts, Gc::null()) {
+    if let Err(error) = segmented.SetTexts(labels.as_gc().type_cast(), Gc::null()) {
         error!("TextSegmentedControl.SetTexts threw: {error:?}");
         return;
     }
     let _ = segmented.SelectCellWithNumber(selected);
 }
 
-/// The difficulty's game name, `BeatmapDifficultyMethods.Name`.
+/// The difficulty's game name, or null when the game does not declare it.
 fn difficulty_name(difficulty: Difficulty) -> Gc<Il2CppString> {
-    call_static("", "BeatmapDifficultyMethods", "Name", (difficulty,)).unwrap_or_default()
+    difficulty
+        .declared()
+        .and_then(|difficulty| BeatmapDifficultyMethods::Name(difficulty).ok())
+        .unwrap_or_default()
 }

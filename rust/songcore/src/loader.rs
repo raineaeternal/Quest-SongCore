@@ -16,7 +16,9 @@ use bs_cordl::BeatmapLevelSaveDataVersion4::{
     AudioSaveData, BeatmapLevelSaveData, BeatmapLevelSaveData_ColorScheme,
     BeatmapLevelSaveData_DifficultyBeatmap,
 };
-use bs_cordl::BeatmapSaveDataVersion3::BeatmapSaveData as BeatmapSaveDataV3;
+use bs_cordl::BeatmapSaveDataVersion3::{
+    BeatmapSaveData as BeatmapSaveDataV3, BpmChangeEventData,
+};
 use bs_cordl::BeatmapSaveDataVersion4::{BeatmapSaveData as BeatmapSaveDataV4, LightshowSaveData};
 use bs_cordl::GlobalNamespace::{
     AudioClipAsyncLoader, BeatmapBasicData, BeatmapCharacteristic, BeatmapDifficulty,
@@ -25,7 +27,8 @@ use bs_cordl::GlobalNamespace::{
     FileSystemPreviewMediaData, GameplayType, PlayerSaveData_ColorScheme, SpriteAsyncLoader,
     StandardLevelInfoSaveData, StandardLevelInfoSaveData_DifficultyBeatmap,
 };
-use bs_cordl::System::Collections::Generic::Dictionary_2;
+use bs_cordl::Newtonsoft::Json::JsonConvert;
+use bs_cordl::System::Collections::Generic::{Dictionary_2, IReadOnlyList_1};
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
 use bs_cordl::UnityEngine::{Color, JsonUtility};
 use log::{error, warn};
@@ -46,7 +49,7 @@ use crate::bridge::{
 };
 use crate::characteristics;
 use crate::config::CONFIG;
-use crate::utils::{Class, ExceptionText, Strings, call_static, cast};
+use crate::utils::{Class, ExceptionText, Strings};
 
 const CACHE_FILE: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
@@ -152,6 +155,7 @@ pub struct BasicDataKey {
 
 type GameDifficultyKey = ValueTuple_2<BeatmapCharacteristic, BeatmapDifficulty>;
 type GameBasicDataKey = ValueTuple_3<GameplayType, BeatmapCharacteristic, BeatmapDifficulty>;
+type GameBeatmaps = Dictionary_2<GameDifficultyKey, Gc<FileDifficultyBeatmap>>;
 
 // SAFETY: a C# enum is its underlying `int`, and the tuples have these fields
 // in this order.
@@ -292,13 +296,15 @@ fn read_info(source: &BeatmapSource) -> Result<String> {
     read(source, source.get_info_dat_name().context("no info.dat")?)
 }
 
+#[deprecated(note = "use serde or song_load_rs")]
 fn from_json<T: Class>(json: &str) -> Result<NonNullGc<T>>
 where
     Gc<T>: Argument + Returned,
 {
+    // TODO: Move this to serde
     let parsed =
         JsonUtility::FromJson_Il2CppString0::<Gc<T>>(Il2CppString::new(json)).exception_text()?;
-    parsed.ensure_nonnull().context("parsed JSON")
+    parsed.as_nonnull().context("parsed JSON")
 }
 
 /// Parses a V2 or V3 Info.dat into a `CustomLevelInfoSaveDataV2`.
@@ -312,19 +318,8 @@ fn parse_v3(info: &str) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
 /// Parses a V4 Info.dat into a `CustomBeatmapLevelSaveDataV4`.
 fn parse_v4(info: &str) -> Result<NonNullGc<BeatmapLevelSaveData>> {
     let json = Il2CppString::new(info);
-    // `JsonConvert.DeserializeObject(string, Type)`, by name: bs_cordl's
-    // `JsonConvert` feature alone pulls in about 200 Newtonsoft types.
-    let ty = <BeatmapLevelSaveData as quest_hook::libil2cpp::Type>::class()
-        .ty()
-        .reflection_object();
-    let data: Gc<quest_hook::libil2cpp::Il2CppObject> = call_static(
-        "Newtonsoft.Json",
-        "JsonConvert",
-        "DeserializeObject",
-        (json, Gc::from(ty as *const _)),
-    )
-    .context("JsonConvert.DeserializeObject failed")?;
-    let data: Gc<BeatmapLevelSaveData> = cast(data);
+    let data = JsonConvert::DeserializeObject_Il2CppString3::<Gc<BeatmapLevelSaveData>>(json)
+        .exception_text()?;
     ensure!(!data.is_null(), "save data is null");
     NonNullGc::new(unsafe { sc_custom_save_data_v4(data, json) }).context("custom save data is null")
 }
@@ -381,7 +376,10 @@ fn length_v3(source: &BeatmapSource, data: &StandardLevelInfoSaveData) -> Result
             .fold(last_beat, f32::max);
     }
 
-    let tempo_changes = Gc::new(map.bpmEvents.clone().get_pointer_mut().cast());
+    let tempo_changes: Gc<IReadOnlyList_1<Gc<BpmChangeEventData>>> = map
+        .bpmEvents
+        .cast()
+        .context("bpmEvents is not an IReadOnlyList")?;
     let mut tempo =
         BpmTimeProcessor::New_f32_IReadOnlyList_1_1(data._beatsPerMinute, tempo_changes)
             .exception_text()?;
@@ -684,12 +682,13 @@ impl Difficulties<'_> {
             bail!("no usable difficulties");
         }
         let audio_data = audio_data.map_or_else(PathBuf::new, |name| self.folder.join(name));
+        // The same C# class, spelled with the game's key.
+        let beatmaps: Gc<GameBeatmaps> = self.beatmaps.cast().context("beatmap dictionary")?;
         FileSystemBeatmapLevelData::New(
             Il2CppString::new(id),
             Il2CppString::new(self.folder.join(song).to_string_lossy()),
             Il2CppString::new(audio_data.to_string_lossy()),
-            // The same C# class, spelled with the game's key.
-            Gc::new(self.beatmaps.get_pointer_mut().cast()),
+            beatmaps,
         )
         .exception_text()
     }

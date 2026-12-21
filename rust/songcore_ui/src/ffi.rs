@@ -335,12 +335,12 @@ type SongSink = extern "C" fn(context: *mut c_void, level: Gc<BeatmapLevel>, wip
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
     for level in songs::all() {
-        sink(context, level.object.object.as_weak(), level.wip);
+        sink(context, level.object.object.as_gc(), level.wip);
     }
 }
 
 fn object(level: Option<Level>) -> Gc<BeatmapLevel> {
-    level.map_or(Gc::null(), |level| level.object.object.as_weak())
+    level.map_or(Gc::null(), |level| level.object.object.as_gc())
 }
 
 /// # Safety
