@@ -10,7 +10,6 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::iter;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
 use std::thread;
 use std::time::Instant;
@@ -111,12 +110,12 @@ pub static CUSTOM_LEVEL_PACKS_REFRESHED: Event<Repository> = Event::new();
 pub static SONG_WILL_BE_DELETED: Event<(PathBuf, Level)> = Event::new();
 pub static SONG_DELETED: Event<()> = Event::new();
 
-/// Whether the most recent refresh has yet to publish. What
-/// `songcore_are_songs_refreshing` reads, since a refresh may start in C++.
-static REFRESHING: AtomicBool = AtomicBool::new(false);
-
+/// Whether a refresh is running or queued, whichever language started it.
 pub fn are_songs_refreshing() -> bool {
-    REFRESHING.load(Ordering::Relaxed)
+    REFRESHES
+        .lock()
+        .expect("the queue lock is never poisoned")
+        .running()
 }
 
 /// Runs when the work is done, on the thread that did it.
@@ -162,26 +161,13 @@ pub fn host(host: Host) {
 /// refresh is running, this queues another.
 pub fn refresh(host: Host, full: bool, done: Done) {
     crate::songs::host(host.clone());
-    REFRESHING.store(true, Ordering::Relaxed);
-    let done = move || {
-        REFRESHING.store(are_songs_refreshing_again(), Ordering::Relaxed);
-        done();
-    };
     let refresh = REFRESHES
         .lock()
         .expect("the queue lock is never poisoned")
-        .request(full, host, Box::new(done));
+        .request(full, host, done);
     if let Some(refresh) = refresh {
         spawn_attached(move || run(refresh));
     }
-}
-
-/// Whether a refresh is still queued behind the one finishing.
-fn are_songs_refreshing_again() -> bool {
-    REFRESHES
-        .lock()
-        .expect("the queue lock is never poisoned")
-        .running()
 }
 
 /// Refreshes the remembered `RuntimeSongLoader`'s levels.
@@ -272,24 +258,20 @@ pub fn by_path_located(path: &Path) -> Option<(PathBuf, Level)> {
 
 /// As [`by_id`], with the path the level was loaded from.
 pub fn by_id_located(id: &str) -> Option<(PathBuf, Level)> {
-    by_path_located(
-        LIBRARY
-            .read()
-            .expect("the library lock is never poisoned")
-            .ids()
-            .get(&id.to_ascii_lowercase())?,
-    )
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    let path = library.ids().get(&id.to_ascii_lowercase())?;
+    library
+        .by_path(path)
+        .map(|(loaded, level)| (loaded.to_owned(), level.clone()))
 }
 
 /// As [`by_hash`], with the path the level was loaded from.
 pub fn by_hash_located(hash: &str) -> Option<(PathBuf, Level)> {
-    by_path_located(
-        LIBRARY
-            .read()
-            .expect("the library lock is never poisoned")
-            .hashes()
-            .get(&hash.to_ascii_lowercase())?,
-    )
+    let library = LIBRARY.read().expect("the library lock is never poisoned");
+    let path = library.hashes().get(&hash.to_ascii_lowercase())?;
+    library
+        .by_path(path)
+        .map(|(loaded, level)| (loaded.to_owned(), level.clone()))
 }
 
 /// The `RuntimeSongLoader` of the last host, for the queries that C++
