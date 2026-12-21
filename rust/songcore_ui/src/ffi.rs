@@ -305,11 +305,16 @@ pub unsafe extern "C" fn songcore_rs_songs_refresh(
     done: DoneCallback,
     context: *mut c_void,
 ) {
+    let done = unsafe { on_done(done, context) };
+    let Some(owner) = owner.as_nonnull() else {
+        error!("Cannot refresh songs, the song loader is null");
+        return done();
+    };
     let host = Host {
         owner: SafePtr::new(owner),
         loader: unsafe { *loader },
     };
-    songs::refresh(host, full, unsafe { on_done(done, context) });
+    songs::refresh(host, full, done);
 }
 
 /// # Safety
@@ -322,7 +327,12 @@ pub unsafe extern "C" fn songcore_rs_song_delete(
     context: *mut c_void,
 ) {
     let path = unsafe { self::path(path) }.to_owned();
-    songs::delete(SafePtr::new(owner), path, unsafe { on_done(done, context) });
+    let done = unsafe { on_done(done, context) };
+    let Some(owner) = owner.as_nonnull() else {
+        error!("Cannot delete {}, the song loader is null", path.display());
+        return done();
+    };
+    songs::delete(SafePtr::new(owner), path, done);
 }
 
 #[unsafe(no_mangle)]
