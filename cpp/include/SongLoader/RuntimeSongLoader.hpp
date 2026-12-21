@@ -197,7 +197,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         /// @return string view to the hash, or the entire levelid if not a custom level
         static std::u16string_view GetHashFromLevelID(std::u16string_view levelid);
     private:
-        // Rust finds, loads and deletes the levels, see rust/songcore/src/songs.rs.
+        // Rust finds, loads and deletes the levels, see rust/songcore/src/songs.
         // The functions above read these fields inline, in mods that are already built,
         // so the fields up to _allLoadedLevels must keep their order and types.
         friend struct RuntimeSongLoaderBridge;

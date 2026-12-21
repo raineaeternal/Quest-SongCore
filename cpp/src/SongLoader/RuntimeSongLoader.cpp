@@ -1,4 +1,4 @@
-// The C++ side of rust/songcore/src/songs.rs, which finds, loads, deletes and
+// The C++ side of rust/songcore/src/songs, which finds, loads, deletes and
 // looks up the levels and runs the public events. This has the Zenject object,
 // the level packs, and the copies the game and the C++ getters read.
 
