@@ -10,11 +10,10 @@
 //! TODO: while `loader.rs` still names the game's enums through `bs_cordl`,
 //! some of these mirror only what the C++ hooks ported on `dev/rust-interop`
 //! will need, so rustc would call them dead. They go with that TODO.
-#![allow(dead_code)]
 
-use quest_hook::libil2cpp::{
-    GenericCache, Gc, Il2CppClass, Il2CppString, unsafe_impl_value_type,
-};
+use bs_cordl::GlobalNamespace::{BeatmapCharacteristic, BeatmapDifficulty};
+use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
+use quest_hook::libil2cpp::{Gc, Il2CppString, Type, unsafe_impl_value_type};
 
 macro_rules! int_enum {
     ($name:ident => $namespace:literal . $class:literal) => {
@@ -28,10 +27,6 @@ macro_rules! int_enum {
 int_enum!(Characteristic => "" . "BeatmapCharacteristic");
 int_enum!(Difficulty => "" . "BeatmapDifficulty");
 int_enum!(GameplayType => "" . "GameplayType");
-// Custom maps place notes on layers past the declared ones.
-int_enum!(NoteLineLayer => "" . "NoteLineLayer");
-// Flags, so any combination of bits is valid.
-int_enum!(HideFlags => "UnityEngine" . "HideFlags");
 
 /// `BeatmapDifficultyMask`, a `byte` of flags.
 #[repr(transparent)]
@@ -39,8 +34,34 @@ int_enum!(HideFlags => "UnityEngine" . "HideFlags");
 pub struct DifficultyMask(pub u8);
 unsafe_impl_value_type!(in quest_hook::libil2cpp for DifficultyMask => "" . "BeatmapDifficultyMask");
 
-impl HideFlags {
-    pub const DONT_UNLOAD_UNUSED_ASSET: i32 = 32;
+impl Characteristic {
+    /// The game's own enum, for `bs_cordl` calls. `None` for a value the game
+    /// does not declare, which that enum cannot hold.
+    pub fn declared(self) -> Option<BeatmapCharacteristic> {
+        Some(match self.0 {
+            0 => BeatmapCharacteristic::Standard,
+            1 => BeatmapCharacteristic::OneSaber,
+            2 => BeatmapCharacteristic::Legacy,
+            3 => BeatmapCharacteristic::NoArrows,
+            4 => BeatmapCharacteristic::Degree360,
+            5 => BeatmapCharacteristic::Degree90,
+            _ => return None,
+        })
+    }
+}
+
+impl Difficulty {
+    /// See [`Characteristic::declared`].
+    pub fn declared(self) -> Option<BeatmapDifficulty> {
+        Some(match self.0 {
+            0 => BeatmapDifficulty::Easy,
+            1 => BeatmapDifficulty::Normal,
+            2 => BeatmapDifficulty::Hard,
+            3 => BeatmapDifficulty::Expert,
+            4 => BeatmapDifficulty::ExpertPlus,
+            _ => return None,
+        })
+    }
 }
 
 impl GameplayType {
@@ -67,17 +88,6 @@ impl BeatmapKey {
     }
 }
 
-fn value_tuple<G: quest_hook::libil2cpp::Generics + 'static>(
-    cache: &'static GenericCache<Il2CppClass>,
-    name: &str,
-) -> &'static Il2CppClass {
-    cache.get::<G>(|| {
-        Il2CppClass::find("System", name)
-            .and_then(|class| class.make_generic::<G>().ok().flatten())
-            .unwrap_or_else(|| panic!("System.{name} could not be instantiated"))
-    })
-}
-
 /// `ValueTuple<BeatmapCharacteristic, BeatmapDifficulty>`.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -86,8 +96,7 @@ pub struct CharacteristicDifficulty {
     pub difficulty: Difficulty,
 }
 unsafe_impl_value_type!(in quest_hook::libil2cpp for CharacteristicDifficulty => "System" . "ValueTuple`2" {
-    static CLASS: GenericCache<Il2CppClass> = GenericCache::new();
-    value_tuple::<(Characteristic, Difficulty)>(&CLASS, "ValueTuple`2")
+    <ValueTuple_2<Characteristic, Difficulty> as Type>::class()
 });
 
 /// `ValueTuple<GameplayType, BeatmapCharacteristic, BeatmapDifficulty>`, the
@@ -100,13 +109,6 @@ pub struct BasicDataKey {
     pub difficulty: Difficulty,
 }
 unsafe_impl_value_type!(in quest_hook::libil2cpp for BasicDataKey => "System" . "ValueTuple`3" {
-    static CLASS: GenericCache<Il2CppClass> = GenericCache::new();
-    value_tuple::<(GameplayType, Characteristic, Difficulty)>(&CLASS, "ValueTuple`3")
+    <ValueTuple_3<GameplayType, Characteristic, Difficulty> as Type>::class()
 });
 
-/// Reinterprets a pointer to a generic instance over a mirror type as the
-/// `bs_cordl` instance over the enum it mirrors. Both name the same il2cpp
-/// class; only Rust's view of the elements differs.
-pub fn reinterpret<T, U>(object: Gc<T>) -> Gc<U> {
-    Gc::new(object.get_pointer().cast_mut().cast())
-}

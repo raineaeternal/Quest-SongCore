@@ -453,7 +453,7 @@ pub unsafe extern "C" fn songcore_level_beatmap_level(
     level: *const LevelHandle,
 ) -> *mut songcore_beatmap_level {
     unsafe { level_ref(level) }
-        .map_or(std::ptr::null_mut(), |level| object(level.level.object.object.as_weak()))
+        .map_or(std::ptr::null_mut(), |level| object(level.level.object.object.as_gc()))
 }
 
 /// The level's `FileSystemBeatmapLevelData`, over its unpacked files.
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn songcore_level_beatmap_level_data(
 ) -> *mut songcore_beatmap_level_data {
     unsafe { level_ref(level) }.map_or(std::ptr::null_mut(), |level| {
         // SAFETY: the level's object lives as long as the handle.
-        object(unsafe { bridge::sc_custom_level_data(level.level.object.object.as_weak()) })
+        object(unsafe { bridge::sc_custom_level_data(level.level.object.object.as_gc()) })
     })
 }
 

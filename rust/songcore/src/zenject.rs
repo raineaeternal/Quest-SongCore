@@ -13,9 +13,9 @@ use anyhow::{Context, Result};
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::Zenjector;
 use log::error;
-use quest_hook::libil2cpp::{Il2CppClass, NonNullGc};
+use quest_hook::libil2cpp::{Gc, Il2CppClass, NonNullGc};
 
-use crate::utils::{ExceptionText, cast};
+use crate::utils::ExceptionText;
 
 pub use lapiz_rs::Location;
 
@@ -90,13 +90,15 @@ fn try_bind(mut container: Container, service: Service) -> Result<()> {
     let (namespace, name) = service.class_name();
     let class = Il2CppClass::find(namespace, name)
         .with_context(|| format!("{namespace}.{name} is not registered"))?;
-    let ty = cast(NonNullGc::from(class.ty().reflection_object()).into());
-
+    let ty: Gc<bs_cordl::System::Type> = Gc::new(class.ty().reflection_object()).cast()?;
 
     container
-        .BindInterfacesAndSelfTo_Type1(ty).exception_text()?
-        .AsSingle().exception_text()?
-        .NonLazy().exception_text()?;
+        .BindInterfacesAndSelfTo_Type1(ty)
+        .exception_text()?
+        .AsSingle()
+        .exception_text()?
+        .NonLazy()
+        .exception_text()?;
 
     Ok(())
 }

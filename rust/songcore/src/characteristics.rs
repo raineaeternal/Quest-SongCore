@@ -4,18 +4,18 @@
 //! collection in step, while `registry` owns what mods register. Level loading
 //! and the hooks read the lists here instead of calling `sc_characteristic`.
 
-use log::error;
+use log::{error, warn};
 use std::sync::Mutex;
 
-use bs_cordl::GlobalNamespace::{AppStaticSettingsSO, BeatmapCharacteristicCollection};
-use bs_cordl::System::Collections::Generic::List_1;
-use bs_cordl::UnityEngine::Sprite;
-use quest_hook::libil2cpp::{Gc, SafePtr};
+use bs_cordl::GlobalNamespace::{
+    AppStaticSettingsSO, BeatmapCharacteristic, BeatmapCharacteristicCollection,
+};
+use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
 
 use crate::event::Event;
 use crate::registry::{self, CharacteristicInfo, EventKind};
 use crate::types::Characteristic;
-use crate::utils::{call, object, string};
+use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr};
 
 struct Service {
     collection: SafePtr<BeatmapCharacteristicCollection>,
@@ -31,31 +31,33 @@ static SERVICE: Mutex<Option<Service>> = Mutex::new(None);
 pub static UPDATED: Event<(CharacteristicInfo, EventKind)> = Event::new();
 
 fn game_list(
-    collection: &mut BeatmapCharacteristicCollection,
-    list: Gc<quest_hook::libil2cpp::Il2CppObject>,
+    mut collection: NonNullGc<BeatmapCharacteristicCollection>,
+    list: Gc<IReadOnlyList_1<BeatmapCharacteristic>>,
     what: &str,
 ) -> Vec<CharacteristicInfo> {
-    let list: Gc<List_1<Characteristic>> = crate::types::reinterpret(list);
-    let Some(list) = list.as_ref() else {
+    // The same C# list, with the enum as a plain integer.
+    let list = match list.cast::<List_1<Characteristic>>() {
+        Ok(list) => list.as_nonnull(),
+        Err(error) => {
+            error!("{what}: {error}");
+            return Vec::new();
+        }
+    };
+    let Some(list) = list else {
         error!("{what} is null!");
         return Vec::new();
     };
-    let Some(items) = list._items.as_ref() else {
-        return Vec::new();
-    };
-    let collection = object(collection);
-    items
-        .as_slice()
+    list._items.as_slice()[..list._size as usize]
         .iter()
-        .take(list._size.max(0) as usize)
-        .map(|&characteristic| {
-            let icon: Gc<Sprite> = call(
-                collection,
-                "GetBeatmapCharacteristicIcon",
-                (characteristic,),
-            )
-            .unwrap_or_default();
-            CharacteristicInfo::from_game(characteristic, icon)
+        .filter_map(|characteristic| {
+            let Some(characteristic) = characteristic.declared() else {
+                warn!("{what} has an unknown characteristic: {}", characteristic.0);
+                return None;
+            };
+            let icon = collection
+                .GetBeatmapCharacteristicIcon(characteristic)
+                .unwrap_or_default();
+            Some(CharacteristicInfo::from_game(characteristic, icon))
         })
         .collect()
 }
@@ -64,17 +66,18 @@ fn game_list(
 /// objects. A soft restart builds a new `LevelLoader` and a new collection,
 /// so this replaces the previous service.
 pub fn initialize(collection: Gc<BeatmapCharacteristicCollection>, settings: Gc<AppStaticSettingsSO>) {
-    let mut collection_ref = collection;
-    let Some(collection_mut) = collection_ref.as_mut() else {
+    let Some(collection) = collection.as_nonnull() else {
         error!("BeatmapCharacteristicCollection is null!");
         return;
     };
-    let enabled_list = crate::types::reinterpret(collection_mut.beatmapCharacteristics);
-    let disabled_list = crate::types::reinterpret(collection_mut.disabledBeatmapCharacteristics);
-    let enabled = game_list(collection_mut, enabled_list, "BeatmapCharacteristicCollection");
+    let enabled = game_list(
+        collection,
+        collection.beatmapCharacteristics,
+        "BeatmapCharacteristicCollection",
+    );
     let disabled = game_list(
-        collection_mut,
-        disabled_list,
+        collection,
+        collection.disabledBeatmapCharacteristics,
         "Disabled BeatmapCharacteristicCollection",
     );
     let enable_360_degree_levels = settings
@@ -146,7 +149,7 @@ fn add(info: CharacteristicInfo) {
     let so = info.so();
     if !so.is_null()
         && let Some(map) = service.collection._beatmapCharacteristicsBySerializedName.as_mut()
-        && let Err(error) = map.Add(string(name), so) {
+        && let Err(error) = map.Add(Il2CppString::new(name), so) {
             error!("Failed to add characteristic {name} to the collection: {error:?}");
         }
     service.enabled.push(info);
@@ -170,7 +173,7 @@ fn remove(info: &CharacteristicInfo) {
         if service.enabled[index].characteristic_so.is_some()
             && let Some(map) = service.collection._beatmapCharacteristicsBySerializedName.as_mut()
         {
-            let _ = map.Remove_TKey0(string(name));
+            let _ = map.Remove_TKey0(Il2CppString::new(name));
         }
         service.enabled.remove(index);
     }

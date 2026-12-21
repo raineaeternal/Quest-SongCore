@@ -32,7 +32,7 @@ const CUSTOM_PREFIX: &str = "custom_level_";
 /// The game object of the level with this id. Null if there is none.
 fn level_object(id: &str) -> Gc<BeatmapLevel> {
     songs::by_id(id)
-        .map(|level| level.object.object.as_weak())
+        .map(|level| level.object.object.as_gc())
         .unwrap_or_default()
 }
 
