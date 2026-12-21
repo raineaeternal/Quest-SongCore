@@ -48,7 +48,7 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
     if !obstacles_on && !environment_on && !notes_on {
         return base;
     }
-    let Some(custom) = songs::by_id(&key.level_id()) else {
+    let Some((_, custom)) = songs::by_id(&key.level_id()) else {
         return base;
     };
     let Some(info) = characteristics::by_characteristic(key.characteristic) else {

@@ -66,7 +66,7 @@ pub unsafe fn select(
     if is_custom {
         selected.is_wip = level_id.ends_with(" WIP");
         selected.hash = library::hash_from_level_id(&level_id).to_owned();
-        selected.custom_level = songs::by_id_located(&level_id);
+        selected.custom_level = songs::by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.
         if let Some(name) = characteristics::by_characteristic(key.characteristic)

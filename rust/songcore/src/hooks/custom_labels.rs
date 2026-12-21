@@ -36,7 +36,7 @@ fn custom_level(level: NonNullGc<BeatmapLevel>) -> Option<(std::path::PathBuf, L
         return None;
     }
     // SongCore gives every level it creates an id.
-    songs::by_id_located(&level.levelID.to_string_lossy())
+    songs::by_id(&level.levelID.to_string_lossy())
 }
 
 /// The view's key. `types::BeatmapKey` mirrors `bs_cordl`'s with the enums as

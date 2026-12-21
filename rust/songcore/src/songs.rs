@@ -10,7 +10,9 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::iter;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
+use std::sync::{
+    Arc, Condvar, LazyLock, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard,
+};
 use std::thread;
 use std::time::Instant;
 
@@ -23,8 +25,8 @@ use song_load_rs::library::{self, Skipped, find_levels};
 use song_load_rs::refresh::{Refresh, RefreshQueue};
 
 use crate::bridge::{
-    CSong, sc_song_deleted, sc_song_loaded, sc_song_will_be_deleted, sc_songs_found,
-    sc_songs_loaded, sc_songs_will_refresh,
+    CSong, sc_refresh_level_packs, sc_song_deleted, sc_song_loaded, sc_song_will_be_deleted,
+    sc_songs_found, sc_songs_loaded, sc_songs_will_refresh,
 };
 use crate::config::CONFIG;
 use crate::event::Event;
@@ -47,6 +49,8 @@ pub struct Loaded {
 
 pub type LevelObject = Arc<Loaded>;
 pub type Level = library::Level<LevelObject>;
+/// A level and the path it was loaded from.
+pub type Located = (PathBuf, Level);
 
 /// The hash in a level's ID, empty for a level without one.
 pub fn hash(level: &Level) -> &str {
@@ -80,20 +84,38 @@ pub type Done = Box<dyn FnOnce() + Send>;
 pub struct Completion(Arc<(Mutex<bool>, Condvar)>);
 
 impl Completion {
+    /// Runs `start` with the last `RuntimeSongLoader` and what it has to call
+    /// when done. Without one, there is nothing to wait for.
+    fn of(work: &str, start: impl FnOnce(Host, Done)) -> Self {
+        let Some(host) = last_host() else {
+            warn!("Cannot {work}, no song loader has started yet");
+            return Self::done();
+        };
+        let completion = Self::default();
+        let finished = completion.clone();
+        start(host, Box::new(move || finished.finish()));
+        completion
+    }
+
+    fn lock(&self) -> MutexGuard<'_, bool> {
+        self.0.0.lock().expect("the completion lock is never poisoned")
+    }
+
     fn finish(&self) {
-        *self.0.0.lock().expect("the completion lock is never poisoned") = true;
+        *self.lock() = true;
         self.0.1.notify_all();
     }
 
     pub fn is_done(&self) -> bool {
-        *self.0.0.lock().expect("the completion lock is never poisoned")
+        *self.lock()
     }
 
     pub fn wait(&self) {
-        let mut done = self.0.0.lock().expect("the completion lock is never poisoned");
-        while !*done {
-            done = self.0.1.wait(done).expect("the completion lock is never poisoned");
-        }
+        let _done = self
+            .0
+            .1
+            .wait_while(self.lock(), |done| !*done)
+            .expect("the completion lock is never poisoned");
     }
 
     pub fn done() -> Self {
@@ -104,22 +126,12 @@ impl Completion {
 }
 
 pub static SONGS_WILL_REFRESH: Event<()> = Event::new();
-pub static SONGS_LOADED: Event<Vec<(PathBuf, Level)>> = Event::new();
+pub static SONGS_LOADED: Event<Vec<Located>> = Event::new();
 pub static CUSTOM_LEVEL_PACKS_WILL_REFRESH: Event<Repository> = Event::new();
 pub static CUSTOM_LEVEL_PACKS_REFRESHED: Event<Repository> = Event::new();
-pub static SONG_WILL_BE_DELETED: Event<(PathBuf, Level)> = Event::new();
+pub static SONG_WILL_BE_DELETED: Event<Located> = Event::new();
 pub static SONG_DELETED: Event<()> = Event::new();
 
-/// Whether a refresh is running or queued, whichever language started it.
-pub fn are_songs_refreshing() -> bool {
-    REFRESHES
-        .lock()
-        .expect("the queue lock is never poisoned")
-        .running()
-}
-
-/// Runs when the work is done, on the thread that did it.
-///
 /// The C++ `SongCore.SongLoader.RuntimeSongLoader`. Rust never reads it;
 /// an owner is only ever handed back to C++, and bs_cordl has nothing to say
 /// about a class the mod itself makes.
@@ -131,19 +143,11 @@ unsafe_impl_reference_type!(in quest_hook::libil2cpp for RuntimeSongLoader.objec
     SongCore.SongLoader.RuntimeSongLoader);
 
 /// The running game's `RuntimeSongLoader`, which a soft restart replaces.
+#[derive(Clone)]
 pub struct Host {
     pub owner: SafePtr<RuntimeSongLoader>,
     /// Its objects belong to `owner`, which keeps them alive.
     pub loader: Loader,
-}
-
-impl Clone for Host {
-    fn clone(&self) -> Self {
-        Host {
-            owner: self.owner.clone(),
-            loader: self.loader,
-        }
-    }
 }
 
 static LIBRARY: LazyLock<RwLock<library::Library<LevelObject>>> = LazyLock::new(RwLock::default);
@@ -152,38 +156,46 @@ static REFRESHES: Mutex<RefreshQueue<Host, Done>> = Mutex::new(RefreshQueue::new
 /// owner of their own, like the C ABI and the Refresh button's C++ class.
 static HOST: RwLock<Option<Host>> = RwLock::new(None);
 
-/// Remembers `host` as the one to use when a call has no owner.
-pub fn host(host: Host) {
-    *HOST.write().expect("the host lock is never poisoned") = Some(host);
+fn read_library() -> RwLockReadGuard<'static, library::Library<LevelObject>> {
+    LIBRARY.read().expect("the library lock is never poisoned")
+}
+
+fn write_library() -> RwLockWriteGuard<'static, library::Library<LevelObject>> {
+    LIBRARY.write().expect("the library lock is never poisoned")
+}
+
+fn refreshes() -> MutexGuard<'static, RefreshQueue<Host, Done>> {
+    REFRESHES.lock().expect("the queue lock is never poisoned")
+}
+
+fn last_host() -> Option<Host> {
+    HOST.read().expect("the host lock is never poisoned").clone()
+}
+
+/// The last `RuntimeSongLoader`, for the queries that C++ answers, like the
+/// load progress.
+pub fn owner() -> Option<Gc<RuntimeSongLoader>> {
+    last_host().map(|host| host.owner.as_gc())
+}
+
+/// Whether a refresh is running or queued, whichever language started it.
+pub fn are_songs_refreshing() -> bool {
+    refreshes().running()
 }
 
 /// Loads new levels in the background, or all of them again if `full`. While a
 /// refresh is running, this queues another.
 pub fn refresh(host: Host, full: bool, done: Done) {
-    crate::songs::host(host.clone());
-    let refresh = REFRESHES
-        .lock()
-        .expect("the queue lock is never poisoned")
-        .request(full, host, done);
+    *HOST.write().expect("the host lock is never poisoned") = Some(host.clone());
+    let refresh = refreshes().request(full, host, done);
     if let Some(refresh) = refresh {
         spawn_attached(move || run(refresh));
     }
 }
 
-/// Refreshes the remembered `RuntimeSongLoader`'s levels.
+/// [`refresh`] on the last `RuntimeSongLoader`.
 pub fn refresh_remembered(full: bool) -> Completion {
-    let Some(host) = HOST.read().expect("the host lock is never poisoned").clone() else {
-        warn!("Cannot refresh songs, no song loader has started yet");
-        return Completion::done();
-    };
-    let completion = Completion::default();
-    let done = completion.clone();
-    refresh(
-        host,
-        full,
-        Box::new(move || done.finish()),
-    );
-    completion
+    Completion::of("refresh songs", |host, done| refresh(host, full, done))
 }
 
 /// Deletes a level and its files in the background. `path` is where it was
@@ -195,126 +207,45 @@ pub fn delete(owner: SafePtr<RuntimeSongLoader>, path: PathBuf, done: Done) {
     });
 }
 
-/// [`delete`] on the remembered `RuntimeSongLoader`.
+/// [`delete`] on the last `RuntimeSongLoader`.
 pub fn delete_remembered(path: PathBuf) -> Completion {
-    let Some(owner) = HOST
-        .read()
-        .expect("the host lock is never poisoned")
-        .as_ref()
-        .map(|host| host.owner.clone())
-    else {
-        warn!("Cannot delete a song, no song loader has started yet");
-        return Completion::done();
-    };
-    let completion = Completion::default();
-    let done = completion.clone();
-    delete(
-        owner,
-        path,
-        Box::new(move || done.finish()),
-    );
-    completion
+    Completion::of("delete a song", |host, done| delete(host.owner, path, done))
 }
 
 /// Forgets every level, without deleting any files.
 pub fn clear() {
-    *LIBRARY.write().expect("the library lock is never poisoned") = library::Library::default();
+    *write_library() = library::Library::default();
+}
+
+fn to_located((path, level): (&Path, &Level)) -> Located {
+    (path.to_owned(), level.clone())
 }
 
 /// The loaded levels, with those that are not WIP first.
-pub fn all() -> Vec<Level> {
-    located_all().into_iter().map(|(_, level)| level).collect()
-}
-
-/// As [`all`], with the paths the levels were loaded from.
-fn located_all() -> Vec<(PathBuf, Level)> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    let mut levels: Vec<(PathBuf, Level)> = library
-        .iter()
-        .map(|(path, level)| (path.to_owned(), level.clone()))
-        .collect();
-    levels.sort_by_key(|(_, level)| level.wip);
-    levels
+pub fn all() -> Vec<Located> {
+    read_library().iter().map(to_located).collect()
 }
 
 /// The level loaded from `path`, or whose files are there.
-pub fn by_path(path: &Path) -> Option<Level> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    library.by_path(path).map(|(_, level)| level.clone())
-}
-
-/// The loaded levels with the paths they were loaded from, for the C ABI.
-pub fn all_located() -> Vec<(PathBuf, Level)> {
-    located_all()
-}
-
-/// The level loaded from `path`, or whose files are there, and that path.
-pub fn by_path_located(path: &Path) -> Option<(PathBuf, Level)> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    library
-        .by_path(path)
-        .map(|(loaded, level)| (loaded.to_owned(), level.clone()))
-}
-
-/// As [`by_id`], with the path the level was loaded from.
-pub fn by_id_located(id: &str) -> Option<(PathBuf, Level)> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    let path = library.ids().get(&id.to_ascii_lowercase())?;
-    library
-        .by_path(path)
-        .map(|(loaded, level)| (loaded.to_owned(), level.clone()))
-}
-
-/// As [`by_hash`], with the path the level was loaded from.
-pub fn by_hash_located(hash: &str) -> Option<(PathBuf, Level)> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    let path = library.hashes().get(&hash.to_ascii_lowercase())?;
-    library
-        .by_path(path)
-        .map(|(loaded, level)| (loaded.to_owned(), level.clone()))
-}
-
-/// The `RuntimeSongLoader` of the last host, for the queries that C++
-/// answers, like the load progress.
-pub fn owner() -> Option<Gc<RuntimeSongLoader>> {
-    HOST.read()
-        .expect("the host lock is never poisoned")
-        .as_ref()
-        .map(|host| host.owner.as_gc())
+pub fn by_path(path: &Path) -> Option<Located> {
+    read_library().by_path(path).map(to_located)
 }
 
 /// Ignores case, as does [`by_hash`].
-pub fn by_id(id: &str) -> Option<Level> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    library.by_id(id).cloned()
+pub fn by_id(id: &str) -> Option<Located> {
+    read_library().by_id(id).map(to_located)
 }
 
-pub fn by_hash(hash: &str) -> Option<Level> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    library.by_hash(hash).cloned()
-}
-
-/// The first level `predicate` accepts, with the path it was loaded from.
-pub fn by_function(predicate: impl Fn(&Level) -> bool) -> Option<(PathBuf, Level)> {
-    let library = LIBRARY.read().expect("the library lock is never poisoned");
-    library
-        .iter()
-        .find(|(_, level)| predicate(level))
-        .map(|(path, level)| (path.to_owned(), level.clone()))
+pub fn by_hash(hash: &str) -> Option<Located> {
+    read_library().by_hash(hash).map(to_located)
 }
 
 /// `RuntimeSongLoader::RefreshLevelPacks`, for the C ABI.
 pub fn refresh_level_packs() {
-    let Some(owner) = HOST
-        .read()
-        .expect("the host lock is never poisoned")
-        .as_ref()
-        .map(|host| host.owner.as_gc())
-    else {
-        return;
-    };
-    // SAFETY: `HOST` keeps the loader alive through the call.
-    unsafe { crate::bridge::sc_refresh_level_packs(owner) };
+    if let Some(host) = last_host() {
+        // SAFETY: `host` keeps the loader alive through the call.
+        unsafe { sc_refresh_level_packs(host.owner.as_gc()) };
+    }
 }
 
 /// What `RuntimeSongLoader::RefreshLevelPacks` reports at its two steps, on
@@ -331,10 +262,7 @@ fn run(first: Refresh<Host, Done>) {
     let mut next = Some(first);
     while let Some(refresh) = next {
         refresh_now(&refresh.target, refresh.full);
-        next = REFRESHES
-            .lock()
-            .expect("the queue lock is never poisoned")
-            .finish();
+        next = refreshes().finish();
         for done in refresh.done {
             done();
         }
@@ -353,7 +281,7 @@ fn refresh_now(host: &Host, full: bool) {
     let mut paths = find_all();
     let total = paths.len();
     if !full {
-        let library = LIBRARY.read().expect("the library lock is never poisoned");
+        let library = read_library();
         paths.retain(|path, _| !library.contains(path));
     }
     unsafe { sc_songs_found(owner, total - paths.len(), total) };
@@ -366,7 +294,7 @@ fn refresh_now(host: &Host, full: bool) {
     );
     {
         // The old levels stay available until here.
-        let mut library = LIBRARY.write().expect("the library lock is never poisoned");
+        let mut library = write_library();
         if full {
             *library = loaded.into_iter().collect();
         } else {
@@ -416,7 +344,7 @@ fn find_all() -> BTreeMap<PathBuf, bool> {
 }
 
 /// Loads levels on several threads. Those that fail are logged and left out.
-fn load_all(host: &Host, paths: BTreeMap<PathBuf, bool>) -> Vec<(PathBuf, Level)> {
+fn load_all(host: &Host, paths: BTreeMap<PathBuf, bool>) -> Vec<Located> {
     let threads = paths.len().min(MAX_THREADS);
     let queue = Mutex::new(paths.into_iter());
     let work = || {
@@ -469,7 +397,7 @@ fn load(loader: &Loader, path: &Path, wip: bool) -> Option<Level> {
 /// Gives C++ the levels, for the level packs, its copies and the events.
 fn publish(host: &Host) {
     // Not locked during the calls, because event handlers look levels up.
-    let levels = located_all();
+    let levels = all();
     let sent = levels.clone();
     main_thread::run_and_wait(move || SONGS_LOADED.invoke(&sent));
     let songs: Vec<_> = levels
@@ -482,13 +410,7 @@ fn publish(host: &Host) {
 }
 
 fn delete_now(owner: &SafePtr<RuntimeSongLoader>, path: &Path) {
-    let found = {
-        let library = LIBRARY.read().expect("the library lock is never poisoned");
-        library
-            .by_path(path)
-            .map(|(path, level)| (path.to_owned(), level.clone()))
-    };
-    let Some((path, level)) = found else {
+    let Some((path, level)) = by_path(path) else {
         warn!(
             "Cannot delete {}, no level was loaded from it",
             path.display()
@@ -507,11 +429,8 @@ fn delete_now(owner: &SafePtr<RuntimeSongLoader>, path: &Path) {
             warn!("Cannot delete {}: {error}", path.display());
         }
     }
-    LIBRARY
-        .write()
-        .expect("the library lock is never poisoned")
-        .remove(&path);
-    // As in the C++, deleted levels stay findable until the next refresh.
+    write_library().remove(&path);
+    // The C++ level packs keep the level until the next refresh.
     unsafe { sc_song_deleted(owner.as_gc(), &song) };
     main_thread::run_and_wait(|| SONG_DELETED.invoke(&()));
 }

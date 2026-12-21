@@ -75,7 +75,8 @@ fn looks_levels_up() {
     ]
     .into_iter()
     .collect();
-    let folder = |level: Option<&Level<u32>>| level.map(|level| level.folder.clone());
+    let folder =
+        |level: Option<(&Path, &Level<u32>)>| level.map(|(_, level)| level.folder.clone());
 
     assert_eq!(folder(library.by_id("CUSTOM_LEVEL_ab")), Some("/b".into()));
     // The WIP copy wins, until it is gone.
@@ -84,6 +85,10 @@ fn looks_levels_up() {
     assert_eq!(folder(library.by_hash("ab")), Some("/b".into()));
     assert!(library.by_id("custom_level_AB WIP").is_none());
 
+    // A zip is found under its own path, not that of its unpacked files.
+    for found in [library.by_id("custom_level_cd"), library.by_hash("cd")] {
+        assert_eq!(found.unwrap().0, Path::new("/c.zip"));
+    }
     // Both of a zip's paths find it, under the zip's own.
     for path in ["/c.zip", "/unpacked/c"] {
         let (key, _) = library.by_path(Path::new(path)).unwrap();
