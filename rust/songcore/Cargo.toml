@@ -23,80 +23,24 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
-lapiz_rs = { git = "https://github.com/bsq-ports/lapiz_rs.git", optional = true }
+lapiz_rs = { git = "https://github.com/bsq-ports/lapiz_rs.git" }
 
 # Sends `log` to paper2, which build.rs links.
 [target.'cfg(target_os = "android")'.dependencies]
 paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
 
-# One feature per game namespace, named as bs_cordl names it, for the code
-# that only that namespace's classes need. Turning one off drops that code.
-# Each class below is in the 1.47.0 metadata, under that namespace.
-[features]
-default = [
-    "Analytics+Model",
-    "BeatGames+Analytics",
-    "BeatmapSaveDataVersion2_6_0AndEarlier",
-    "BeatmapSaveDataVersion3",
-    "BeatmapSaveDataVersion4",
-    "BGLib+Polyglot",
-    "HMUI",
-    "TMPro",
-    "UnityEngine+UI",
-    "Zenject",
-]
-# hooks::telemetry, with BeatGames+Analytics.
-"Analytics+Model" = ["bs_cordl/Analytics+Model+TelemetryModel"]
-# hooks::telemetry, with Analytics+Model.
-"BeatGames+Analytics" = ["bs_cordl/BeatGames+Analytics+AnalyticsEventsDispatcher"]
-# hooks::legacy_bpm_events.
-"BeatmapSaveDataVersion2_6_0AndEarlier" = [
-    "bs_cordl/BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
-    "bs_cordl/BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
-]
-# The song length of a V2 or V3 map with no cached length.
-BeatmapSaveDataVersion3 = [
-    "bs_cordl/BeatmapSaveDataVersion3+BasicEventData",
-    "bs_cordl/BeatmapSaveDataVersion3+BeatmapSaveData",
-    "bs_cordl/BeatmapSaveDataVersion3+ColorNoteData",
-]
-# The song length of a V4 map with no cached length.
-BeatmapSaveDataVersion4 = [
-    "bs_cordl/BeatmapSaveDataVersion4+BeatmapSaveData",
-    "bs_cordl/BeatmapSaveDataVersion4+LightshowSaveData",
-]
-# hooks::leaderboards.
-"BGLib+Polyglot" = ["bs_cordl/BGLib+Polyglot+Localization"]
-# hooks::custom_labels.
-HMUI = [
-    "bs_cordl/HMUI+IconSegmentedControl",
-    "bs_cordl/HMUI+IconSegmentedControl+DataItem",
-    "bs_cordl/HMUI+TextSegmentedControl",
-]
-# hooks::level_list_cells, with UnityEngine+UI.
-TMPro = ["bs_cordl/TMPro+TMP_Text", "bs_cordl/TMPro+TextMeshProUGUI"]
-# hooks::level_list_cells, with TMPro.
-"UnityEngine+UI" = ["bs_cordl/UnityEngine+UI+Graphic"]
-# The services, through lapiz_rs, and hooks::gameplay_installer.
-Zenject = [
-    "dep:lapiz_rs",
-    "bs_cordl/Zenject+DiContainer",
-    "bs_cordl/Zenject+Installer",
-    "bs_cordl/Zenject+MonoInstallerBase",
-]
-
-# The classes of the namespaces the whole crate needs: GlobalNamespace,
-# System, UnityEngine, BeatmapLevelSaveDataVersion4 (the C ABI hands its
-# save data out) and BGLib+DotnetExtension+Collections (the game's level
-# cache, which hooks::level_lookup fills).
+# Every class the Rust code names needs its feature here.
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
 tag = "v4700.2.0"
 features = [
+    "Analytics+Model+TelemetryModel",
     "AppStaticSettingsSO",
     "AnnotatedBeatmapLevelCollectionCell",
     "AudioClipAsyncLoader",
+    "BeatGames+Analytics+AnalyticsEventsDispatcher",
     "BGLib+DotnetExtension+Collections+LRUCache_2",
+    "BGLib+Polyglot+Localization",
     "BeatLineManager",
     "BeatmapCharacteristicCollection",
     "BeatmapCharacteristicSegmentedControlController",
@@ -121,6 +65,13 @@ features = [
     "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
     "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+ColorScheme",
     "BeatmapObjectSpawnController+InitData",
+    "BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
+    "BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
+    "BeatmapSaveDataVersion3+BasicEventData",
+    "BeatmapSaveDataVersion3+BeatmapSaveData",
+    "BeatmapSaveDataVersion3+ColorNoteData",
+    "BeatmapSaveDataVersion4+BeatmapSaveData",
+    "BeatmapSaveDataVersion4+LightshowSaveData",
     "BpmTimeProcessor",
     "ColorScheme",
     "EntitlementStatus",
@@ -136,6 +87,9 @@ features = [
     "GameplayCoreSceneSetupData",
     "GameplayModifiers",
     "GameplayType",
+    "HMUI+IconSegmentedControl",
+    "HMUI+IconSegmentedControl+DataItem",
+    "HMUI+TextSegmentedControl",
     "IBeatmapLevelData",
     "IEntitlementModel",
     "IPreviewMediaData",
@@ -161,6 +115,8 @@ features = [
     "System+ValueTuple_2",
     "System+ValueTuple_3",
     "System+Version",
+    "TMPro+TMP_Text",
+    "TMPro+TextMeshProUGUI",
     "UnityEngine+Color",
     "UnityEngine+JsonUtility",
     "UnityEngine+Mathf",
@@ -168,9 +124,13 @@ features = [
     "UnityEngine+Sprite",
     "UnityEngine+TextureWrapMode",
     "UnityEngine+Object",
+    "UnityEngine+UI+Graphic",
     "UnityEngine+Vector3",
     "VariableMovementDataProvider",
     "VariableMovementDataProvider+InterpolationData",
+    "Zenject+DiContainer",
+    "Zenject+Installer",
+    "Zenject+MonoInstallerBase",
     # for copies of plain data and Nullable_1's default.
     "derive_Clone",
     "derive_Copy",
