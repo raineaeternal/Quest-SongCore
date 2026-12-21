@@ -19,9 +19,10 @@ fn create_filter_pack(levels: Gc<Il2CppArray<Gc<BeatmapLevel>>>) -> Gc<BeatmapLe
     let Some(items) = levels.as_ref() else {
         return create_filter_pack.original(levels);
     };
-    let mut unique: Vec<&Gc<BeatmapLevel>> = items
+    let mut unique: Vec<Gc<BeatmapLevel>> = items
         .as_slice()
         .iter()
+        .copied()
         .filter(|level| !level.is_null())
         .collect();
     unique.sort_unstable_by_key(|level| level.get_pointer());
@@ -33,7 +34,7 @@ fn create_filter_pack(levels: Gc<Il2CppArray<Gc<BeatmapLevel>>>) -> Gc<BeatmapLe
             unique.len()
         );
     }
-    create_filter_pack.original(Il2CppArray::of_refs(unique))
+    create_filter_pack.original(Il2CppArray::new(unique))
 }
 
 /// The original rebuilds the custom songs list and resets the search with
