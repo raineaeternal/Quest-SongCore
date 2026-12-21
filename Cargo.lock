@@ -67,9 +67,9 @@ dependencies = [
 [[package]]
 name = "bs_cordl"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/bs-cordl-rust.git?tag=v4700.1.0#c7a4b62bf897b17f883ea48373327f3ce0b3d64e"
+source = "git+https://github.com/QuestPackageManager/bs-cordl-rust.git?tag=v4700.2.0#c8e8989764aae02af088f52bf8c7e765bd29ddc5"
 dependencies = [
- "quest_hook",
+ "libil2cpp 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
 ]
 
 [[package]]
