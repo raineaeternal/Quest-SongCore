@@ -154,16 +154,6 @@ impl<T> Library<T> {
         })
     }
 
-    /// Lowercase IDs by path, for locating a level by ID.
-    pub fn ids(&self) -> &HashMap<String, PathBuf> {
-        &self.ids
-    }
-
-    /// Lowercase hashes by path, for locating a level by hash.
-    pub fn hashes(&self) -> &HashMap<String, PathBuf> {
-        &self.hashes
-    }
-
     /// Whether a level was loaded from `path`.
     pub fn contains(&self, path: &Path) -> bool {
         self.levels.contains_key(path)
@@ -172,20 +162,23 @@ impl<T> Library<T> {
     /// The level loaded from `path`, or else the one whose files are there,
     /// with the path it was loaded from.
     pub fn by_path(&self, path: &Path) -> Option<(&Path, &Level<T>)> {
-        self.levels
-            .get_key_value(path)
-            .map(|(path, level)| (path.as_path(), level))
+        self.loaded_from(path)
             .or_else(|| self.iter().find(|(_, level)| level.folder == path))
     }
 
     /// Ignores case, as does [`Library::by_hash`].
-    pub fn by_id(&self, id: &str) -> Option<&Level<T>> {
-        self.levels.get(self.ids.get(&id.to_ascii_lowercase())?)
+    pub fn by_id(&self, id: &str) -> Option<(&Path, &Level<T>)> {
+        self.loaded_from(self.ids.get(&id.to_ascii_lowercase())?)
     }
 
-    pub fn by_hash(&self, hash: &str) -> Option<&Level<T>> {
+    pub fn by_hash(&self, hash: &str) -> Option<(&Path, &Level<T>)> {
+        self.loaded_from(self.hashes.get(&hash.to_ascii_lowercase())?)
+    }
+
+    fn loaded_from(&self, path: &Path) -> Option<(&Path, &Level<T>)> {
         self.levels
-            .get(self.hashes.get(&hash.to_ascii_lowercase())?)
+            .get_key_value(path)
+            .map(|(path, level)| (path.as_path(), level))
     }
 
     /// Removes the level loaded from `path`.

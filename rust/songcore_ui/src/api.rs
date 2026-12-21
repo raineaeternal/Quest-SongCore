@@ -679,7 +679,7 @@ pub extern "C" fn songcore_all_levels(
     visit: extern "C" fn(*mut c_void, *const *const LevelHandle, usize),
     user: *mut c_void,
 ) {
-    with_levels(&songs::all_located(), |levels, count| visit(user, levels, count));
+    with_levels(&songs::all(),|levels, count| visit(user, levels, count));
 }
 
 /// The custom levels' `BeatmapLevelPack`, or null before the loader starts.
@@ -706,7 +706,7 @@ pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut songcore_b
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const LevelHandle {
     let text = String::from_utf8_lossy(unsafe { path.read() }).into_owned();
-    owned(songs::by_path_located(Path::new(&text)))
+    owned(songs::by_path(Path::new(&text)))
 }
 
 /// # Safety
@@ -714,7 +714,7 @@ pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const LevelHandle
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const LevelHandle {
     let id = String::from_utf8_lossy(unsafe { level_id.read() }).into_owned();
-    owned(songs::by_id_located(&id))
+    owned(songs::by_id(&id))
 }
 
 /// # Safety
@@ -722,7 +722,7 @@ pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const LevelHand
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_hash(hash: Str) -> *const LevelHandle {
     let hash = String::from_utf8_lossy(unsafe { hash.read() }).into_owned();
-    owned(songs::by_hash_located(&hash))
+    owned(songs::by_hash(&hash))
 }
 
 /// The first level `predicate` accepts, held, or null.
@@ -734,7 +734,7 @@ pub extern "C" fn songcore_level_by_function(
     let found = std::sync::Mutex::new(None);
     // Look each level up once, hand the callback a temporary handle, and keep
     // the first accepted one as a held handle.
-    let levels = songs::all_located();
+    let levels = songs::all();
     for level in &levels {
         let handle = borrowed(level);
         let accepted = predicate(user, handle);

@@ -18,7 +18,7 @@ use songcore_core::config::{CONFIG, Config};
 use songcore_core::loader::{self, CACHE, LevelInfo, Loader};
 use songcore_core::overrides;
 use songcore_core::registry;
-use songcore_core::songs::{self, Done, Host, Level, RuntimeSongLoader};
+use songcore_core::songs::{self, Done, Host, Located, RuntimeSongLoader};
 use songcore_core::types::BeatmapKey;
 use songcore_core::{characteristics, level_select};
 
@@ -334,13 +334,13 @@ type SongSink = extern "C" fn(context: *mut c_void, level: Gc<BeatmapLevel>, wip
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
-    for level in songs::all() {
+    for (_, level) in songs::all() {
         sink(context, level.object.object.as_gc(), level.wip);
     }
 }
 
-fn object(level: Option<Level>) -> Gc<BeatmapLevel> {
-    level.map_or(Gc::null(), |level| level.object.object.as_gc())
+fn object(level: Option<Located>) -> Gc<BeatmapLevel> {
+    level.map_or(Gc::null(), |(_, level)| level.object.object.as_gc())
 }
 
 /// # Safety
