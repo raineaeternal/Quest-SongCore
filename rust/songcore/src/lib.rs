@@ -17,12 +17,10 @@ pub mod logging;
 pub mod main_thread;
 pub mod overrides;
 pub mod registry;
-#[cfg(feature = "Zenject")]
 pub mod services;
 pub mod songs;
 pub mod types;
 pub mod utils;
-#[cfg(feature = "Zenject")]
 mod zenject;
 
 use std::os::unix::ffi::OsStrExt;

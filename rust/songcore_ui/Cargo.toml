@@ -9,32 +9,6 @@ edition = "2024"
 name = "songcore"
 crate-type = ["cdylib"]
 
-# The game namespaces of songcore, see its Cargo.toml.
-[features]
-default = [
-    "Analytics+Model",
-    "BeatGames+Analytics",
-    "BeatmapSaveDataVersion2_6_0AndEarlier",
-    "BeatmapSaveDataVersion3",
-    "BeatmapSaveDataVersion4",
-    "BGLib+Polyglot",
-    "HMUI",
-    "TMPro",
-    "UnityEngine+UI",
-    "Zenject",
-]
-"Analytics+Model" = ["songcore_core/Analytics+Model"]
-"BeatGames+Analytics" = ["songcore_core/BeatGames+Analytics"]
-"BeatmapSaveDataVersion2_6_0AndEarlier" = ["songcore_core/BeatmapSaveDataVersion2_6_0AndEarlier"]
-BeatmapSaveDataVersion3 = ["songcore_core/BeatmapSaveDataVersion3"]
-BeatmapSaveDataVersion4 = ["songcore_core/BeatmapSaveDataVersion4"]
-"BGLib+Polyglot" = ["songcore_core/BGLib+Polyglot"]
-HMUI = ["songcore_core/HMUI"]
-TMPro = ["songcore_core/TMPro"]
-"UnityEngine+UI" = ["songcore_core/UnityEngine+UI"]
-# The C++ service classes are bound through it.
-Zenject = ["songcore_core/Zenject"]
-
 [build-dependencies]
 cc = { version = "1.14", features = ["compile-commands", "parallel"] }
 qpm_package = { git = "https://github.com/QuestPackageManager/QPM.Package.git", branch = "main" }
@@ -46,7 +20,7 @@ log = "0.4"
 song_load_rs = { path = "../song_load_rs" }
 # The library name must be `songcore` for libsongcore.so, so a dependency of
 # that name would collide and the core crate is called `songcore_core` here.
-songcore_core = { path = "../songcore", package = "songcore", default-features = false }
+songcore_core = { path = "../songcore", package = "songcore" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be
 # written the way bs_cordl writes it. Cargo.lock pins the commit.
 quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [

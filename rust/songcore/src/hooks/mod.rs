@@ -58,22 +58,17 @@ where
 
 mod beatmap_version;
 mod characteristics;
-#[cfg(feature = "HMUI")]
 mod custom_labels;
 mod custom_levels_tab;
 mod entitlements;
 mod environment_names;
 mod file_urls;
 mod gameplay_colors;
-#[cfg(feature = "Zenject")]
 mod gameplay_installer;
-#[cfg(feature = "BGLib+Polyglot")]
 mod leaderboards;
-#[cfg(feature = "BeatmapSaveDataVersion2_6_0AndEarlier")]
 mod legacy_bpm_events;
 mod level_bar;
 mod level_filtering;
-#[cfg(all(feature = "TMPro", feature = "UnityEngine+UI"))]
 mod level_list_cells;
 mod level_lookup;
 mod level_packs;
@@ -81,18 +76,15 @@ mod movement;
 mod note_spawn_lines;
 mod obstacle_merging;
 mod one_saber;
-#[cfg(all(feature = "Analytics+Model", feature = "BeatGames+Analytics"))]
 mod telemetry;
 mod time_slice_processing;
 
 pub fn install() {
-    #[cfg(all(feature = "Analytics+Model", feature = "BeatGames+Analytics"))]
     telemetry::install();
     characteristics::install();
     obstacle_merging::install();
     level_bar::install();
     level_packs::install();
-    #[cfg(feature = "BeatmapSaveDataVersion2_6_0AndEarlier")]
     legacy_bpm_events::install();
     one_saber::install();
     movement::install();
@@ -102,15 +94,11 @@ pub fn install() {
     file_urls::install();
     level_lookup::install();
     level_filtering::install();
-    #[cfg(all(feature = "TMPro", feature = "UnityEngine+UI"))]
     level_list_cells::install();
-    #[cfg(feature = "BGLib+Polyglot")]
     leaderboards::install();
     environment_names::install();
     beatmap_version::install();
-    #[cfg(feature = "Zenject")]
     gameplay_installer::install();
-    #[cfg(feature = "HMUI")]
     custom_labels::install();
     gameplay_colors::install();
     time_slice_processing::install();
