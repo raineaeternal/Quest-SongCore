@@ -19,9 +19,13 @@ fn survives_save_and_load() {
     let mut cache = FileCache::new(&file);
     cache.cache_song(song.clone());
     cache.cache_song(BeatmapMetadata::new("/nonexistent".into(), 1));
-    cache.save_cache().unwrap();
-    // Beatmaps that no longer exist are not saved.
-    assert!(!fs::read_to_string(&file).unwrap().contains("/nonexistent"));
+    cache.cache_song(BeatmapMetadata::new("/known".into(), 1));
+    cache.save_cache(&|path| path == "/known").unwrap();
+    // Beatmaps that no longer exist are not saved, but known ones are not
+    // checked. The level itself is saved because it exists.
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(!saved.contains("/nonexistent"));
+    assert!(saved.contains("/known"));
 
     let mut loaded = FileCache::new(&file);
     assert!(loaded.reload_cache().unwrap());

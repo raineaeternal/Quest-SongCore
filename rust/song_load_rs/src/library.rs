@@ -1,84 +1,11 @@
 //! Finding levels on disk, and looking up the loaded ones.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::beatmap::BeatmapSource;
+mod find;
 
-/// Why a path in a level folder was left out.
-#[derive(Debug)]
-pub enum Skipped {
-    NoInfo,
-    Unreadable(io::Error),
-}
-
-/// Whether zips are levels. Off until zipped levels are tested on a headset;
-/// [`BeatmapSource`] can already read them.
-const FIND_ZIPS: bool = false;
-
-/// The level folders anywhere in `root`, as `CollectLevels` found them, and
-/// zips if [`FIND_ZIPS`] is set. `skipped` gets every other folder, and what
-/// could not be read.
-///
-/// Symlinked folders can be levels, but are not searched.
-pub fn find_levels(
-    root: &Path,
-    skipped: &mut impl FnMut(&Path, Skipped),
-) -> io::Result<Vec<PathBuf>> {
-    let mut levels = Vec::new();
-    search(root, false, &mut levels, skipped)?;
-    Ok(levels)
-}
-
-/// `in_level` is whether `folder` is, or is inside, a level. Editors leave zips
-/// there, and those are not separate levels.
-fn search(
-    folder: &Path,
-    in_level: bool,
-    levels: &mut Vec<PathBuf>,
-    skipped: &mut impl FnMut(&Path, Skipped),
-) -> io::Result<()> {
-    for entry in fs::read_dir(folder)? {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                skipped(folder, Skipped::Unreadable(error));
-                continue;
-            }
-        };
-        let path = entry.path();
-        if !path.is_dir() {
-            let is_zip = path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
-            if FIND_ZIPS && is_zip && !in_level && path.is_file() {
-                levels.push(path);
-            }
-            continue;
-        }
-
-        let source = BeatmapSource::Directory(path);
-        let has_info = source.get_info_dat_name().is_some();
-        let path = source.get_real_path();
-        // Editors' backups. Their subfolders are still searched.
-        let is_autosaves = path.as_os_str().as_encoded_bytes().ends_with(b"autosaves");
-        if !is_autosaves {
-            if has_info {
-                levels.push(path.to_owned());
-            } else {
-                skipped(path, Skipped::NoInfo);
-            }
-        }
-        if !path.is_symlink()
-            && let Err(error) = search(path, in_level || has_info, levels, skipped)
-        {
-            skipped(path, Skipped::Unreadable(error));
-        }
-    }
-    Ok(())
-}
+pub use find::{Skipped, find_levels};
 
 /// The hash in a custom level's ID. Any other ID is returned as it is.
 pub fn hash_from_level_id(id: &str) -> &str {

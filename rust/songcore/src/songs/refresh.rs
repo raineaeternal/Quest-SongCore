@@ -73,8 +73,10 @@ fn refresh_now(host: &Host, full: bool) {
     unsafe { sc_songs_will_refresh(owner) };
 
     let started = Instant::now();
-    let mut paths = find_all();
-    let total = paths.len();
+    let found = find_all();
+    let total = found.len();
+    info!("Found {total} levels in {:?}", started.elapsed());
+    let mut paths = found.clone();
     if !full {
         let library = read_library();
         paths.retain(|path, _| !library.contains(path));
@@ -96,7 +98,7 @@ fn refresh_now(host: &Host, full: bool) {
             library.extend(loaded);
         }
     }
-    loader::save_cache();
+    loader::save_cache(&|path| found.contains_key(path));
 
     publish(host);
     info!("Refreshed in {:?}", started.elapsed());

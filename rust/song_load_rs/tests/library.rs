@@ -1,6 +1,7 @@
 //! Finding levels, looking them up and refreshing them.
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use song_load_rs::library::{Level, Library, Skipped, find_levels, hash_from_level_id};
@@ -55,6 +56,120 @@ fn finds_folders_but_not_zips() {
     );
     assert_eq!(without_info, paths(&["a/nested", "empty", "pack"]));
     assert!(find_levels(&root.join("missing"), &mut |_, _| {}).is_err());
+}
+
+/// What was found and what was skipped, relative to `root` and sorted.
+fn search(root: &Path) -> (Vec<String>, Vec<String>) {
+    let name = |path: &Path| path.strip_prefix(root).unwrap().display().to_string();
+    let mut skips = Vec::new();
+    let found = find_levels(root, &mut |path, reason| {
+        let reason = match reason {
+            Skipped::NoInfo => "no info",
+            Skipped::Unreadable(_) => "unreadable",
+        };
+        skips.push(format!("{}: {reason}", name(path)));
+    })
+    .unwrap();
+    let mut found: Vec<_> = found.iter().map(|path| name(path)).collect();
+    found.sort();
+    skips.sort();
+    (found, skips)
+}
+
+#[test]
+fn info_dat_must_be_a_file_with_the_right_name() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    for folder in ["folder/info.dat", "linked", "broken", "upper"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    // The root is never a level.
+    fs::write(root.join("info.dat"), "").unwrap();
+    symlink(root.join("info.dat"), root.join("linked/Info.dat")).unwrap();
+    symlink(root.join("missing"), root.join("broken/info.dat")).unwrap();
+    fs::write(root.join("upper/INFO.DAT"), "").unwrap();
+
+    let (found, skips) = search(root);
+    // Where the filesystem ignores case, as /sdcard does, any spelling counts.
+    if root.join("upper/info.dat").is_file() {
+        assert_eq!(found, ["linked", "upper"]);
+    } else {
+        assert_eq!(found, ["linked"]);
+        assert!(skips.contains(&"upper: no info".to_owned()));
+    }
+    for skip in ["broken: no info", "folder: no info", "folder/info.dat: no info"] {
+        assert!(skips.contains(&skip.to_owned()), "{skip} is not in {skips:?}");
+    }
+}
+
+#[test]
+fn does_not_search_symlinked_folders() {
+    let (temp, other) = (tempdir().unwrap(), tempdir().unwrap());
+    let root = temp.path();
+    fs::create_dir(other.path().join("level")).unwrap();
+    fs::write(other.path().join("level/info.dat"), "").unwrap();
+    symlink(other.path(), root.join("pack")).unwrap();
+    symlink(other.path().join("level"), root.join("level")).unwrap();
+    // This would never end.
+    symlink(root, root.join("loop")).unwrap();
+
+    let (found, skips) = search(root);
+    assert_eq!(found, ["level"]);
+    assert_eq!(skips, ["loop: no info", "pack: no info"]);
+}
+
+#[test]
+fn unreadable_folders_do_not_stop_the_search() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    for folder in ["a", "locked", "locked_level", "z"] {
+        fs::create_dir(root.join(folder)).unwrap();
+        if folder != "locked" {
+            fs::write(root.join(folder).join("info.dat"), "").unwrap();
+        }
+    }
+    let set_mode = |folder: &str, mode| {
+        fs::set_permissions(root.join(folder), Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode("locked", 0o000);
+    // Its files can be opened, only not listed.
+    set_mode("locked_level", 0o100);
+    let is_root = fs::read_dir(root.join("locked")).is_ok();
+    let (found, skips) = search(root);
+    set_mode("locked", 0o700);
+    set_mode("locked_level", 0o700);
+
+    assert_eq!(found, ["a", "locked_level", "z"]);
+    // Permissions do not stop root.
+    if !is_root {
+        assert_eq!(
+            skips,
+            [
+                "locked: no info",
+                "locked: unreadable",
+                "locked_level: unreadable"
+            ]
+        );
+    }
+}
+
+/// More folders than are listed at once, nested and side by side.
+#[test]
+fn finds_every_level_in_a_large_library() {
+    let temp = tempdir().unwrap();
+    let mut expected = Vec::new();
+    for pack in 0..20 {
+        for level in 0..20 {
+            let name = format!("pack{pack}/deep/level{level}");
+            fs::create_dir_all(temp.path().join(&name)).unwrap();
+            fs::write(temp.path().join(&name).join("Info.dat"), "").unwrap();
+            expected.push(name);
+        }
+    }
+    expected.sort();
+    let (found, skips) = search(temp.path());
+    assert_eq!(found, expected);
+    assert_eq!(skips.len(), 40);
 }
 
 #[test]

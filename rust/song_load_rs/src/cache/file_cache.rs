@@ -88,11 +88,11 @@ impl SongCache for FileCache {
     }
 
     /// Writes every beatmap that still exists.
-    fn save_cache(&self) -> io::Result<()> {
+    fn save_cache(&self, is_known: &dyn Fn(&Path) -> bool) -> io::Result<()> {
         let json: Map<String, Value> = self
             .mem_cache
             .songs()
-            .filter(|song| song.path.exists())
+            .filter(|song| is_known(&song.path) || song.path.exists())
             .filter_map(|song| Some((song.path.to_str()?.to_owned(), song.to_json())))
             .collect();
         fs::write(&self.path, serde_json::to_vec(&json)?)

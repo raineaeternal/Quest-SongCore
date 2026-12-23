@@ -69,13 +69,14 @@ pub fn load_cache() {
         error!("Failed to load the song info cache: {error}");
     }
     if !loaded.unwrap_or(false) {
-        save_cache();
+        save_cache(&|_| false);
     }
 }
 
-pub fn save_cache() {
+/// `is_known` is as for [`SongCache::save_cache`].
+pub fn save_cache(is_known: &dyn Fn(&Path) -> bool) {
     let cache = CACHE.read().expect("the cache lock is never poisoned");
-    if let Err(error) = cache.save_cache() {
+    if let Err(error) = cache.save_cache(is_known) {
         error!("Failed to save the song info cache: {error}");
     }
 }
