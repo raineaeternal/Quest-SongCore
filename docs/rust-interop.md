@@ -7,8 +7,8 @@
 | `cpp` | The C++ that stays C++: the `custom-types` classes, their UI, the bridge and its headers. |
 | `shared` | The public C ABI, one header per area, and `songcore.hpp`, its C++ bindings in UTF-8 strings and the game's own types. Its path is part of the published package. |
 | `rust/sha1_neon` | `SHA1_NEON` from `main`: the same interface, output and NEON rounds, with a portable fallback for CPUs without the SHA-1 instructions. |
-| `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
-| `rust/songcore` | The Rust core: level loader, song loader, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
+| `rust/song_load_rs` | Song loading: finding, checking, hashing, timing, keeping and deleting levels, asynchronously, and the cache. No il2cpp, so it is tested on a PC. |
+| `rust/songcore` | The Rust core, all that needs the game: creating level objects, the events and progress of song loading, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
 | `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |
 
 The library is `songcore`, so `songcore_ui` names the core crate
@@ -65,6 +65,29 @@ raise the event.
   they run.
 - Do not hold a state lock across a bridge call into UI code. BSML calls back.
 
+## Song loading
+
+`song_load_rs` does the work and `songcore` connects it to the game.
+
+- `load::load` loads one level and blocks. What only the game can do, parsing the
+  `Info.dat` and creating the level object, goes through the `load::Game` trait.
+  `songcore/src/loader.rs` implements it with `bs_cordl`, and the tests with a fake.
+- `loader::SongLoader` has the loaded levels, and async functions to refresh and delete
+  them. It runs `load` on Tokio's blocking threads, at most 8 levels at once, and reports
+  `Progress`.
+- `songcore/src/songs` runs one refresh at a time, invokes the events, and passes the
+  progress to `RuntimeSongLoader`, where `UI/ProgressBar.cpp` reads it.
+
+`songcore/src/runtime.rs` has the two places async code runs:
+
+- `main()` is lapiz's `UnityExecutor`, bound into the App container. Everything that runs
+  an event goes through it. A soft restart disposes that container, which cancels its work,
+  so a refresh keeps the executor of the game it started in and stops when that is gone.
+- `spawn` uses a Tokio runtime from lapiz, whose threads are attached to il2cpp.
+
+Do not block the main thread on async work, which may need the main thread itself. Hold
+il2cpp objects across an `.await` only in a `SafePtr`.
+
 ## Services
 
 `rust/songcore_ui` starts Zenject: `rust/songcore/src/services.rs` says which service
@@ -120,16 +143,7 @@ The mod needs, besides the usual `qpm2` setup:
   quest-hook-rs and `rust/songcore_ui/build.rs`,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
-```sh
-rust/song_load_rs/parity/run.sh          # host
-rust/song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
-```
-
-The parity run reads `src/Utils` and `include/Utils` from `origin/main` into a temporary
-directory, so this branch holds no copy of them. It compares that C++ with Rust bit for bit
-on generated input. Set `SONGCORE_REFERENCE` to use another ref. Once `main` has this
-branch merged, point it at the last commit that has the C++. CI runs the host version. It
-does not cover anything that uses il2cpp.
+`cargo test -p song_load_rs` tests song loading on the PC.
 
 Known differences from the C++ in hashing and audio:
 
@@ -139,13 +153,13 @@ Known differences from the C++ in hashing and audio:
 - If `is_regular_file` fails on an OS error such as denied permission, C++ throws.
   Rust treats the file as missing.
 - Log messages are not all identical.
+- A song whose audio file does not give a length has length 0. The C++ used the time of the
+  last note or event in a map, which is not the song's length.
 
-## Hash parity with PC
+## Same hashes as PC
 
 The level ID must match [PC SongCore](https://github.com/Kylemc1413/SongCore), so shared
-playlists and leaderboards find the same map. The parity run includes a transcription of
-PC's `Hashing.cs` (commit `6033363`) and requires PC, C++ and Rust to agree on every
-generated level that has all its referenced files. It does not run the C# itself.
+playlists and leaderboards find the same map.
 
 PC and Quest differ on incomplete V4 maps:
 

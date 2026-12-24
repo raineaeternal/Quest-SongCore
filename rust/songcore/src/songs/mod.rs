@@ -1,16 +1,18 @@
 //! The loaded levels: refreshing, deleting and finding them. Rust code calls
 //! these directly. Mods call the C ABI in `api`, which runs these events.
 //!
+//! `song_load_rs` does the work. This runs it on the game's threads and tells
+//! the game, the progress bar and the mods.
+//!
 //! The list in [`library`] is the only one that counts. `RuntimeSongLoader` in
 //! C++ runs the game-visible events and has the level packs, which changing
 //! does nothing here.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use bs_cordl::GlobalNamespace::BeatmapLevel;
 use quest_hook::libil2cpp::SafePtr;
-use song_load_rs::details::{DifficultyDetails, LevelDetails, SaveDataVersion};
+use song_load_rs::details::DifficultyDetails;
 use song_load_rs::library::hash_from_level_id;
 
 mod completion;
@@ -27,25 +29,16 @@ pub use events::{
     SONG_WILL_BE_DELETED, SONGS_LOADED, SONGS_WILL_REFRESH, packs_refreshed, packs_will_refresh,
 };
 pub use host::{Host, RuntimeSongLoader, owner, refresh_level_packs};
-pub use library::{all, by_hash, by_id, by_path, clear};
+pub use library::{all, by_hash, by_id, by_path, cache, clear, load};
 pub use refresh::{are_songs_refreshing, refresh, refresh_remembered};
 
-/// The game object of a loaded level, and what the C ABI reads from it. The
-/// GC does not see Rust's heap, so keep objects only in a `SafePtr`.
-pub struct Loaded {
-    /// A `CustomBeatmapLevel`.
-    pub object: SafePtr<BeatmapLevel>,
-    /// The text of the level's `Info.dat`.
-    pub info: Arc<str>,
-    pub version: SaveDataVersion,
-    /// The custom data of the `Info.dat`, if it parsed.
-    pub details: Option<LevelDetails>,
-}
-
+/// The `CustomBeatmapLevel` of a loaded level, and its `Info.dat`. The GC does
+/// not see Rust's heap, so keep objects only in a `SafePtr`.
+pub type Loaded = song_load_rs::load::Loaded<SafePtr<BeatmapLevel>>;
 pub type LevelObject = Arc<Loaded>;
 pub type Level = song_load_rs::library::Level<LevelObject>;
 /// A level and the path it was loaded from.
-pub type Located = (PathBuf, Level);
+pub type Located = song_load_rs::loader::Located<LevelObject>;
 
 /// The hash in a level's ID, empty for a level without one.
 pub fn hash(level: &Level) -> &str {

@@ -1,48 +1,58 @@
-//! The list of loaded levels, and looking them up.
+//! The loaded levels, and looking them up.
 
 use std::path::Path;
-use std::sync::{LazyLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, LazyLock, RwLock};
 
-use song_load_rs::library::Library;
+use anyhow::Result;
+use song_load_rs::cache::FileCache;
+use song_load_rs::load;
+use song_load_rs::loader::SongLoader;
 
 use super::{Level, LevelObject, Located};
+use crate::config::CONFIG;
+use crate::loader::Loader;
 
-static LIBRARY: LazyLock<RwLock<Library<LevelObject>>> = LazyLock::new(RwLock::default);
+const CACHE_FILE: &str =
+    "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
 
-/// Do not look levels up while holding this. A second read lock on the same
-/// thread hangs if a refresh or deletion waits to write.
-pub(super) fn read_library() -> RwLockReadGuard<'static, Library<LevelObject>> {
-    LIBRARY.read().expect("the library lock is never poisoned")
+pub(super) static SONGS: LazyLock<SongLoader<LevelObject>> =
+    LazyLock::new(|| SongLoader::new(CACHE_FILE));
+
+/// The song info cache.
+pub fn cache() -> &'static RwLock<FileCache> {
+    SONGS.cache()
 }
 
-pub(super) fn write_library() -> RwLockWriteGuard<'static, Library<LevelObject>> {
-    LIBRARY.write().expect("the library lock is never poisoned")
-}
-
-fn to_located((path, level): (&Path, &Level)) -> Located {
-    (path.to_owned(), level.clone())
+/// Loads one level, a folder or a zip, without adding it to the loaded ones.
+/// Blocks.
+pub fn load(loader: &Loader, path: &Path, wip: bool) -> Result<Level> {
+    let unpack_folder = CONFIG
+        .read()
+        .expect("the config lock is never poisoned")
+        .unpack_folder();
+    Ok(load::load(loader, cache(), &unpack_folder, path, wip)?.map(Arc::new))
 }
 
 /// The loaded levels, with those that are not WIP first.
 pub fn all() -> Vec<Located> {
-    read_library().iter().map(to_located).collect()
+    SONGS.all()
 }
 
 /// The level loaded from `path`, or whose files are there.
 pub fn by_path(path: &Path) -> Option<Located> {
-    read_library().by_path(path).map(to_located)
+    SONGS.by_path(path)
 }
 
 /// Ignores case, as does [`by_hash`].
 pub fn by_id(id: &str) -> Option<Located> {
-    read_library().by_id(id).map(to_located)
+    SONGS.by_id(id)
 }
 
 pub fn by_hash(hash: &str) -> Option<Located> {
-    read_library().by_hash(hash).map(to_located)
+    SONGS.by_hash(hash)
 }
 
 /// Forgets every level, without deleting any files.
 pub fn clear() {
-    *write_library() = Library::default();
+    SONGS.clear();
 }

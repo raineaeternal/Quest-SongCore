@@ -12,6 +12,8 @@ extern "C" {
 
 // Returns a completion that is already done if the loader has not started.
 songcore_completion* songcore_refresh_songs(bool full_refresh);
+// Happens on the main thread in a later frame, whichever thread calls. The
+// custom_level_packs_refreshed event tells when it is done.
 void songcore_refresh_level_packs(void);
 songcore_completion* songcore_delete_song(SongCoreStr level_path);
 songcore_completion* songcore_delete_level(songcore_level const* level);

@@ -13,7 +13,6 @@
 #include "logging.hpp"
 #include "assets.hpp"
 
-#include "bsml/BSML/MainThreadScheduler.hpp"
 #include "bsml/Helpers/utilities.hpp"
 
 #include <algorithm>
@@ -24,18 +23,12 @@ DEFINE_TYPE(SongCore::SongLoader, RuntimeSongLoader);
 namespace SongCore::SongLoader {
     RuntimeSongLoader* RuntimeSongLoader::_instance = nullptr;
 
-    // Runs the loader's own event on the main thread, and waits for it. The
-    // public events are Rust's, which it runs around the bridge calls.
+    // Runs one of the loader's own events. Only call this on the main thread, where
+    // Rust makes the bridge calls that do. The public events are Rust's, which it
+    // runs around those calls.
     template <typename... TArgs>
     static void InvokeEvent(unordered_event_callback<TArgs...> const& event, std::type_identity_t<TArgs>... args) {
-        // Shared, because the waiting thread may go on before set_value has returned.
-        auto ran = std::make_shared<std::promise<void>>();
-        auto future = ran->get_future();
-        BSML::MainThreadScheduler::Schedule([&, ran] {
-            Guard("A song event handler", [&] { event.invoke(args...); });
-            ran->set_value();
-        });
-        future.wait();
+        Guard("A song event handler", [&] { event.invoke(args...); });
     }
 
     // Rust calls this when the work behind a future is done. `context` is the
@@ -230,7 +223,9 @@ namespace SongCore::SongLoader {
 
             levels.insert(levels.end(), wipLevels.begin(), wipLevels.end());
             self->_allLoadedLevels = std::move(levels);
+        }
 
+        static void Publish(RuntimeSongLoader* self) {
             self->RefreshLevelPacks();
             InvokeEvent(self->SongsLoaded, self->_allLoadedLevels);
             self->_areSongsLoaded = true;
@@ -268,7 +263,11 @@ void sc_song_loaded(RuntimeSongLoader* owner) {
 }
 
 void sc_songs_loaded(RuntimeSongLoader* owner, sc_song const* songs, size_t count) {
-    Guard("Finishing a refresh", [&] { RuntimeSongLoaderBridge::AllLoaded(owner, {songs, count}); });
+    Guard("Filling the level packs", [&] { RuntimeSongLoaderBridge::AllLoaded(owner, {songs, count}); });
+}
+
+void sc_songs_publish(RuntimeSongLoader* owner) {
+    Guard("Finishing a refresh", [&] { RuntimeSongLoaderBridge::Publish(owner); });
 }
 
 void sc_song_will_be_deleted(RuntimeSongLoader* owner, sc_song const* song) {

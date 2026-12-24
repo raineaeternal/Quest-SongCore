@@ -161,7 +161,7 @@ mod tests {
 
     use super::*;
 
-    // x86 traps on these divisions, so the C++ comparison cannot cover them.
+    // The C++ divided by zero here, which traps on x86.
     #[test]
     fn zero_block_size_divides_like_aarch64() {
         let mut header = [0u8; 44];
