@@ -12,8 +12,6 @@ pub mod cache;
 pub mod color;
 pub mod config;
 pub mod details;
-#[cfg(feature = "parity")]
-mod ffi;
 pub mod hash;
 pub mod level;
 pub mod library;

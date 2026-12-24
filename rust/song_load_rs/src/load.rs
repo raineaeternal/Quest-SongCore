@@ -13,7 +13,7 @@ use crate::beatmap::BeatmapSource;
 use crate::cache::SongCache;
 use crate::details::{self, LevelDetails, SaveDataVersion};
 use crate::hash::DifficultyFiles;
-use crate::level::{LevelFiles, set_length};
+use crate::level::LevelFiles;
 use crate::library::Level;
 
 /// What only the game can do.
@@ -31,10 +31,6 @@ pub trait Game {
     /// The files `data` names. They come from the game's parser, so that a level
     /// is hashed from the same files that the game opens.
     fn names(&self, data: &Self::SaveData) -> Result<FileNames>;
-
-    /// The song's length in seconds, worked out from a difficulty. Only called
-    /// if the audio file does not say.
-    fn length_from_map(&self, data: &Self::SaveData, files: &LevelFiles) -> Result<f32>;
 
     fn create(&self, data: Self::SaveData, level: &CheckedLevel) -> Result<Self::Object>;
 }
@@ -109,7 +105,7 @@ pub struct CheckedLevel<'a> {
     /// Has the level's files, for the game to open by path.
     pub folder: &'a Path,
     pub names: &'a FileNames,
-    /// The song's length in seconds.
+    /// The song's length in seconds, 0 if unknown.
     pub duration: f32,
 }
 
@@ -166,7 +162,7 @@ pub fn create<G: Game>(
     let names = game.names(&data)?;
     let files = names.files(source);
     let id = level_id(&files, cache, wip)?;
-    let duration = song_length(&files, cache, || game.length_from_map(&data, &files));
+    let duration = song_length(&files, cache);
     let level = CheckedLevel {
         id: &id,
         folder: &folder,
@@ -213,21 +209,12 @@ fn level_id(files: &LevelFiles, cache: &RwLock<impl SongCache>, wip: bool) -> Re
     Ok(format!("custom_level_{hash}{suffix}"))
 }
 
-/// The song's length, worked out from the map if the audio file does not say.
-fn song_length(
-    files: &LevelFiles,
-    cache: &RwLock<impl SongCache>,
-    from_map: impl FnOnce() -> Result<f32>,
-) -> f32 {
+/// The song's length in seconds. 0 if the audio file does not say, which is not
+/// remembered, so that a replaced file is read again.
+fn song_length(files: &LevelFiles, cache: &RwLock<impl SongCache>) -> f32 {
     files.length(cache).unwrap_or_else(|| {
-        let length = from_map().unwrap_or_else(|error| {
-            warn!(
-                "No length for {}, so it will be 0: {error:#}",
-                files.source.get_real_path().display()
-            );
-            0.0
-        });
-        set_length(cache, files.source, length);
-        length
+        let song = files.source.get_real_path().join(files.song);
+        warn!("Cannot tell the length of {}, so it will be 0", song.display());
+        0.0
     })
 }

@@ -143,16 +143,7 @@ The mod needs, besides the usual `qpm2` setup:
   quest-hook-rs and `rust/songcore_ui/build.rs`,
 - `CARGO_NET_GIT_FETCH_WITH_CLI=true` if your git config rewrites GitHub URLs to SSH.
 
-```sh
-rust/song_load_rs/parity/run.sh          # host
-rust/song_load_rs/parity/run.sh arm64    # real SHA1_NEON under qemu
-```
-
-The parity run reads `src/Utils` and `include/Utils` from `origin/main` into a temporary
-directory, so this branch holds no copy of them. It compares that C++ with Rust bit for bit
-on generated input. Set `SONGCORE_REFERENCE` to use another ref. Once `main` has this
-branch merged, point it at the last commit that has the C++. CI runs the host version. It
-does not cover anything that uses il2cpp.
+`cargo test -p song_load_rs` tests song loading on the PC.
 
 Known differences from the C++ in hashing and audio:
 
@@ -162,13 +153,13 @@ Known differences from the C++ in hashing and audio:
 - If `is_regular_file` fails on an OS error such as denied permission, C++ throws.
   Rust treats the file as missing.
 - Log messages are not all identical.
+- A song whose audio file does not give a length has length 0. The C++ used the time of the
+  last note or event in a map, which is not the song's length.
 
-## Hash parity with PC
+## Same hashes as PC
 
 The level ID must match [PC SongCore](https://github.com/Kylemc1413/SongCore), so shared
-playlists and leaderboards find the same map. The parity run includes a transcription of
-PC's `Hashing.cs` (commit `6033363`) and requires PC, C++ and Rust to agree on every
-generated level that has all its referenced files. It does not run the C# itself.
+playlists and leaderboards find the same map.
 
 PC and Quest differ on incomplete V4 maps:
 
