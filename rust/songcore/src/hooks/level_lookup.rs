@@ -52,7 +52,7 @@ fn level_data(level: Gc<BeatmapLevel>) -> Gc<IBeatmapLevelData> {
     let level = level?;
     // SAFETY: the shim takes and returns live il2cpp objects, and hands back
     // what the level already held.
-    unsafe { sc_custom_level_data(level) }
+    unsafe { sc_custom_level_data(level.into()) }
 }
 
 #[hook("", "BeatmapLevelsRepository", "GetBeatmapLevelById")]

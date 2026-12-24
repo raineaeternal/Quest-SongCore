@@ -1,25 +1,29 @@
 //! Deleting a level and its files.
 
-use std::fs;
-use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use lapiz_rs::task::UnityExecutor;
 use log::{info, warn};
 use quest_hook::libil2cpp::SafePtr;
-use quest_hook::libil2cpp::thread::spawn_attached;
 
 use super::completion::{Completion, Done};
 use super::events::{SONG_DELETED, SONG_WILL_BE_DELETED};
 use super::host::RuntimeSongLoader;
-use super::library::{by_path, write_library};
+use super::library::{SONGS, by_path};
 use crate::bridge::{CSong, sc_song_deleted, sc_song_will_be_deleted};
-use crate::main_thread;
+use crate::runtime;
 
 /// Deletes a level and its files in the background. `path` is where it was
 /// loaded from, or its folder.
 pub fn delete(owner: SafePtr<RuntimeSongLoader>, path: PathBuf, done: Done) {
-    spawn_attached(move || {
-        delete_now(&owner, &path);
+    let Some(main) = runtime::main() else {
+        warn!("Cannot delete {}, the game has not started", path.display());
+        return done();
+    };
+    runtime::spawn(async move {
+        if let Err(error) = delete_now(&main, &owner, &path).await {
+            warn!("Stopped deleting {}: {error}", path.display());
+        }
         done();
     });
 }
@@ -29,43 +33,40 @@ pub fn delete_remembered(path: PathBuf) -> Completion {
     Completion::of("delete a song", |host, done| delete(host.owner, path, done))
 }
 
-fn delete_now(owner: &SafePtr<RuntimeSongLoader>, path: &Path) {
+/// Fails if the game ends meanwhile.
+async fn delete_now(
+    main: &UnityExecutor,
+    owner: &SafePtr<RuntimeSongLoader>,
+    path: &Path,
+) -> lapiz_rs::Result<()> {
     let Some((path, level)) = by_path(path) else {
         warn!(
             "Cannot delete {}, no level was loaded from it",
             path.display()
         );
-        return;
+        return Ok(());
     };
     info!("Deleting {}", path.display());
 
-    let deleted = (path.clone(), level.clone());
-    main_thread::run_and_wait(move || SONG_WILL_BE_DELETED.invoke(&deleted));
-    let song = CSong::new(&path, level.wip, level.object.object.as_gc());
-    // SAFETY: `owner`, `path` and `level` outlive both calls.
-    unsafe { sc_song_will_be_deleted(owner.as_gc(), &song) };
-    for path in [&path, &level.folder] {
-        if let Err(error) = remove(path) {
-            warn!("Cannot delete {}: {error}", path.display());
-        }
-    }
-    write_library().remove(&path);
-    // The C++ level packs keep the level until the next refresh.
-    unsafe { sc_song_deleted(owner.as_gc(), &song) };
-    main_thread::run_and_wait(|| SONG_DELETED.invoke(&()));
-}
+    let (deleted, loader) = ((path.clone(), level.clone()), owner.clone());
+    main.run(async move {
+        SONG_WILL_BE_DELETED.invoke(&deleted);
+        let (path, level) = &deleted;
+        let song = CSong::new(path, level.wip, level.object.object.as_gc());
+        // SAFETY: `loader` and `deleted` outlive the call, on the main thread.
+        unsafe { sc_song_will_be_deleted(loader.as_gc(), &song) };
+    })
+    .await?;
 
-/// Deletes a file or folder, if it exists.
-fn remove(path: &Path) -> io::Result<()> {
-    let removed = fs::symlink_metadata(path).and_then(|metadata| {
-        if metadata.is_dir() {
-            fs::remove_dir_all(path)
-        } else {
-            fs::remove_file(path)
-        }
-    });
-    match removed {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        removed => removed,
-    }
+    SONGS.delete(path.clone(), &level).await;
+
+    let loader = owner.clone();
+    main.run(async move {
+        let song = CSong::new(&path, level.wip, level.object.object.as_gc());
+        // The C++ level packs keep the level until the next refresh.
+        // SAFETY: as above.
+        unsafe { sc_song_deleted(loader.as_gc(), &song) };
+        SONG_DELETED.invoke(&());
+    })
+    .await
 }

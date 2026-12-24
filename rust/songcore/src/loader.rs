@@ -1,15 +1,14 @@
-//! Creates the level objects for a custom level.
+//! What `song_load_rs` needs from the game to load a level: its `Info.dat`
+//! parsers and its level objects.
 //!
 //! The C++ `LevelLoader` is a frozen copy kept for other mods. Change level
 //! loading here.
 
 use std::ffi::CString;
-use std::io::ErrorKind;
 use std::iter::repeat_n;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
-use std::sync::{Arc, LazyLock, RwLock};
 
 use anyhow::{Context, Result, bail, ensure};
 use bs_cordl::BeatmapLevelSaveDataVersion4::{
@@ -31,99 +30,23 @@ use bs_cordl::Newtonsoft::Json::JsonConvert;
 use bs_cordl::System::Collections::Generic::{Dictionary_2, IReadOnlyList_1};
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
 use bs_cordl::UnityEngine::{Color, JsonUtility};
-use log::{error, warn};
+use log::warn;
 use quest_hook::libil2cpp::{
-    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, Returned,
+    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, Returned, SafePtr,
     unsafe_impl_value_type, write_barrier,
 };
 use smallvec::{SmallVec, smallvec};
 use song_load_rs::beatmap::BeatmapSource;
-use song_load_rs::cache::{FileCache, SongCache};
-use song_load_rs::details::{self, LevelDetails, SaveDataVersion};
-use song_load_rs::hash::DifficultyFiles;
+use song_load_rs::details::SaveDataVersion;
 use song_load_rs::level::{self, LevelFiles};
-use song_load_rs::{color, level::set_length};
+use song_load_rs::load::{CheckedLevel, FileNames, Game, LevelInfo, read_text};
+use song_load_rs::color;
 
 use crate::bridge::{
     LevelArgs, sc_custom_save_data_v3, sc_custom_save_data_v4, sc_new_level,
 };
 use crate::characteristics;
-use crate::config::CONFIG;
 use crate::utils::{Class, ExceptionText, Strings};
-
-const CACHE_FILE: &str =
-    "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
-
-pub static CACHE: LazyLock<RwLock<FileCache>> =
-    LazyLock::new(|| RwLock::new(FileCache::new(CACHE_FILE)));
-
-/// Reads the song info cache, or starts a new file if it is missing or damaged.
-pub fn load_cache() {
-    let loaded = CACHE
-        .write()
-        .expect("the cache lock is never poisoned")
-        .reload_cache();
-    if let Err(error) = &loaded
-        && error.kind() != ErrorKind::NotFound
-    {
-        error!("Failed to load the song info cache: {error}");
-    }
-    if !loaded.unwrap_or(false) {
-        save_cache();
-    }
-}
-
-pub fn save_cache() {
-    let cache = CACHE.read().expect("the cache lock is never poisoned");
-    if let Err(error) = cache.save_cache() {
-        error!("Failed to save the song info cache: {error}");
-    }
-}
-
-/// A level that was just created. Root `object` before keeping it.
-pub struct LoadedLevel {
-    pub id: String,
-    /// Has the level's files, for the game to open by path.
-    pub folder: PathBuf,
-    /// A `CustomBeatmapLevel`.
-    pub object: NonNullGc<BeatmapLevel>,
-    /// The parts of the `Info.dat` that the C ABI hands to mods.
-    pub info: LevelInfo,
-}
-
-/// The parts of an `Info.dat` that the C ABI hands to mods. The game's own
-/// parsers have already accepted the file by the time this is made.
-pub struct LevelInfo {
-    /// The text of the `Info.dat`, for mods that read their own custom data.
-    pub text: Arc<str>,
-    pub version: SaveDataVersion,
-    /// The requirements, colors and play flags in the custom data. `None` if
-    /// it is malformed, which does not stop the level from loading.
-    pub details: Option<LevelDetails>,
-}
-
-impl LevelInfo {
-    /// Reads the `Info.dat` of `source`.
-    pub fn read(source: &BeatmapSource) -> Result<Self> {
-        Self::parse(&read_info(source)?)
-    }
-
-    fn parse(text: &str) -> Result<Self> {
-        let version = if LevelFiles::is_v4(text) {
-            SaveDataVersion::V4
-        } else {
-            SaveDataVersion::V3
-        };
-        let details = serde_json::from_str::<serde_json::Value>(text)
-            .ok()
-            .and_then(|doc| details::parse(&doc, version));
-        Ok(LevelInfo {
-            text: Arc::from(text),
-            version,
-            details,
-        })
-    }
-}
 
 /// `songcore_rs_loader`: the game objects loading needs.
 #[repr(C)]
@@ -171,129 +94,64 @@ pub type BasicData = Dictionary_2<BasicDataKey, Gc<BeatmapBasicData>>;
 
 // Files
 
-/// The names in a save data, as Rust strings. A null one is empty.
-struct Names {
-    song: String,
-    cover: String,
-    audio_data: Option<String>,
-    difficulties: Vec<(String, String)>,
+fn text(string: Gc<Il2CppString>) -> String {
+    string
+        .as_ref()
+        .map(Il2CppString::to_string_lossy)
+        .unwrap_or_default()
 }
 
-impl Names {
-    /// `data._difficultyBeatmapSets` must not be null.
-    fn v3(data: &StandardLevelInfoSaveData) -> Self {
-        let name = |name: Gc<Il2CppString>| name.as_ref().map(Il2CppString::to_string_lossy);
-        Names {
-            song: name(data._songFilename).unwrap_or_default(),
-            cover: name(data._coverImageFilename).unwrap_or_default(),
-            audio_data: None,
-            difficulties: data
-                ._difficultyBeatmapSets
-                .as_slice()
-                .iter()
-                .filter_map(Gc::as_ref)
-                .filter_map(|set| set._difficultyBeatmaps.as_ref())
-                .flat_map(|maps| maps.as_slice())
-                .filter_map(Gc::as_ref)
-                .map(|map| {
-                    let beatmap = name(map._beatmapFilename).unwrap_or_default();
-                    (beatmap, String::new())
-                })
-                .collect(),
-        }
-    }
-
-    fn v4(
-        data: &BeatmapLevelSaveData,
-        maps: &[Gc<BeatmapLevelSaveData_DifficultyBeatmap>],
-    ) -> Self {
-        let name = |name: Gc<Il2CppString>| name.as_ref().map(Il2CppString::to_string_lossy);
-        Names {
-            song: name(data.audio.songFilename).unwrap_or_default(),
-            cover: name(data.coverImageFilename).unwrap_or_default(),
-            audio_data: Some(name(data.audio.audioDataFilename).unwrap_or_default()),
-            difficulties: maps
-                .iter()
-                .filter_map(Gc::as_ref)
-                .map(|map| {
-                    (
-                        name(map.beatmapDataFilename).unwrap_or_default(),
-                        name(map.lightshowDataFilename).unwrap_or_default(),
-                    )
-                })
-                .collect(),
-        }
-    }
-
-    fn files<'a>(&'a self, source: &'a BeatmapSource) -> LevelFiles<'a> {
-        LevelFiles {
-            source,
-            song: Path::new(&self.song),
-            cover: Path::new(&self.cover),
-            audio_data: self.audio_data.as_deref().map(Path::new),
-            difficulties: self
-                .difficulties
-                .iter()
-                .map(|(beatmap, lightshow)| DifficultyFiles {
-                    beatmap: Path::new(beatmap),
-                    lightshow: Path::new(lightshow),
-                })
-                .collect(),
-        }
+/// `data._difficultyBeatmapSets` must not be null.
+fn names_v3(data: &StandardLevelInfoSaveData) -> FileNames {
+    FileNames {
+        song: text(data._songFilename),
+        cover: text(data._coverImageFilename),
+        audio_data: None,
+        difficulties: data
+            ._difficultyBeatmapSets
+            .as_slice()
+            .iter()
+            .filter_map(Gc::as_ref)
+            .filter_map(|set| set._difficultyBeatmaps.as_ref())
+            .flat_map(|maps| maps.as_slice())
+            .filter_map(Gc::as_ref)
+            .map(|map| (text(map._beatmapFilename), String::new()))
+            .collect(),
     }
 }
 
-/// The level hash, or `None` after logging why there is none.
-pub fn level_hash(files: &LevelFiles) -> Option<String> {
-    let location = files.source.get_real_path();
-    let missing = |name: &Path| {
-        let file = location.join(name);
-        error!("Cannot hash missing file {}", file.display());
-    };
-    let hash = files.hash(&CACHE, missing)?;
-    // A cached hash comes from a file on disk, so do not trust its length.
-    if hash.len() != 40 {
-        error!("Invalid cached hash for {}", location.display());
-        return None;
-    }
-    Some(hash)
-}
-
-/// Checks the level's files and returns its ID.
-fn level_id(files: &LevelFiles, wip: bool) -> Result<String> {
-    if let Some(file) = files.missing_file() {
-        bail!("missing level file '{}'", file.display());
-    }
-    let hash = level_hash(files).context("could not hash the level")?;
-    let suffix = if wip { " WIP" } else { "" };
-    Ok(format!("custom_level_{hash}{suffix}"))
-}
-
-/// The song's length, worked out from the map if the audio file does not say.
-fn song_length(files: &LevelFiles, from_map: impl FnOnce() -> Result<f32>) -> f32 {
-    files.length(&CACHE).unwrap_or_else(|| {
-        let length = from_map().unwrap_or_else(|error| {
-            warn!(
-                "No length for {}, so it will be 0: {error:#}",
-                files.source.get_real_path().display()
-            );
-            0.0
-        });
-        set_length(&CACHE, files.source, length);
-        length
+fn names_v4(data: &BeatmapLevelSaveData) -> Result<FileNames> {
+    Ok(FileNames {
+        song: text(data.audio.songFilename),
+        cover: text(data.coverImageFilename),
+        audio_data: Some(text(data.audio.audioDataFilename)),
+        difficulties: difficulties_v4(data)?
+            .iter()
+            .filter_map(Gc::as_ref)
+            .map(|map| {
+                (
+                    text(map.beatmapDataFilename),
+                    text(map.lightshowDataFilename),
+                )
+            })
+            .collect(),
     })
 }
 
-fn read(source: &BeatmapSource, name: &Path) -> Result<String> {
-    source
-        .get_file_text(name)
-        .with_context(|| source.get_real_path().join(name).display().to_string())
+fn difficulties_v4(
+    data: &BeatmapLevelSaveData,
+) -> Result<&[Gc<BeatmapLevelSaveData_DifficultyBeatmap>]> {
+    let maps = data.difficultyBeatmaps.as_ref();
+    Ok(maps.context("no difficulties")?.as_slice())
 }
 
 // Save data
 
-fn read_info(source: &BeatmapSource) -> Result<String> {
-    read(source, source.get_info_dat_name().context("no info.dat")?)
+/// A parsed `Info.dat`: a `CustomLevelInfoSaveDataV2` or a
+/// `CustomBeatmapLevelSaveDataV4`.
+pub enum SaveData {
+    V3(NonNullGc<StandardLevelInfoSaveData>),
+    V4(NonNullGc<BeatmapLevelSaveData>),
 }
 
 #[deprecated(note = "use serde or song_load_rs")]
@@ -325,11 +183,11 @@ fn parse_v4(info: &str) -> Result<NonNullGc<BeatmapLevelSaveData>> {
 }
 
 pub fn save_data_v3(source: &BeatmapSource) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
-    parse_v3(&read_info(source)?)
+    parse_v3(&LevelInfo::read(source)?.text)
 }
 
 pub fn save_data_v4(source: &BeatmapSource) -> Result<NonNullGc<BeatmapLevelSaveData>> {
-    parse_v4(&read_info(source)?)
+    parse_v4(&LevelInfo::read(source)?.text)
 }
 
 // Song length from the map
@@ -353,7 +211,7 @@ fn length_v3(source: &BeatmapSource, data: &StandardLevelInfoSaveData) -> Result
                 .find(|name| source.has_file(Path::new(name)))
         })
         .context("no difficulty files")?;
-    let map = from_json::<BeatmapSaveDataV3>(&read(source, Path::new(&name))?)?;
+    let map = from_json::<BeatmapSaveDataV3>(&read_text(source, Path::new(&name))?)?;
 
     // A list's array has unused space at the end.
     let mut last_beat = 0.0;
@@ -393,21 +251,21 @@ fn length_v4(files: &LevelFiles) -> Result<f32> {
         .iter()
         .find(|difficulty| source.has_file(difficulty.beatmap))
         .context("no difficulty files")?;
-    let map = from_json::<BeatmapSaveDataV4>(&read(source, difficulty.beatmap)?)?;
+    let map = from_json::<BeatmapSaveDataV4>(&read_text(source, difficulty.beatmap)?)?;
     let mut last_beat = 0.0;
     if let Some(notes) = map.colorNotes.as_ref() {
         let notes = notes.as_slice().iter().filter_map(Gc::as_ref);
         last_beat = notes.map(|note| note.b).fold(last_beat, f32::max);
     }
     if source.has_file(difficulty.lightshow) {
-        let lightshow = from_json::<LightshowSaveData>(&read(source, difficulty.lightshow)?)?;
+        let lightshow = from_json::<LightshowSaveData>(&read_text(source, difficulty.lightshow)?)?;
         if let Some(events) = lightshow.basicEvents.as_ref() {
             let events = events.as_slice().iter().filter_map(Gc::as_ref);
             last_beat = events.map(|event| event.b).fold(last_beat, f32::max);
         }
     }
 
-    let audio = read(source, files.audio_data.context("no audio data file")?)?;
+    let audio = read_text(source, files.audio_data.context("no audio data file")?)?;
     let mut tempo = BpmTimeProcessor::New_AudioSaveData2(from_json::<AudioSaveData>(&audio)?.into())
         .exception_text()?;
     tempo.ConvertBeatToTime(last_beat).exception_text()
@@ -550,7 +408,7 @@ impl Difficulty {
 /// Serialized environment names.
 type Environments = SmallVec<[Gc<Il2CppString>; 4]>;
 
-/// The difficulties added so far.
+/// The difficulties added so far. Their files exist, `song_load_rs` checks that.
 struct Difficulties<'a> {
     folder: &'a Path,
     environments: &'a [Gc<Il2CppString>],
@@ -594,16 +452,11 @@ impl Difficulties<'_> {
         let difficulty = difficulty as i32;
 
         let beatmap_path = self.folder.join(&beatmap);
-        if !beatmap_path.is_file() {
-            return skip(format!("no file '{beatmap}'"));
-        }
-        let mut lightshow_path = PathBuf::new();
-        if !lightshow.is_empty() {
-            lightshow_path = self.folder.join(&lightshow);
-            if !lightshow_path.is_file() {
-                return skip(format!("no file '{lightshow}'"));
-            }
-        }
+        let lightshow_path = if lightshow.is_empty() {
+            PathBuf::new()
+        } else {
+            self.folder.join(&lightshow)
+        };
 
         let key = DifficultyKey {
             characteristic,
@@ -674,19 +527,19 @@ impl Difficulties<'_> {
 
     fn level_data(
         &mut self,
-        id: &str,
-        song: &str,
-        audio_data: Option<&str>,
+        level: &CheckedLevel,
     ) -> Result<Gc<FileSystemBeatmapLevelData>> {
         if self.basic_data._count == 0 {
             bail!("no usable difficulties");
         }
+        let names = level.names;
+        let audio_data = names.audio_data.as_ref();
         let audio_data = audio_data.map_or_else(PathBuf::new, |name| self.folder.join(name));
         // The same C# class, spelled with the game's key.
         let beatmaps: Gc<GameBeatmaps> = self.beatmaps.cast().context("beatmap dictionary")?;
         FileSystemBeatmapLevelData::New(
-            Il2CppString::new(id),
-            Il2CppString::new(self.folder.join(song).to_string_lossy()),
+            Il2CppString::new(level.id),
+            Il2CppString::new(self.folder.join(&names.song).to_string_lossy()),
             Il2CppString::new(audio_data.to_string_lossy()),
             beatmaps,
         )
@@ -695,6 +548,33 @@ impl Difficulties<'_> {
 }
 
 // Levels
+
+/// Replaces null fields, which other mods read later. Takes a copy of the
+/// pointer, so this writes to the same object.
+fn replace_nulls(mut data: NonNullGc<StandardLevelInfoSaveData>) {
+    let fields = &mut *data;
+    for name in [
+        &mut fields._environmentName,
+        &mut fields._allDirectionsEnvironmentName,
+    ] {
+        if name.is_null() {
+            *name = Il2CppString::new("");
+            write_barrier(name);
+        }
+    }
+    if fields._environmentNames.is_null() {
+        fields._environmentNames = Il2CppArray::new([]);
+        write_barrier(&mut fields._environmentNames);
+    }
+    if fields._colorSchemes.is_null() {
+        fields._colorSchemes = Il2CppArray::new([]);
+        write_barrier(&mut fields._colorSchemes);
+    }
+    if fields._difficultyBeatmapSets.is_null() {
+        fields._difficultyBeatmapSets = Il2CppArray::new([]);
+        write_barrier(&mut fields._difficultyBeatmapSets);
+    }
+}
 
 impl Loader {
     /// The serialized name of the environment, or of the default if the game
@@ -743,69 +623,12 @@ impl Loader {
             .exception_text()
     }
 
-    /// Loads the level at `path`, a folder or a zip.
-    pub fn load(&self, path: &Path, wip: bool) -> Result<LoadedLevel> {
-        let source = BeatmapSource::from_path(path)?;
-        // Do not unpack a zip that is something else.
-        source.get_info_dat_name().context("no info.dat")?;
-        // TODO: Replace `FileSystemBeatmapLevelData` and `FileSystemPreviewMediaData`
-        // with C++ custom types implementing `IBeatmapLevelData` and
-        // `IPreviewMediaData` that read from a `BeatmapSource`. Then zips need no
-        // unpacking.
-        let unpack_folder = CONFIG
-            .read()
-            .expect("the config lock is never poisoned")
-            .unpack_folder();
-        let folder = source.unpack(&unpack_folder).context("cannot unpack")?;
-
-        let info = read_info(&source)?;
-        let level_info = LevelInfo::parse(&info)?;
-        if LevelFiles::is_v4(&info) {
-            self.load_v4(&source, &folder, wip, parse_v4(&info)?, level_info)
-        } else {
-            self.load_v3(&source, &folder, wip, parse_v3(&info)?, level_info)
-        }
-    }
-
-    /// Creates the level from a V2 or V3 save data. `folder` has the files
-    /// of `source`, for the game to open by path.
-    pub fn load_v3(
+    fn create_v3(
         &self,
-        source: &BeatmapSource,
-        folder: &Path,
-        wip: bool,
         data: NonNullGc<StandardLevelInfoSaveData>,
-        info: LevelInfo,
-    ) -> Result<LoadedLevel> {
-        // Replace null fields, which other mods read later.
-        // This copies the pointer, so it writes to the same object.
-        let mut fields = data;
-        let fields = &mut *fields;
-        for name in [
-            &mut fields._environmentName,
-            &mut fields._allDirectionsEnvironmentName,
-        ] {
-            if name.is_null() {
-                *name = Il2CppString::new("");
-                write_barrier(name);
-            }
-        }
-        if fields._environmentNames.is_null() {
-            fields._environmentNames = Il2CppArray::new([]);
-            write_barrier(&mut fields._environmentNames);
-        }
-        if fields._colorSchemes.is_null() {
-            fields._colorSchemes = Il2CppArray::new([]);
-            write_barrier(&mut fields._colorSchemes);
-        }
-        if fields._difficultyBeatmapSets.is_null() {
-            fields._difficultyBeatmapSets = Il2CppArray::new([]);
-            write_barrier(&mut fields._difficultyBeatmapSets);
-        }
-
-        let names = Names::v3(&data);
-        let files = names.files(source);
-        let id = level_id(&files, wip)?;
+        level: &CheckedLevel,
+    ) -> Result<NonNullGc<BeatmapLevel>> {
+        let folder = level.folder;
         let c_folder = CString::new(folder.as_os_str().as_bytes())?;
 
         // These names belong to the game's environment assets, which stay loaded.
@@ -831,8 +654,6 @@ impl Loader {
             .collect();
         let schemes = color_schemes(schemes, color_scheme_v3)?;
 
-        let duration = song_length(&files, || length_v3(source, &data));
-
         let mut difficulties = self.difficulties(folder, &environments, schemes)?;
         let sets = data._difficultyBeatmapSets.as_slice();
         for set in sets.iter().filter_map(Gc::as_ref) {
@@ -844,19 +665,19 @@ impl Loader {
                 difficulties.add(Difficulty::v3(characteristic, map, has_environments))?;
             }
         }
-        let level_data = difficulties.level_data(&id, &names.song, None)?;
+        let level_data = difficulties.level_data(level)?;
 
         let mut author = data._levelAuthorName;
         if author.is_null() {
             author = Il2CppString::new("");
         }
 
-        let object = new_level(LevelArgs {
+        new_level(LevelArgs {
             folder: c_folder.as_ptr(),
             save_data_v2: data.into(),
             save_data_v4: Gc::null(),
             level_data,
-            id: Il2CppString::new(&id),
+            id: Il2CppString::new(level.id),
             song_name: data._songName,
             song_sub_name: data._songSubName,
             song_author: data._songAuthorName,
@@ -867,39 +688,19 @@ impl Loader {
             time_offset: data._songTimeOffset,
             preview_start: data._previewStartTime,
             preview_duration: data._previewDuration,
-            duration,
+            duration: level.duration,
             preview: self.preview(folder, data._coverImageFilename, data._songFilename)?,
             basic_data: difficulties.basic_data,
-        })?;
-        Ok(LoadedLevel {
-            id,
-            folder: folder.to_owned(),
-            object,
-            info,
         })
     }
 
-    /// Creates the level from a V4 save data. `folder` has the files
-    /// of `source`, for the game to open by path.
-    pub fn load_v4(
+    fn create_v4(
         &self,
-        source: &BeatmapSource,
-        folder: &Path,
-        wip: bool,
         data: NonNullGc<BeatmapLevelSaveData>,
-        info: LevelInfo,
-    ) -> Result<LoadedLevel> {
-        let maps = data
-            .difficultyBeatmaps
-            .as_ref()
-            .context("no difficulties")?
-            .as_slice();
-        let names = Names::v4(&data, maps);
-        let files = names.files(source);
-        let id = level_id(&files, wip)?;
+        level: &CheckedLevel,
+    ) -> Result<NonNullGc<BeatmapLevel>> {
+        let folder = level.folder;
         let c_folder = CString::new(folder.as_os_str().as_bytes())?;
-
-        let duration = song_length(&files, || length_v4(&files));
 
         // These names belong to the game's environment assets, which stay loaded.
         let environments: Environments = data
@@ -925,7 +726,7 @@ impl Loader {
         // The save data keeps these names reachable.
         let mut mappers = SmallVec::<[_; 8]>::new();
         let mut lighters = SmallVec::<[_; 8]>::new();
-        for map in maps.iter().filter_map(Gc::as_ref) {
+        for map in difficulties_v4(&data)?.iter().filter_map(Gc::as_ref) {
             difficulties.add(Difficulty::v4(map))?;
             if let Some(names) = map.beatmapAuthors.mappers.as_ref() {
                 mappers.extend_from_slice(names.as_slice());
@@ -934,7 +735,7 @@ impl Loader {
                 lighters.extend_from_slice(names.as_slice());
             }
         }
-        let level_data = difficulties.level_data(&id, &names.song, names.audio_data.as_deref())?;
+        let level_data = difficulties.level_data(level)?;
 
         let preview = data.songPreviewFilename.as_ref();
         let has_preview = preview.is_some_and(|name| !name.as_utf16().is_empty());
@@ -943,12 +744,12 @@ impl Loader {
         } else {
             data.audio.songFilename
         };
-        let object = new_level(LevelArgs {
+        new_level(LevelArgs {
             folder: c_folder.as_ptr(),
             save_data_v2: Gc::null(),
             save_data_v4: data.into(),
             level_data,
-            id: Il2CppString::new(&id),
+            id: Il2CppString::new(level.id),
             song_name: data.song.title,
             song_sub_name: data.song.subTitle,
             song_author: data.song.author,
@@ -963,16 +764,48 @@ impl Loader {
             time_offset: 0.0,
             preview_start: data.audio.previewStartTime,
             preview_duration: data.audio.previewDuration,
-            duration,
+            duration: level.duration,
             preview: self.preview(folder, data.coverImageFilename, preview_song)?,
             basic_data: difficulties.basic_data,
-        })?;
-        Ok(LoadedLevel {
-            id,
-            folder: folder.to_owned(),
-            object,
-            info,
         })
+    }
+}
+
+impl Game for Loader {
+    type SaveData = SaveData;
+    /// A `CustomBeatmapLevel`.
+    type Object = SafePtr<BeatmapLevel>;
+
+    fn parse(&self, info: &LevelInfo) -> Result<SaveData> {
+        Ok(match info.version {
+            SaveDataVersion::V3 => SaveData::V3(parse_v3(&info.text)?),
+            SaveDataVersion::V4 => SaveData::V4(parse_v4(&info.text)?),
+        })
+    }
+
+    fn names(&self, data: &SaveData) -> Result<FileNames> {
+        match data {
+            SaveData::V3(data) => {
+                replace_nulls(*data);
+                Ok(names_v3(data))
+            }
+            SaveData::V4(data) => names_v4(data),
+        }
+    }
+
+    fn length_from_map(&self, data: &SaveData, files: &LevelFiles) -> Result<f32> {
+        match data {
+            SaveData::V3(data) => length_v3(files.source, data),
+            SaveData::V4(_) => length_v4(files),
+        }
+    }
+
+    fn create(&self, data: SaveData, level: &CheckedLevel) -> Result<SafePtr<BeatmapLevel>> {
+        let object = match data {
+            SaveData::V3(data) => self.create_v3(data, level)?,
+            SaveData::V4(data) => self.create_v4(data, level)?,
+        };
+        Ok(SafePtr::new(object))
     }
 }
 

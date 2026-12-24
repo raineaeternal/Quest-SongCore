@@ -4,6 +4,7 @@
 use lapiz_rs::Zenjector;
 use log::error;
 
+use crate::runtime;
 use crate::zenject::{self, Container, Location, Service};
 
 /// `id` and `version` are the ones the mod gives scotland2.
@@ -12,6 +13,10 @@ pub fn install(id: &str, version: &str) {
         Ok(zenjector) => zenjector,
         Err(e) => return error!("Cannot get the zenjector: {e}"),
     };
+    // First, because the song loader starts a refresh as soon as it can.
+    if let Err(e) = zenjector.install(Location::APP, runtime::install) {
+        return error!("Cannot install the main-thread executor: {e}");
+    }
     zenject::install(zenjector, Location::APP, bind_app);
     zenject::install(zenjector, Location::MENU, bind_menu);
     zenject::install(zenjector, Location::GAME_CORE, bind_game_core);

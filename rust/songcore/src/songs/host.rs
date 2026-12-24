@@ -2,6 +2,7 @@
 
 use std::sync::RwLock;
 
+use lapiz_rs::task::UnityExecutor;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, SafePtr, unsafe_impl_reference_type};
 
 use crate::bridge::sc_refresh_level_packs;
@@ -23,6 +24,8 @@ pub struct Host {
     pub owner: SafePtr<RuntimeSongLoader>,
     /// Its objects belong to `owner`, which keeps them alive.
     pub loader: Loader,
+    /// That game's main thread. Work on it is cancelled when the game restarts.
+    pub main: UnityExecutor,
 }
 
 /// The last `RuntimeSongLoader` to ask for anything, for calls that have no
@@ -43,10 +46,11 @@ pub fn owner() -> Option<Gc<RuntimeSongLoader>> {
     last_host().map(|host| host.owner.as_gc())
 }
 
-/// `RuntimeSongLoader::RefreshLevelPacks`, for the C ABI.
+/// `RuntimeSongLoader::RefreshLevelPacks` in the next frame, for the C ABI.
 pub fn refresh_level_packs() {
     if let Some(host) = last_host() {
-        // SAFETY: `host` keeps the loader alive through the call.
-        unsafe { sc_refresh_level_packs(host.owner.as_gc()) };
+        // SAFETY: `owner` is alive, and this is the main thread.
+        host.main
+            .spawn(async move { unsafe { sc_refresh_level_packs(host.owner.as_gc()) } });
     }
 }
