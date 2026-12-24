@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use song_load_rs::details::SaveDataVersion;
-use song_load_rs::level::LevelFiles;
 use song_load_rs::library::Level;
 use song_load_rs::load::{self, CheckedLevel, FileNames, Game, LevelInfo, Loaded};
 use song_load_rs::loader::{Progress, SongLoader, Summary};
@@ -39,15 +38,27 @@ impl Game for FakeGame {
         })
     }
 
-    fn length_from_map(&self, _: &Vec<String>, files: &LevelFiles) -> Result<f32> {
-        let map = load::read_text(files.source, files.difficulties[0].beatmap)?;
-        Ok(map.parse()?)
-    }
-
     fn create(&self, _: Vec<String>, level: &CheckedLevel) -> Result<f32> {
         assert!(level.folder.join(&level.names.song).is_file());
         Ok(level.duration)
     }
+}
+
+/// Silence: 8-bit mono at 1000 Hz.
+fn wav(seconds: f32) -> Vec<u8> {
+    let size = (seconds * 1000.0) as u32;
+    let mut file = Vec::new();
+    file.extend(b"RIFF");
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    file.extend([1_u16, 1].map(u16::to_le_bytes).concat());
+    file.extend([1000_u32, 1000].map(u32::to_le_bytes).concat());
+    file.extend([1_u16, 8].map(u16::to_le_bytes).concat());
+    file.extend(b"data");
+    file.extend(size.to_le_bytes());
+    file.resize(file.len() + size as usize, 128);
+    file
 }
 
 type Songs = SongLoader<Arc<Loaded<f32>>>;
@@ -76,15 +87,14 @@ impl Setup {
         self.temp.path().join(name)
     }
 
-    /// The audio is not a real file, so the length comes from the map.
-    fn add(&self, name: &str, length: &str) {
+    fn add(&self, name: &str, seconds: f32) {
         let folder = self.path(name);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("Info.dat"), r#"["song", "cover", "map"]"#).unwrap();
-        fs::write(folder.join("map"), length).unwrap();
-        for file in ["song", "cover"] {
-            fs::write(folder.join(file), "").unwrap();
-        }
+        fs::write(folder.join("song"), wav(seconds)).unwrap();
+        fs::write(folder.join("cover"), "").unwrap();
+        // Hashed, so each level gets its own ID.
+        fs::write(folder.join("map"), name).unwrap();
     }
 
     async fn refresh(&self, full: bool) -> Summary {
@@ -111,9 +121,9 @@ impl Setup {
 #[tokio::test]
 async fn loads_levels_and_reports_progress() {
     let setup = Setup::new();
-    setup.add("songs/a", "12.5");
-    setup.add("wip/b", "7");
-    setup.add("songs/broken", "1");
+    setup.add("songs/a", 12.5);
+    setup.add("wip/b", 7.0);
+    setup.add("songs/broken", 1.0);
     fs::remove_file(setup.path("songs/broken/cover")).unwrap();
 
     let summary = setup.refresh(true).await;
@@ -134,11 +144,11 @@ async fn loads_levels_and_reports_progress() {
 #[tokio::test]
 async fn loads_only_new_levels_unless_full() {
     let setup = Setup::new();
-    setup.add("songs/a", "1");
+    setup.add("songs/a", 1.0);
     setup.refresh(true).await;
     let old = setup.songs.by_path(&setup.path("songs/a")).unwrap().1;
 
-    setup.add("songs/b", "2");
+    setup.add("songs/b", 2.0);
     let summary = setup.refresh(false).await;
     assert_eq!(summary, Summary { loaded: 1, total: 2 });
     let found = Progress::Found { loaded: 1, total: 2 };
@@ -156,7 +166,7 @@ async fn loads_only_new_levels_unless_full() {
 #[tokio::test]
 async fn uses_the_saved_cache() {
     let setup = Setup::new();
-    setup.add("songs/a", "3");
+    setup.add("songs/a", 3.0);
     setup.refresh(true).await;
     let file = setup.path("cache.json");
     let saved = fs::read_to_string(&file).unwrap();
@@ -173,10 +183,21 @@ async fn uses_the_saved_cache() {
 }
 
 #[tokio::test]
+async fn an_unknown_length_is_0_and_not_remembered() {
+    let setup = Setup::new();
+    setup.add("songs/a", 1.0);
+    fs::write(setup.path("songs/a/song"), "not audio").unwrap();
+    setup.refresh(true).await;
+    assert_eq!(setup.songs.all()[0].1.object.object, 0.0);
+    let saved = fs::read_to_string(setup.path("cache.json")).unwrap();
+    assert!(!saved.contains("songDuration"), "{saved}");
+}
+
+#[tokio::test]
 async fn deletes_a_level_and_its_files() {
     let setup = Setup::new();
-    setup.add("songs/a", "1");
-    setup.add("songs/b", "2");
+    setup.add("songs/a", 1.0);
+    setup.add("songs/b", 2.0);
     setup.refresh(true).await;
     let (path, level) = setup.songs.by_path(&setup.path("songs/a")).unwrap();
     setup.songs.delete(path.clone(), &level).await;
@@ -192,7 +213,7 @@ async fn limits_how_many_levels_load_at_once() {
     static MOST: AtomicUsize = AtomicUsize::new(0);
     let setup = Setup::new();
     for index in 0..30 {
-        setup.add(&format!("songs/{index}"), "1");
+        setup.add(&format!("songs/{index}"), 1.0);
     }
     let load = |path: &Path, wip| {
         MOST.fetch_max(LOADING.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);

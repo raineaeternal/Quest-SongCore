@@ -5,13 +5,6 @@ edition = "2024"
 
 # Finds, checks, hashes and keeps the levels. Nothing in this crate may touch
 # il2cpp: what needs the game goes through `load::Game`. See docs/rust-interop.md.
-[lib]
-crate-type = ["rlib", "staticlib"]
-
-[features]
-# The C functions that parity/run.sh links against the C++ from main. Never on in
-# the mod: a cdylib exports every `#[no_mangle]` function it links.
-parity = []
 
 [dependencies]
 anyhow = "1"

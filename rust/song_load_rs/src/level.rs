@@ -101,7 +101,7 @@ impl LevelFiles<'_> {
     }
 
     /// The song's length in seconds, from the cache or the audio file. `None`
-    /// means it has to come from the map; pass that to [`set_length`].
+    /// if the audio file does not say.
     pub fn length<C: SongCache + ?Sized>(&self, cache: &RwLock<C>) -> Option<f32> {
         let entry = get_metadata(cache, self.source);
         if let Some(duration) = entry.as_ref().and_then(|entry| entry.song_length) {
@@ -117,7 +117,7 @@ impl LevelFiles<'_> {
     }
 }
 
-/// Remembers a length worked out from the map.
+/// Remembers a length. Only for the deprecated C++ `LevelLoader`.
 pub fn set_length<C: SongCache + ?Sized>(cache: &RwLock<C>, level: &BeatmapSource, duration: f32) {
     if let Some(entry) = get_metadata(cache, level) {
         update_metadata(cache, level, entry.fingerprint, |entry| {

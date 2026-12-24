@@ -171,8 +171,8 @@ typedef struct {
 bool songcore_rs_level_verify(songcore_rs_level_files const* files);
 // `out` receives 40 uppercase hex characters and a null terminator.
 bool songcore_rs_level_hash(songcore_rs_level_files const* files, char* out);
-// Returns false if the length has to be worked out from the map. Pass the
-// result to songcore_rs_level_set_length.
+// Returns false if the audio file does not say. The deprecated LevelLoader then
+// passes its own guess to songcore_rs_level_set_length.
 bool songcore_rs_level_length(songcore_rs_level_files const* files, float* seconds);
 void songcore_rs_level_set_length(char const* folder, float seconds);
 

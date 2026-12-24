@@ -12,41 +12,37 @@ use std::ptr::null_mut;
 
 use anyhow::{Context, Result, bail, ensure};
 use bs_cordl::BeatmapLevelSaveDataVersion4::{
-    AudioSaveData, BeatmapLevelSaveData, BeatmapLevelSaveData_ColorScheme,
+    BeatmapLevelSaveData, BeatmapLevelSaveData_ColorScheme,
     BeatmapLevelSaveData_DifficultyBeatmap,
 };
-use bs_cordl::BeatmapSaveDataVersion3::{
-    BeatmapSaveData as BeatmapSaveDataV3, BpmChangeEventData,
-};
-use bs_cordl::BeatmapSaveDataVersion4::{BeatmapSaveData as BeatmapSaveDataV4, LightshowSaveData};
 use bs_cordl::GlobalNamespace::{
     AudioClipAsyncLoader, BeatmapBasicData, BeatmapCharacteristic, BeatmapDifficulty,
-    BeatmapDifficultySerializedMethods, BeatmapLevel, BpmTimeProcessor, ColorScheme, EnvironmentName,
+    BeatmapDifficultySerializedMethods, BeatmapLevel, ColorScheme, EnvironmentName,
     EnvironmentType, EnvironmentsListModel, FileDifficultyBeatmap, FileSystemBeatmapLevelData,
     FileSystemPreviewMediaData, GameplayType, PlayerSaveData_ColorScheme, SpriteAsyncLoader,
     StandardLevelInfoSaveData, StandardLevelInfoSaveData_DifficultyBeatmap,
 };
 use bs_cordl::Newtonsoft::Json::JsonConvert;
-use bs_cordl::System::Collections::Generic::{Dictionary_2, IReadOnlyList_1};
+use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
-use bs_cordl::UnityEngine::{Color, JsonUtility};
+use bs_cordl::UnityEngine::Color;
 use log::warn;
 use quest_hook::libil2cpp::{
-    Argument, ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, Returned, SafePtr,
+    ByRefMut, Gc, Il2CppArray, Il2CppString, NonNullGc, SafePtr,
     unsafe_impl_value_type, write_barrier,
 };
 use smallvec::{SmallVec, smallvec};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::details::SaveDataVersion;
-use song_load_rs::level::{self, LevelFiles};
-use song_load_rs::load::{CheckedLevel, FileNames, Game, LevelInfo, read_text};
+use song_load_rs::level;
+use song_load_rs::load::{CheckedLevel, FileNames, Game, LevelInfo};
 use song_load_rs::color;
 
 use crate::bridge::{
     LevelArgs, sc_custom_save_data_v3, sc_custom_save_data_v4, sc_new_level,
 };
 use crate::characteristics;
-use crate::utils::{Class, ExceptionText, Strings};
+use crate::utils::{ExceptionText, Strings};
 
 /// `songcore_rs_loader`: the game objects loading needs.
 #[repr(C)]
@@ -154,17 +150,6 @@ pub enum SaveData {
     V4(NonNullGc<BeatmapLevelSaveData>),
 }
 
-#[deprecated(note = "use serde or song_load_rs")]
-fn from_json<T: Class>(json: &str) -> Result<NonNullGc<T>>
-where
-    Gc<T>: Argument + Returned,
-{
-    // TODO: Move this to serde
-    let parsed =
-        JsonUtility::FromJson_Il2CppString0::<Gc<T>>(Il2CppString::new(json)).exception_text()?;
-    parsed.as_nonnull().context("parsed JSON")
-}
-
 /// Parses a V2 or V3 Info.dat into a `CustomLevelInfoSaveDataV2`.
 fn parse_v3(info: &str) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
     let json = Il2CppString::new(info);
@@ -188,87 +173,6 @@ pub fn save_data_v3(source: &BeatmapSource) -> Result<NonNullGc<StandardLevelInf
 
 pub fn save_data_v4(source: &BeatmapSource) -> Result<NonNullGc<BeatmapLevelSaveData>> {
     parse_v4(&LevelInfo::read(source)?.text)
-}
-
-// Song length from the map
-
-/// `data._difficultyBeatmapSets` must not be null.
-fn length_v3(source: &BeatmapSource, data: &StandardLevelInfoSaveData) -> Result<f32> {
-    // The hardest difficulty of the first set that has any.
-    let name = data
-        ._difficultyBeatmapSets
-        .as_slice()
-        .iter()
-        .filter_map(Gc::as_ref)
-        .filter_map(|set| set._difficultyBeatmaps.as_ref())
-        .find_map(|maps| {
-            maps.as_slice()
-                .iter()
-                .rev()
-                .filter_map(Gc::as_ref)
-                .filter_map(|map| map._beatmapFilename.as_ref())
-                .map(Il2CppString::to_string_lossy)
-                .find(|name| source.has_file(Path::new(name)))
-        })
-        .context("no difficulty files")?;
-    let map = from_json::<BeatmapSaveDataV3>(&read_text(source, Path::new(&name))?)?;
-
-    // A list's array has unused space at the end.
-    let mut last_beat = 0.0;
-    if let Some(notes) = map.colorNotes.as_ref()
-        && let Some(items) = notes._items.as_ref()
-    {
-        let notes = items.as_slice().iter().take(notes._size as usize);
-        last_beat = notes
-            .filter_map(Gc::as_ref)
-            .map(|note| note.b)
-            .fold(last_beat, f32::max);
-    }
-    if let Some(events) = map.basicBeatmapEvents.as_ref()
-        && let Some(items) = events._items.as_ref()
-    {
-        let events = items.as_slice().iter().take(events._size as usize);
-        last_beat = events
-            .filter_map(Gc::as_ref)
-            .map(|event| event.b)
-            .fold(last_beat, f32::max);
-    }
-
-    let tempo_changes: Gc<IReadOnlyList_1<Gc<BpmChangeEventData>>> = map
-        .bpmEvents
-        .cast()
-        .context("bpmEvents is not an IReadOnlyList")?;
-    let mut tempo =
-        BpmTimeProcessor::New_f32_IReadOnlyList_1_1(data._beatsPerMinute, tempo_changes)
-            .exception_text()?;
-    tempo.ConvertBeatToTime(last_beat).exception_text()
-}
-
-fn length_v4(files: &LevelFiles) -> Result<f32> {
-    let source = files.source;
-    let difficulty = files
-        .difficulties
-        .iter()
-        .find(|difficulty| source.has_file(difficulty.beatmap))
-        .context("no difficulty files")?;
-    let map = from_json::<BeatmapSaveDataV4>(&read_text(source, difficulty.beatmap)?)?;
-    let mut last_beat = 0.0;
-    if let Some(notes) = map.colorNotes.as_ref() {
-        let notes = notes.as_slice().iter().filter_map(Gc::as_ref);
-        last_beat = notes.map(|note| note.b).fold(last_beat, f32::max);
-    }
-    if source.has_file(difficulty.lightshow) {
-        let lightshow = from_json::<LightshowSaveData>(&read_text(source, difficulty.lightshow)?)?;
-        if let Some(events) = lightshow.basicEvents.as_ref() {
-            let events = events.as_slice().iter().filter_map(Gc::as_ref);
-            last_beat = events.map(|event| event.b).fold(last_beat, f32::max);
-        }
-    }
-
-    let audio = read_text(source, files.audio_data.context("no audio data file")?)?;
-    let mut tempo = BpmTimeProcessor::New_AudioSaveData2(from_json::<AudioSaveData>(&audio)?.into())
-        .exception_text()?;
-    tempo.ConvertBeatToTime(last_beat).exception_text()
 }
 
 // Colors
@@ -790,13 +694,6 @@ impl Game for Loader {
                 Ok(names_v3(data))
             }
             SaveData::V4(data) => names_v4(data),
-        }
-    }
-
-    fn length_from_map(&self, data: &SaveData, files: &LevelFiles) -> Result<f32> {
-        match data {
-            SaveData::V3(data) => length_v3(files.source, data),
-            SaveData::V4(_) => length_v4(files),
         }
     }
 
