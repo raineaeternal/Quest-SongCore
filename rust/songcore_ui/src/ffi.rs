@@ -13,11 +13,13 @@ use quest_hook::libil2cpp::{Gc, NonNullGc, SafePtr};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
+use song_load_rs::load::{self, LevelInfo};
 
 use songcore_core::config::{CONFIG, Config};
-use songcore_core::loader::{self, CACHE, LevelInfo, Loader};
+use songcore_core::loader::{self, Loader, SaveData};
 use songcore_core::overrides;
 use songcore_core::registry;
+use songcore_core::runtime;
 use songcore_core::songs::{self, Done, Host, Located, RuntimeSongLoader};
 use songcore_core::types::BeatmapKey;
 use songcore_core::{characteristics, level_select};
@@ -198,10 +200,19 @@ pub unsafe extern "C" fn songcore_rs_load_level(
     let level = unsafe { path(level) };
     loader::or_log(
         level,
-        unsafe { &*loader }
-            .load(level, wip)
-            .map(|level| level.object),
+        songs::load(unsafe { &*loader }, level, wip).map(|level| level.object.object.as_weak()),
     )
+}
+
+/// Creates a level from a save data that a C++ caller has parsed, and maybe
+/// changed.
+fn create_level(loader: &Loader, folder: &Path, wip: bool, data: SaveData) -> *mut BeatmapLevel {
+    let source = BeatmapSource::Directory(folder.to_owned());
+    let level = LevelInfo::read(&source).and_then(|info| {
+        let cache = songs::cache();
+        load::create(loader, cache, &source, folder.to_owned(), wip, info, data)
+    });
+    loader::or_log(folder, level.map(|level| level.object.object.as_weak()))
 }
 
 /// # Safety
@@ -218,16 +229,7 @@ pub unsafe extern "C" fn songcore_rs_load_level_v3(
         warn!("Cannot load {}: save data is null", folder.display());
         return std::ptr::null_mut();
     };
-    let source = BeatmapSource::Directory(folder.to_owned());
-    let info = LevelInfo::read(&source);
-    loader::or_log(
-        folder,
-        info.and_then(|info| {
-            unsafe { &*loader }
-                .load_v3(&source, folder, wip, save_data, info)
-                .map(|level| level.object)
-        }),
-    )
+    create_level(unsafe { &*loader }, folder, wip, SaveData::V3(save_data))
 }
 
 /// # Safety
@@ -244,16 +246,7 @@ pub unsafe extern "C" fn songcore_rs_load_level_v4(
         warn!("Cannot load {}: save data is null", folder.display());
         return std::ptr::null_mut();
     };
-    let source = BeatmapSource::Directory(folder.to_owned());
-    let info = LevelInfo::read(&source);
-    loader::or_log(
-        folder,
-        info.and_then(|info| {
-            unsafe { &*loader }
-                .load_v4(&source, folder, wip, save_data, info)
-                .map(|level| level.object)
-        }),
-    )
+    create_level(unsafe { &*loader }, folder, wip, SaveData::V4(save_data))
 }
 
 /// # Safety
@@ -310,9 +303,14 @@ pub unsafe extern "C" fn songcore_rs_songs_refresh(
         error!("Cannot refresh songs, the song loader is null");
         return done();
     };
+    let Some(main) = runtime::main() else {
+        error!("Cannot refresh songs, there is no main-thread executor");
+        return done();
+    };
     let host = Host {
         owner: SafePtr::new(owner),
         loader: unsafe { *loader },
+        main,
     };
     songs::refresh(host, full, done);
 }
@@ -644,7 +642,7 @@ pub unsafe extern "C" fn songcore_rs_level_hash(
     out: *mut c_char,
 ) -> bool {
     let source = BeatmapSource::Directory(unsafe { path((*files).folder) }.to_owned());
-    let Some(hash) = loader::level_hash(&unsafe { level_files(files, &source) }) else {
+    let Some(hash) = load::level_hash(&unsafe { level_files(files, &source) }, songs::cache()) else {
         return false;
     };
     unsafe {
@@ -662,7 +660,7 @@ pub unsafe extern "C" fn songcore_rs_level_length(
     seconds: *mut f32,
 ) -> bool {
     let source = BeatmapSource::Directory(unsafe { path((*files).folder) }.to_owned());
-    let length = unsafe { level_files(files, &source) }.length(&CACHE);
+    let length = unsafe { level_files(files, &source) }.length(songs::cache());
     if let Some(length) = length {
         unsafe { *seconds = length };
     }
@@ -674,7 +672,7 @@ pub unsafe extern "C" fn songcore_rs_level_length(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_level_set_length(folder: *const c_char, seconds: f32) {
     level::set_length(
-        &CACHE,
+        songs::cache(),
         &BeatmapSource::Directory(unsafe { path(folder) }.to_owned()),
         seconds,
     );

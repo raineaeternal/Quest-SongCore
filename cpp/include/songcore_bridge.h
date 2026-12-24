@@ -92,18 +92,26 @@ struct sc_song {
 
 using sc_owner = SongCore::SongLoader::RuntimeSongLoader;
 
-// What `owner` has to do at each step.
+// What `owner` has to do at each step. Those marked "main thread" run events, and
+// must be called there.
+
+// Main thread.
 void sc_songs_will_refresh(sc_owner* owner);
 // `loaded` of the `total` levels are already loaded.
 void sc_songs_found(sc_owner* owner, size_t loaded, size_t total);
-// One more level was tried. Called from several threads at once.
+// One more level was tried.
 void sc_song_loaded(sc_owner* owner);
-// The refresh is done. `songs` is every level, with the WIP ones last.
+// Every level is loaded: fills the level packs. `songs` has the WIP ones last.
+// Slow with many levels, so not for the main thread.
 void sc_songs_loaded(sc_owner* owner, sc_song const* songs, size_t count);
+// The refresh is done: gives the game the packs. Main thread.
+void sc_songs_publish(sc_owner* owner);
+// Main thread, as is the next.
 void sc_song_will_be_deleted(sc_owner* owner, sc_song const* song);
 void sc_song_deleted(sc_owner* owner, sc_song const* song);
 
 // The loader's packs and repository, and what it is doing.
+// Main thread.
 void sc_refresh_level_packs(sc_owner* owner);
 SongCore::SongLoader::CustomLevelPack* sc_custom_level_pack(sc_owner* owner);
 SongCore::SongLoader::CustomLevelPack* sc_custom_wip_level_pack(sc_owner* owner);
@@ -111,12 +119,6 @@ SongCore::SongLoader::CustomBeatmapLevelsRepository* sc_repository(sc_owner* own
 bool sc_are_songs_refreshing(sc_owner* owner);
 bool sc_are_songs_loaded(sc_owner* owner);
 float sc_load_progress(sc_owner* owner);
-
-// BSML::MainThreadScheduler, see rust/songcore/src/main_thread.rs.
-// `sc_is_main_thread` compares against the thread that ran `sc_install`.
-void sc_main_thread_schedule(void (*run)(void* context), void* context);
-void sc_main_thread_schedule_until(bool (*until)(void* context), void (*run)(void* context), void* context);
-bool sc_is_main_thread();
 
 // BSML::Lite::ArrayToSprite. Null on failure.
 UnityEngine::Sprite* sc_sprite_from_array(uint8_t const* data, size_t length);

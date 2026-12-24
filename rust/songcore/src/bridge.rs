@@ -81,17 +81,23 @@ unsafe extern "C" {
     // `hooks` yet.
     pub fn sc_install();
 
-    // What `owner`, a `RuntimeSongLoader`, has to do at each step. Those that
-    // run events wait for the main thread to have run them.
+    // What `owner`, a `RuntimeSongLoader`, has to do at each step. Those marked
+    // "main thread" run events, and must be called there.
+    /// Main thread.
     pub fn sc_songs_will_refresh(owner: Gc<RuntimeSongLoader>);
     pub fn sc_songs_found(owner: Gc<RuntimeSongLoader>, loaded: usize, total: usize);
     pub fn sc_song_loaded(owner: Gc<RuntimeSongLoader>);
-    /// The refresh is done. `songs` is every level, with the WIP ones last.
+    /// Every level is loaded: fills the level packs. `songs` has the WIP ones
+    /// last. Slow with many levels, so not for the main thread.
     pub fn sc_songs_loaded(owner: Gc<RuntimeSongLoader>, songs: *const CSong, count: usize);
+    /// The refresh is done: gives the game the packs. Main thread.
+    pub fn sc_songs_publish(owner: Gc<RuntimeSongLoader>);
+    /// Main thread, as is the next.
     pub fn sc_song_will_be_deleted(owner: Gc<RuntimeSongLoader>, song: *const CSong);
     pub fn sc_song_deleted(owner: Gc<RuntimeSongLoader>, song: *const CSong);
 
     // The loader's packs and repository, and what it is doing.
+    /// Main thread.
     pub fn sc_refresh_level_packs(owner: Gc<RuntimeSongLoader>);
     pub fn sc_custom_level_pack(owner: Gc<RuntimeSongLoader>) -> Gc<BeatmapLevelPack>;
     pub fn sc_custom_wip_level_pack(owner: Gc<RuntimeSongLoader>) -> Gc<BeatmapLevelPack>;
@@ -99,16 +105,6 @@ unsafe extern "C" {
     pub fn sc_are_songs_refreshing(owner: Gc<RuntimeSongLoader>) -> bool;
     pub fn sc_are_songs_loaded(owner: Gc<RuntimeSongLoader>) -> bool;
     pub fn sc_load_progress(owner: Gc<RuntimeSongLoader>) -> f32;
-
-    // `BSML::MainThreadScheduler`, see `main_thread`.
-    pub fn sc_main_thread_schedule(run: extern "C" fn(context: *mut std::ffi::c_void), context: *mut std::ffi::c_void);
-    /// Whether the caller is on the thread that ran `sc_install`.
-    pub fn sc_is_main_thread() -> bool;
-    pub fn sc_main_thread_schedule_until(
-        until: extern "C" fn(context: *mut std::ffi::c_void) -> bool,
-        run: extern "C" fn(context: *mut std::ffi::c_void),
-        context: *mut std::ffi::c_void,
-    );
 
     /// `BSML::Lite::ArrayToSprite`. Null on failure, which only a broken BSML
     /// does.

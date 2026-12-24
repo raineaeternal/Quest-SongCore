@@ -11,7 +11,7 @@ use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
 
 use songcore_core::bridge::sc_install;
 use songcore_core::config::{CONFIG, Config};
-use songcore_core::{assets, bridge, hooks, loader, logging, registry, services};
+use songcore_core::{assets, bridge, hooks, logging, registry, services};
 
 /// Called early while the game starts.
 #[unsafe(no_mangle)]
@@ -31,7 +31,6 @@ pub extern "C" fn late_load() {
     unsafe { sc_install() };
     hooks::install();
 
-    loader::load_cache();
     prepare_folders(&CONFIG.read().expect("the config lock is never poisoned"));
 
     // The C++ service classes, then the characteristics that need the game's

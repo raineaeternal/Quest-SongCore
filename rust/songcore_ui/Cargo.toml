@@ -35,7 +35,7 @@ scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git"
 # The classes the C ABI hands out. Everything else lives in songcore.
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.2.0"
+tag = "v4700.3.0"
 features = [
     "AppStaticSettingsSO",
     "BeatmapCharacteristicCollection",

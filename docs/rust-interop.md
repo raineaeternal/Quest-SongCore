@@ -7,8 +7,8 @@
 | `cpp` | The C++ that stays C++: the `custom-types` classes, their UI, the bridge and its headers. |
 | `shared` | The public C ABI, one header per area, and `songcore.hpp`, its C++ bindings in UTF-8 strings and the game's own types. Its path is part of the published package. |
 | `rust/sha1_neon` | `SHA1_NEON` from `main`: the same interface, output and NEON rounds, with a portable fallback for CPUs without the SHA-1 instructions. |
-| `rust/song_load_rs` | Hashing, audio length, config, cache and `Info.dat` details. No il2cpp, so it is tested on a PC. |
-| `rust/songcore` | The Rust core: level loader, song loader, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
+| `rust/song_load_rs` | Song loading: finding, checking, hashing, timing, keeping and deleting levels, asynchronously, and the cache. No il2cpp, so it is tested on a PC. |
+| `rust/songcore` | The Rust core, all that needs the game: creating level objects, the events and progress of song loading, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
 | `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |
 
 The library is `songcore`, so `songcore_ui` names the core crate
@@ -64,6 +64,29 @@ raise the event.
   `rust/songcore_ui/src/startup.rs`. The C++ hooks install there too, so BSML is up when
   they run.
 - Do not hold a state lock across a bridge call into UI code. BSML calls back.
+
+## Song loading
+
+`song_load_rs` does the work and `songcore` connects it to the game.
+
+- `load::load` loads one level and blocks. What only the game can do, parsing the
+  `Info.dat` and creating the level object, goes through the `load::Game` trait.
+  `songcore/src/loader.rs` implements it with `bs_cordl`, and the tests with a fake.
+- `loader::SongLoader` has the loaded levels, and async functions to refresh and delete
+  them. It runs `load` on Tokio's blocking threads, at most 8 levels at once, and reports
+  `Progress`.
+- `songcore/src/songs` runs one refresh at a time, invokes the events, and passes the
+  progress to `RuntimeSongLoader`, where `UI/ProgressBar.cpp` reads it.
+
+`songcore/src/runtime.rs` has the two places async code runs:
+
+- `main()` is lapiz's `UnityExecutor`, bound into the App container. Everything that runs
+  an event goes through it. A soft restart disposes that container, which cancels its work,
+  so a refresh keeps the executor of the game it started in and stops when that is gone.
+- `spawn` uses a Tokio runtime from lapiz, whose threads are attached to il2cpp.
+
+Do not block the main thread on async work, which may need the main thread itself. Hold
+il2cpp objects across an `.await` only in a `SafePtr`.
 
 ## Services
 

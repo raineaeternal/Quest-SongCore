@@ -97,6 +97,18 @@ pub struct Level<T> {
     pub object: T,
 }
 
+impl<T> Level<T> {
+    /// The same level, with another object.
+    pub fn map<U>(self, change: impl FnOnce(T) -> U) -> Level<U> {
+        Level {
+            id: self.id,
+            folder: self.folder,
+            wip: self.wip,
+            object: change(self.object),
+        }
+    }
+}
+
 /// The loaded levels, keyed by the folder or zip they came from.
 #[derive(Debug)]
 pub struct Library<T> {

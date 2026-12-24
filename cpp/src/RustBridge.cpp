@@ -15,18 +15,13 @@
 #include "custom-types/register.hpp"
 #include "bsml/BSML.hpp"
 #include "bsml/BSML-Lite/Creation/Image.hpp"
-#include "bsml/BSML/MainThreadScheduler.hpp"
 
 #include <cstring>
 #include <ctime>
 #include <string_view>
-#include <thread>
 
 using namespace SongCore::CustomJSONData;
 using SongCore::SongLoader::CustomBeatmapLevel;
-
-// The thread that ran `sc_install`, for `sc_is_main_thread`.
-static std::thread::id mainThreadId;
 
 extern "C" {
 CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, StringW json) {
@@ -78,7 +73,6 @@ GlobalNamespace::IBeatmapLevelData* sc_custom_level_data(GlobalNamespace::Beatma
 void sc_install() noexcept {
     i2c::functions::initialize();
 
-    mainThreadId = std::this_thread::get_id();
     srand(time(nullptr));
     custom_types::Register::AutoRegister();
     BSML::Init();
@@ -88,18 +82,6 @@ void sc_install() noexcept {
 }
 
 extern "C" {
-bool sc_is_main_thread() {
-    return std::this_thread::get_id() == mainThreadId;
-}
-
-void sc_main_thread_schedule(void (*run)(void* context), void* context) {
-    BSML::MainThreadScheduler::Schedule([run, context]() { run(context); });
-}
-
-void sc_main_thread_schedule_until(bool (*until)(void* context), void (*run)(void* context), void* context) {
-    BSML::MainThreadScheduler::ScheduleUntil([until, context]() { return until(context); }, [run, context]() { run(context); });
-}
-
 UnityEngine::Sprite* sc_sprite_from_array(uint8_t const* data, size_t length) {
     ArrayW<uint8_t> array(length);
     if (length) std::memcpy(array.begin(), data, length);
