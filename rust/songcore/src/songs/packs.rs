@@ -1,5 +1,7 @@
 //! The level packs that the menu shows, and the repository the game finds them in.
 
+use std::sync::Arc;
+
 use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
     BeatmapLevel, BeatmapLevelPack, BeatmapLevelsModel, BeatmapLevelsRepository,
@@ -10,7 +12,7 @@ use quest_hook::libil2cpp::{
     Gc, Il2CppArray, Il2CppList, Il2CppString, NonNullGc, SafePtr, write_barrier,
 };
 
-use super::Located;
+use super::CustomLevel;
 use super::events::{CUSTOM_LEVEL_PACKS_REFRESHED, CUSTOM_LEVEL_PACKS_WILL_REFRESH, Repository};
 use crate::assets;
 use crate::bridge::{
@@ -48,12 +50,9 @@ fn new_pack(id: &str, name: &str, cover: &[u8]) -> Result<SafePtr<BeatmapLevelPa
 }
 
 /// Sorted by name. The game compares UTF-16, so this does too.
-fn set_levels<'a>(
-    pack: &SafePtr<BeatmapLevelPack>,
-    levels: impl Iterator<Item = &'a Located>,
-) -> Result<()> {
-    let mut levels: Vec<Gc<BeatmapLevel>> =
-        levels.map(|(_, level)| level.object.object.as_gc()).collect();
+fn set_levels(pack: &SafePtr<BeatmapLevelPack>, levels: &[Arc<CustomLevel>], wip: bool) -> Result<()> {
+    let levels = levels.iter().filter(|level| level.wip == wip);
+    let mut levels: Vec<Gc<BeatmapLevel>> = levels.map(|level| level.object.as_gc()).collect();
     levels.sort_by(|a, b| name(a).cmp(name(b)));
 
     let mut pack = pack.as_weak();
@@ -102,9 +101,9 @@ impl Packs {
 
     /// Replaces the levels in the packs. Slow with many levels, so not for the
     /// main thread.
-    pub(super) fn fill(&self, levels: &[Located]) -> Result<()> {
-        set_levels(&self.levels, levels.iter().filter(|(_, level)| !level.wip))?;
-        set_levels(&self.wip, levels.iter().filter(|(_, level)| level.wip))
+    pub(super) fn fill(&self, levels: &[Arc<CustomLevel>]) -> Result<()> {
+        set_levels(&self.levels, levels, false)?;
+        set_levels(&self.wip, levels, true)
     }
 
     /// Replaces the packs that the game shows, and runs the pack events. Main

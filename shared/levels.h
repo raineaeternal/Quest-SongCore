@@ -35,6 +35,7 @@ bool songcore_level_is_wip(songcore_level const* level);
 // 2 for a V2 or V3 Info.dat, 4 for V4.
 int32_t songcore_level_info_version(songcore_level const* level);
 songcore_beatmap_level* songcore_level_beatmap_level(songcore_level const* level);
+// Made by the first call. Null if that fails.
 songcore_beatmap_level_data* songcore_level_beatmap_level_data(songcore_level const* level);
 
 #ifdef __cplusplus

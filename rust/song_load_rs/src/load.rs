@@ -1,149 +1,115 @@
-//! Loading one level: reading, checking, hashing and timing its files. The caller
-//! makes the game's object from the [`LevelData`] this returns.
+//! Loading one level: reading, checking, hashing and timing its files.
 //!
 //! This blocks. [`crate::loader`] runs it on threads for that.
 
-use std::path::Path;
-use std::sync::{Arc, RwLock};
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+use beatmap_models::{v2, v4};
 use log::{error, warn};
-use serde_json::Value;
 
 use crate::beatmap::BeatmapSource;
 use crate::cache::SongCache;
-use crate::details::{self, LevelDetails, SaveDataVersion};
-use crate::hash::DifficultyFiles;
+use crate::details::{CharacteristicDetails, LevelDetails};
+use crate::info::Info;
 use crate::level::LevelFiles;
-use crate::library::Level;
+use crate::library::hash_from_level_id;
 
-/// What a level's files say. All the files it names exist.
-#[derive(Clone, Debug)]
-pub struct LevelData {
-    /// The whole text of the `Info.dat`, for the game's parser and for mods that
-    /// read their own custom data.
-    pub info: Arc<str>,
-    pub version: SaveDataVersion,
-    /// The requirements, colors and play flags in the custom data. `None` if
-    /// it is malformed, which does not stop the level from loading.
-    pub details: Option<LevelDetails>,
-    pub files: FileNames,
+/// What the files of a level say. All that its Info.dat names exist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Level {
+    /// The folder or zip it was loaded from.
+    pub path: PathBuf,
+    /// Where the game reads its files. For a zip that is the unpacked copy.
+    pub folder: PathBuf,
+    pub id: String,
+    pub wip: bool,
     /// The song's length in seconds, 0 if unknown.
     pub duration: f32,
+    pub info: Info,
+    /// The custom data in the Info.dat.
+    pub details: LevelDetails,
+    /// The whole Info.dat, for mods that read their own custom data.
+    pub info_text: String,
 }
 
-/// The files an `Info.dat` names. An absent name is empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FileNames {
-    pub song: String,
-    pub cover: String,
-    /// V4 only.
-    pub audio_data: Option<String>,
-    /// The beatmap and lightshow of each difficulty.
-    pub difficulties: Vec<(String, String)>,
-}
-
-/// A string member, or an empty string if there is none.
-fn text(object: &Value, key: &str) -> String {
-    object[key].as_str().unwrap_or_default().to_owned()
-}
-
-/// The objects in an array member. Like the game, this skips nulls.
-fn objects<'a>(object: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    let items = object[key].as_array().map_or(&[][..], Vec::as_slice);
-    items.iter().filter(|item| item.is_object())
-}
-
-impl FileNames {
-    pub fn parse(info: &Value, version: SaveDataVersion) -> Self {
-        match version {
-            SaveDataVersion::V3 => FileNames {
-                song: text(info, "_songFilename"),
-                cover: text(info, "_coverImageFilename"),
-                audio_data: None,
-                difficulties: objects(info, "_difficultyBeatmapSets")
-                    .flat_map(|set| objects(set, "_difficultyBeatmaps"))
-                    .map(|map| (text(map, "_beatmapFilename"), String::new()))
-                    .collect(),
-            },
-            SaveDataVersion::V4 => FileNames {
-                song: text(&info["audio"], "songFilename"),
-                cover: text(info, "coverImageFilename"),
-                audio_data: Some(text(&info["audio"], "audioDataFilename")),
-                difficulties: objects(info, "difficultyBeatmaps")
-                    .map(|map| {
-                        (
-                            text(map, "beatmapDataFilename"),
-                            text(map, "lightshowDataFilename"),
-                        )
-                    })
-                    .collect(),
-            },
-        }
-    }
-
-    fn files<'a>(&'a self, source: &'a BeatmapSource) -> LevelFiles<'a> {
-        LevelFiles {
-            source,
-            song: Path::new(&self.song),
-            cover: Path::new(&self.cover),
-            audio_data: self.audio_data.as_deref().map(Path::new),
-            difficulties: self
-                .difficulties
-                .iter()
-                .map(|(beatmap, lightshow)| DifficultyFiles {
-                    beatmap: Path::new(beatmap),
-                    lightshow: Path::new(lightshow),
-                })
-                .collect(),
-        }
+impl AsRef<Level> for Level {
+    fn as_ref(&self) -> &Level {
+        self
     }
 }
 
-/// Loads the level at `path`, a folder or a zip. A zip is unpacked into a folder
-/// of its own in `unpack_folder`.
-pub fn load(
-    cache: &RwLock<impl SongCache>,
-    unpack_folder: &Path,
-    path: &Path,
-    wip: bool,
-) -> Result<Level<LevelData>> {
-    let source = BeatmapSource::from_path(path)?;
-    // Read first, to not unpack a zip that is something else.
-    let name = source.get_info_dat_name().context("no info.dat")?;
-    let info = source
-        .get_file_text(name)
-        .with_context(|| path.join(name).display().to_string())?;
-    let version = if LevelFiles::is_v4(&info) {
-        SaveDataVersion::V4
-    } else {
-        SaveDataVersion::V3
-    };
-    // Some editors write a byte order mark, which is not JSON.
-    let json = info.trim_start_matches('\u{feff}');
-    let json = serde_json::from_str(json).context("invalid info.dat")?;
-    let names = FileNames::parse(&json, version);
+impl Level {
+    /// Loads the level at `path`, a folder or a zip. A zip is unpacked into a
+    /// folder of its own in `unpack_folder`.
+    pub fn load(
+        cache: &RwLock<impl SongCache>,
+        unpack_folder: &Path,
+        path: &Path,
+        wip: bool,
+    ) -> Result<Self> {
+        let source = BeatmapSource::from_path(path)?;
+        // Read first, to not unpack a zip that is something else.
+        let name = source.get_info_dat_name().context("no info.dat")?;
+        let info_text = source
+            .get_file_text(name)
+            .with_context(|| path.join(name).display().to_string())?;
+        let (info, details) = parse(&info_text).context("invalid info.dat")?;
+        ensure!(!info.difficulties.is_empty(), "no difficulties");
 
-    // TODO: Replace `FileSystemBeatmapLevelData` and `FileSystemPreviewMediaData`
-    // with C++ custom types implementing `IBeatmapLevelData` and
-    // `IPreviewMediaData` that read from a `BeatmapSource`. Then zips need no
-    // unpacking.
-    let folder = source.unpack(unpack_folder).context("cannot unpack")?;
-    let files = names.files(&source);
-    let id = level_id(&files, cache, wip)?;
-    let duration = song_length(&files, cache);
-    drop(files);
-    Ok(Level {
-        id,
-        folder,
-        wip,
-        object: LevelData {
-            details: details::parse(&json, version),
-            info: info.into(),
-            version,
-            files: names,
+        // TODO: Replace `FileSystemBeatmapLevelData` and `FileSystemPreviewMediaData`
+        // with C++ custom types implementing `IBeatmapLevelData` and
+        // `IPreviewMediaData` that read from a `BeatmapSource`. Then zips need no
+        // unpacking.
+        let folder = source.unpack(unpack_folder).context("cannot unpack")?;
+        let files = info.files(&source);
+        let id = level_id(&files, cache, wip)?;
+        let duration = song_length(&files, cache);
+        drop(files);
+        Ok(Level {
+            path: path.to_owned(),
+            folder,
+            id,
+            wip,
             duration,
-        },
+            info,
+            details,
+            info_text,
+        })
+    }
+
+    pub fn hash(&self) -> &str {
+        hash_from_level_id(&self.id)
+    }
+
+    /// The custom data for a characteristic, by serialized name.
+    pub fn characteristic_details(&self, name: &str) -> Option<&CharacteristicDetails> {
+        self.details.characteristics.get(name)
+    }
+
+    /// The custom data for a characteristic and a `BeatmapDifficulty` value.
+    pub fn difficulty_details(
+        &self,
+        characteristic: &str,
+        difficulty: i32,
+    ) -> Option<&v4::DifficultyCustomData> {
+        let difficulties = &self.characteristic_details(characteristic)?.difficulties;
+        let mut difficulties = difficulties.iter();
+        let (_, details) = difficulties.find(|&(&name, _)| name as i32 == difficulty)?;
+        Some(details)
+    }
+}
+
+fn parse(info: &str) -> serde_json::Result<(Info, LevelDetails)> {
+    Ok(if LevelFiles::is_v4(info) {
+        let info = v4::Info::from_json(info)?;
+        let details = LevelDetails::from(&info);
+        (info.into(), details)
+    } else {
+        let info = v2::Info::from_json(info)?;
+        let details = LevelDetails::from(&info);
+        (info.into(), details)
     })
 }
 

@@ -8,6 +8,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1"
+beatmap_models = { path = "../beatmap_models" }
 log = "0.4"
 serde.workspace = true
 serde_json.workspace = true

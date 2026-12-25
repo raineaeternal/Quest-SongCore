@@ -1,8 +1,5 @@
-//! What level loading needs from a level's files: `BasicVerifyMap`, the hash
-//! and `GetLengthForLevel`.
-//!
-//! Filenames come from the save data the game has already parsed, so Info.dat
-//! is never parsed a second time.
+//! What level loading needs from the files that a level's Info.dat names:
+//! whether they exist, the hash and the song's length.
 
 use std::path::{Path, PathBuf};
 use regex::Regex;
@@ -12,11 +9,8 @@ use smallvec::SmallVec;
 
 use crate::audio;
 use crate::beatmap::BeatmapSource;
-use crate::cache::{SongCache, get_metadata, update_metadata};
+use crate::cache::SongCache;
 use crate::hash::{self, DifficultyFiles};
-
-/// Most levels have one characteristic with at most five difficulties.
-pub type DifficultyList<'a> = SmallVec<[DifficultyFiles<'a>; 5]>;
 
 /// The files a level's Info.dat names, whatever its version.
 pub struct LevelFiles<'a> {
@@ -25,7 +19,7 @@ pub struct LevelFiles<'a> {
     pub cover: &'a Path,
     /// V4 only.
     pub audio_data: Option<&'a Path>,
-    pub difficulties: DifficultyList<'a>,
+    pub difficulties: Vec<DifficultyFiles<'a>>,
 }
 
 /// The game enables both color overrides when migrating schemes from before 4.0.1.
@@ -80,38 +74,48 @@ impl LevelFiles<'_> {
 
     /// The level hash, from the cache if the files are unchanged. `missing` gets
     /// the name of each file that does not exist.
-    pub fn hash<C: SongCache + ?Sized>(
+    pub fn hash(
         &self,
-        cache: &RwLock<C>,
+        cache: &RwLock<impl SongCache>,
         missing: impl FnMut(&Path),
     ) -> Option<String> {
-        let entry = get_metadata(cache, self.source)?;
-        if entry.hash.is_some() {
-            return entry.hash;
+        let fingerprint = self.source.get_fingerprint()?;
+        let cached = cache
+            .read()
+            .expect("the cache lock is never poisoned")
+            .get_metadata(self.source, fingerprint);
+        if cached.hash.is_some() {
+            return cached.hash;
         }
         let difficulties = self.difficulties.iter().copied();
         let sha1 = match self.audio_data {
             Some(audio) => hash::hash_v4(self.source, audio, difficulties, missing),
             None => hash::hash_v2(self.source, difficulties.map(|d| d.beatmap), missing),
         }?;
-        update_metadata(cache, self.source, entry.fingerprint, |entry| {
-            entry.hash = Some(sha1.clone());
-        });
+        cache
+            .write()
+            .expect("the cache lock is never poisoned")
+            .update_metadata(self.source, fingerprint, |song| song.hash = Some(sha1.clone()));
         Some(sha1)
     }
 
     /// The song's length in seconds, from the cache or the audio file. `None`
     /// if the audio file does not say.
-    pub fn length<C: SongCache + ?Sized>(&self, cache: &RwLock<C>) -> Option<f32> {
-        let entry = get_metadata(cache, self.source);
-        if let Some(duration) = entry.as_ref().and_then(|entry| entry.song_length) {
-            return Some(duration);
+    pub fn length(&self, cache: &RwLock<impl SongCache>) -> Option<f32> {
+        let fingerprint = self.source.get_fingerprint();
+        let cached = fingerprint.and_then(|fingerprint| {
+            let cache = cache.read().expect("the cache lock is never poisoned");
+            cache.get_metadata(self.source, fingerprint).song_length
+        });
+        if cached.is_some() {
+            return cached;
         }
         let duration = audio::length(&mut *self.source.open_file(self.song).ok()?)?;
-        if let Some(entry) = entry {
-            update_metadata(cache, self.source, entry.fingerprint, |entry| {
-                entry.song_length = Some(duration);
-            });
+        if let Some(fingerprint) = fingerprint {
+            cache
+                .write()
+                .expect("the cache lock is never poisoned")
+                .update_metadata(self.source, fingerprint, |song| song.song_length = Some(duration));
         }
         Some(duration)
     }

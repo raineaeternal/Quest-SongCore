@@ -1,9 +1,11 @@
 //! What C++ calls, declared in `cpp/include/songcore_rs.h`. Keep the two in sync.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
+use std::marker::PhantomData;
 use std::ptr::null;
 use std::sync::Arc;
 
+use beatmap_models::CustomColor;
 use bs_cordl::Zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
@@ -11,9 +13,10 @@ use quest_hook::libil2cpp::{Gc, NonNullGc};
 use songcore_core::config::{CONFIG, Config};
 use songcore_core::overrides::{OneSaberOverride, RotationSpawnLinesOverride};
 use songcore_core::registry;
-use songcore_core::songs::{self, SongLoader};
-use songcore_core::types::{BeatmapKey, Characteristic};
+use songcore_core::songs::SongLoader;
+use songcore_core::types::BeatmapKey;
 use songcore_core::level_select;
+use songcore_core::Str;
 
 /// `songcore_rs_setting`, which only C++ constructs.
 #[allow(dead_code)]
@@ -60,11 +63,9 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
 // The state of the services that C++ registers with custom-types. Zenject calls
 // their constructors and `Dispose`, on the main thread.
 
-type Container = NonNullGc<DiContainer>;
-
 /// The loader for a new `RuntimeSongLoader`. Null after logging an error.
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_rs_song_loader_new(container: Container) -> *const SongLoader {
+pub extern "C" fn songcore_rs_song_loader_new(container: NonNullGc<DiContainer>) -> *const SongLoader {
     match SongLoader::new(container) {
         Ok(songs) => Arc::into_raw(songs),
         Err(error) => {
@@ -104,7 +105,7 @@ pub unsafe extern "C" fn songcore_rs_song_loader_free(songs: *const SongLoader) 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_one_saber_override_init(
     this: &mut OneSaberOverride,
-    container: Container,
+    container: NonNullGc<DiContainer>,
 ) {
     this.init(container);
 }
@@ -112,7 +113,7 @@ pub extern "C" fn songcore_rs_one_saber_override_init(
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_rotation_spawn_lines_override_init(
     this: &mut RotationSpawnLinesOverride,
-    container: Container,
+    container: NonNullGc<DiContainer>,
 ) {
     this.init(container);
 }
@@ -121,7 +122,7 @@ pub extern "C" fn songcore_rs_rotation_spawn_lines_override_init(
 /// Both must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_song_counts(tried: *mut usize, total: *mut usize) {
-    unsafe { (*tried, *total) = songs::current().map_or((0, 0), |songs| songs.counts()) };
+    unsafe { (*tried, *total) = SongLoader::current().map_or((0, 0), |songs| songs.counts()) };
 }
 
 /// `LevelSelect::InvokeLevelWasSelected`. `key` is the detail view's
@@ -215,31 +216,118 @@ pub extern "C" fn songcore_rs_off_play_button_disabling_mods_changed(subscriptio
     registry::play_button::DISABLING_MODS_CHANGED.unsubscribe(subscription)
 }
 
-/// Copies the serialized name of the characteristic with this value, custom
-/// ones included, as NUL-terminated UTF-8. False when unknown or the buffer
-/// is too small.
+/// `songcore_rs_list`, borrowed for `'a`.
+#[repr(C)]
+pub struct List<'a, T> {
+    data: *const T,
+    count: usize,
+    items: PhantomData<&'a [T]>,
+}
+
+impl<'a, T> List<'a, T> {
+    fn of(items: &'a [T]) -> Self {
+        List {
+            data: items.as_ptr(),
+            count: items.len(),
+            items: PhantomData,
+        }
+    }
+}
+
+#[repr(C)]
+pub struct Contributor {
+    name: Str,
+    role: Str,
+    /// A path, empty for none.
+    icon: Str,
+}
+
+/// `None` is null in C.
+#[repr(C)]
+pub struct CustomColors<'a> {
+    left: Option<&'a CustomColor>,
+    right: Option<&'a CustomColor>,
+    env_left: Option<&'a CustomColor>,
+    env_right: Option<&'a CustomColor>,
+    env_left_boost: Option<&'a CustomColor>,
+    env_right_boost: Option<&'a CustomColor>,
+    obstacle: Option<&'a CustomColor>,
+}
+
+/// `songcore_rs_level_details`.
+#[repr(C)]
+pub struct LevelDetails<'a> {
+    requirements: List<'a, Str>,
+    suggestions: List<'a, Str>,
+    warnings: List<'a, Str>,
+    information: List<'a, Str>,
+    contributors: List<'a, Contributor>,
+    colors: Option<&'a CustomColors<'a>>,
+    one_saber: Option<&'a bool>,
+}
+
+/// What the custom level and difficulty in `key` say about themselves. `visit`
+/// always runs once, with null if there is nothing.
 ///
 /// # Safety
-/// `out` has `out_length` writable bytes.
+/// `key` points at a live `BeatmapKey` for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_characteristic_name(
-    characteristic: i32,
-    out: *mut c_char,
-    out_length: usize,
-) -> bool {
-    let Some(info) = songs::current()
-        .and_then(|songs| songs.characteristics.by_characteristic(Characteristic(characteristic)))
-    else {
-        return false;
+pub unsafe extern "C" fn songcore_rs_level_details_of(
+    key: *const BeatmapKey,
+    visit: extern "C" fn(context: *mut c_void, details: *const LevelDetails),
+    context: *mut c_void,
+) {
+    // SAFETY: the caller vouches for `key`.
+    let key = unsafe { &*key };
+    let found = SongLoader::current().and_then(|songs| {
+        let level = songs.levels.by_id(&key.level_id())?;
+        let characteristic = songs.characteristics.by_characteristic(key.characteristic)?;
+        Some((level, characteristic.serialized_name))
+    });
+    let details = found.as_ref().and_then(|(level, characteristic)| {
+        let details = level.difficulty_details(characteristic, key.difficulty.0)?;
+        Some((level, details))
+    });
+    let Some((level, details)) = details else {
+        return visit(context, null());
     };
-    let name = info.serialized_name.as_bytes();
-    if name.len() + 1 > out_length {
-        return false;
-    }
-    // SAFETY: `out` has room for the name and its terminator.
-    unsafe {
-        std::ptr::copy_nonoverlapping(name.as_ptr().cast::<c_char>(), out, name.len());
-        *out.add(name.len()) = 0;
-    }
-    true
+
+    let texts = |texts: &[String]| texts.iter().map(|text| Str::of(text)).collect::<Vec<_>>();
+    let [requirements, suggestions, warnings, information] = [
+        texts(&details.requirements),
+        texts(&details.suggestions),
+        texts(&details.warnings),
+        texts(&details.information),
+    ];
+    let contributors = &level.details.contributors;
+    let icon = |icon: &String| (!icon.is_empty()).then(|| level.folder.join(icon));
+    let icons: Vec<_> = contributors.iter().map(|contributor| icon(&contributor.icon_path)).collect();
+    let contributors: Vec<_> = contributors
+        .iter()
+        .zip(&icons)
+        .map(|(contributor, icon)| Contributor {
+            name: Str::of(&contributor.name),
+            role: Str::of(&contributor.role),
+            icon: icon.as_deref().map_or(Str::EMPTY, Str::path),
+        })
+        .collect();
+    let colors = (!details.colors.is_empty()).then_some(&details.colors).map(|colors| CustomColors {
+        left: colors.color_left.as_ref(),
+        right: colors.color_right.as_ref(),
+        env_left: colors.env_color_left.as_ref(),
+        env_right: colors.env_color_right.as_ref(),
+        env_left_boost: colors.env_color_left_boost.as_ref(),
+        env_right_boost: colors.env_color_right_boost.as_ref(),
+        obstacle: colors.obstacle_color.as_ref(),
+    });
+    let details = LevelDetails {
+        requirements: List::of(&requirements),
+        suggestions: List::of(&suggestions),
+        warnings: List::of(&warnings),
+        information: List::of(&information),
+        contributors: List::of(&contributors),
+        colors: colors.as_ref(),
+        one_saber: details.one_saber.as_ref(),
+    };
+    visit(context, &details);
 }

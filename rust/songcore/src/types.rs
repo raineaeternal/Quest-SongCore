@@ -6,10 +6,6 @@
 //! holding an undeclared value is undefined behaviour. These types name the
 //! same il2cpp classes, so quest-hook accepts them wherever the game takes
 //! the enums.
-//!
-//! TODO: while `loader.rs` still names the game's enums through `bs_cordl`,
-//! some of these mirror only what the C++ hooks ported on `dev/rust-interop`
-//! will need, so rustc would call them dead. They go with that TODO.
 
 use bs_cordl::GlobalNamespace::{BeatmapCharacteristic, BeatmapDifficulty};
 use bs_cordl::System::{ValueTuple_2, ValueTuple_3};
@@ -117,4 +113,3 @@ pub struct BasicDataKey {
 unsafe_impl_value_type!(in quest_hook::libil2cpp for BasicDataKey => "System" . "ValueTuple`3" {
     <ValueTuple_3<GameplayType, Characteristic, Difficulty> as Type>::class()
 });
-

@@ -8,7 +8,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "UnityEngine/Color.hpp"
 #include "beatsaber-hook/stringw.hpp"
+#include "common.h"
 
 // The classes named below. Everything crossing is a pointer, and every caller
 // already includes the real headers for what it passes, so these only declare.
@@ -26,6 +28,16 @@ namespace SongCore::Overrides {
 class OneSaberOverride;
 class RotationSpawnLinesOverride;
 }
+
+// An array to loop over.
+template <typename T>
+struct songcore_rs_list {
+    T const* data;
+    size_t count;
+
+    T const* begin() const { return data; }
+    T const* end() const { return data + count; }
+};
 
 extern "C" {
 
@@ -74,10 +86,6 @@ void songcore_rs_rotation_spawn_lines_override_init(SongCore::Overrides::Rotatio
 // How many levels the refresh has tried, and how many there are.
 void songcore_rs_song_counts(size_t* tried, size_t* total);
 
-// Copies the serialized name of the characteristic with this value, custom
-// ones included, as NUL-terminated UTF-8. False when unknown or too small.
-bool songcore_rs_characteristic_name(int32_t characteristic, char* out, size_t out_length);
-
 // The C++ LevelSelect watcher reports each selection; Rust works out the
 // custom level's parts and runs the public event. `key` is the detail view's
 // BeatmapKey, read for the call.
@@ -88,5 +96,37 @@ struct songcore_rs_beatmap_key {
     int32_t gameplay_type;
 };
 void songcore_rs_level_selected(GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
+
+// What the custom level and difficulty in `key` say about themselves. All of it
+// is valid during the call. `visit` always runs once, with null if there is
+// nothing.
+struct songcore_rs_contributor {
+    SongCoreStr name;
+    SongCoreStr role;
+    // A path, empty for none.
+    SongCoreStr icon;
+};
+// Each is null if the level does not set it.
+struct songcore_rs_custom_colors {
+    UnityEngine::Color const* left;
+    UnityEngine::Color const* right;
+    UnityEngine::Color const* env_left;
+    UnityEngine::Color const* env_right;
+    UnityEngine::Color const* env_left_boost;
+    UnityEngine::Color const* env_right_boost;
+    UnityEngine::Color const* obstacle;
+};
+struct songcore_rs_level_details {
+    songcore_rs_list<SongCoreStr> requirements;
+    songcore_rs_list<SongCoreStr> suggestions;
+    songcore_rs_list<SongCoreStr> warnings;
+    songcore_rs_list<SongCoreStr> information;
+    songcore_rs_list<songcore_rs_contributor> contributors;
+    // Null without custom colors.
+    songcore_rs_custom_colors const* colors;
+    // Null if the level does not say.
+    bool const* one_saber;
+};
+void songcore_rs_level_details_of(songcore_rs_beatmap_key const* key, void (*visit)(void* context, songcore_rs_level_details const* details), void* context);
 
 }

@@ -25,13 +25,6 @@ namespace SongCore::UI {
         _colorsOptionsModal->Show();
     }
 
-    void ColorsOptions::ShowColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails const& details) {
-        Parse();
-        _colorsOptionsModal->transform->position = _modalPosition;
-        Show();
-        SetColors(details.customColors.value());
-    }
-
     void ColorsOptions::Parse() {
         if (!_colorsOptionsModal) {
             BSML::parse_and_construct(IncludedAssets::colors_bsml, _levelDetailViewController->_standardLevelDetailView->transform, this);
@@ -65,15 +58,16 @@ namespace SongCore::UI {
         songcore_rs_setting_set(SONGCORE_RS_ENVIRONMENT_COLORS, value);
     }
 
-    void ColorsOptions::SetColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails::CustomColors const& colors) {
+    void ColorsOptions::SetColors(songcore_rs_custom_colors const& colors) {
+        auto color = [this](UnityEngine::Color const* color) { return color ? *color : _voidColor; };
         _colorSchemeView->SetColors(
-            colors.colorLeft.value_or(_voidColor),
-            colors.colorRight.value_or(_voidColor),
-            colors.envColorLeft.value_or(_voidColor),
-            colors.envColorRight.value_or(_voidColor),
-            colors.envColorLeftBoost.value_or(_voidColor),
-            colors.envColorRightBoost.value_or(_voidColor),
-            colors.obstacleColor.value_or(_voidColor)
+            color(colors.left),
+            color(colors.right),
+            color(colors.env_left),
+            color(colors.env_right),
+            color(colors.env_left_boost),
+            color(colors.env_right_boost),
+            color(colors.obstacle)
         );
     }
 }

@@ -14,7 +14,7 @@ use log::error;
 use quest_hook::libil2cpp::{Gc, SafePtr};
 
 use crate::hooks::completed_task;
-use crate::songs::{self, RuntimeSongLoader, SongLoader};
+use crate::songs::{RuntimeSongLoader, SongLoader};
 
 pub fn install(container: &mut DiContainer) {
     install_in!(container, reload_levels);
@@ -27,7 +27,7 @@ fn reload_levels(
     this: &mut BeatmapLevelsModel,
     token: CancellationToken,
 ) -> Gc<Task_1<Gc<BeatmapLevelsRepository>>> {
-    let Some(songs) = songs::of(reload_levels.injected()) else {
+    let Some(songs) = SongLoader::of(reload_levels.injected()) else {
         return reload_levels.original(this, token);
     };
     if !songs.are_songs_refreshing() {

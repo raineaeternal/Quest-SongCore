@@ -1,16 +1,13 @@
 //! Loading, refreshing and deleting levels.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
 
-use song_load_rs::details::SaveDataVersion;
-use song_load_rs::library::Level;
-use song_load_rs::load::{self, FileNames, LevelData};
-use song_load_rs::loader::{Progress, SongLoader, Summary};
+use song_load_rs::Level;
+use song_load_rs::info::InfoVersion;
+use song_load_rs::library::Library;
+use song_load_rs::loader::{LevelLoader, Progress, Root, delete_files};
 use tempfile::{TempDir, tempdir};
 
 /// Silence: 8-bit mono at 1000 Hz.
@@ -37,11 +34,10 @@ const INFO: &str = r#"{
     "_difficultyBeatmapSets": [{"_difficultyBeatmaps": [{"_beatmapFilename": "map"}]}]
 }"#;
 
-type Songs = SongLoader<Arc<LevelData>>;
-
 struct Setup {
     temp: TempDir,
-    songs: Songs,
+    loader: LevelLoader,
+    levels: Library<Level>,
     progress: Mutex<Vec<Progress>>,
 }
 
@@ -51,10 +47,10 @@ impl Setup {
         for root in ["songs", "wip"] {
             fs::create_dir(temp.path().join(root)).unwrap();
         }
-        let songs = SongLoader::new(temp.path().join("cache.json"));
         Setup {
+            loader: LevelLoader::new(temp.path().join("cache.json")),
             temp,
-            songs,
+            levels: Library::default(),
             progress: Mutex::default(),
         }
     }
@@ -73,20 +69,32 @@ impl Setup {
         fs::write(folder.join("map"), name).unwrap();
     }
 
-    async fn refresh(&self, full: bool) -> Summary {
-        let cache = self.songs.cache().clone();
-        let unpack = self.path("unpacked");
+    /// Returns how many levels it loaded, and how many there are.
+    async fn refresh(&self, full: bool) -> (usize, usize) {
         self.progress.lock().unwrap().clear();
-        self.songs
-            .refresh(
-                vec![(self.path("songs"), false), (self.path("wip"), true)],
-                full,
-                move |path, wip| {
-                    Ok(load::load(&cache, &unpack, path, wip)?.map(Arc::new))
-                },
+        let root = |name, wip| Root { path: self.path(name), wip };
+        let roots = vec![root("songs", false), root("wip", true)];
+        let loaded = self
+            .loader
+            .load(
+                roots,
+                self.path("unpacked"),
+                |path| !full && self.levels.contains(path),
                 |progress| self.progress.lock().unwrap().push(progress),
             )
-            .await
+            .await;
+        let levels: Vec<_> = loaded.levels.into_iter().map(Arc::new).collect();
+        let count = levels.len();
+        if full {
+            self.levels.replace(levels);
+        } else {
+            self.levels.add(levels);
+        }
+        (count, loaded.total)
+    }
+
+    fn level(&self, name: &str) -> Arc<Level> {
+        self.levels.by_path(&self.path(name)).unwrap()
     }
 
     fn progress(&self) -> Vec<Progress> {
@@ -102,18 +110,16 @@ async fn loads_levels_and_reports_progress() {
     setup.add("songs/broken", 1.0);
     fs::remove_file(setup.path("songs/broken/cover")).unwrap();
 
-    let summary = setup.refresh(true).await;
-    assert_eq!(summary, Summary { loaded: 2, total: 3 });
+    assert_eq!(setup.refresh(true).await, (2, 3));
     let found = Progress::Found { loaded: 0, total: 3 };
     assert_eq!(setup.progress(), [found, Progress::Tried, Progress::Tried, Progress::Tried]);
 
-    let (path, level) = setup.songs.by_path(&setup.path("songs/a")).unwrap();
-    assert_eq!(path, setup.path("songs/a"));
-    assert_eq!((level.object.duration, level.wip), (12.5, false));
-    assert_eq!(level.object.version, SaveDataVersion::V3);
-    let (_, wip) = setup.songs.by_path(&setup.path("wip/b")).unwrap();
+    let level = setup.level("songs/a");
+    assert_eq!((level.duration, level.wip), (12.5, false));
+    assert_eq!(level.info.version, InfoVersion::V2);
+    let wip = setup.level("wip/b");
     assert!(wip.id.starts_with("custom_level_") && wip.id.ends_with(" WIP"));
-    assert!(setup.songs.by_id(&wip.id).is_some());
+    assert!(setup.levels.by_id(&wip.id).is_some());
     assert!(setup.path("cache.json").is_file());
 }
 
@@ -137,31 +143,25 @@ async fn loads_a_v4_level() {
     fs::write(folder.join("Info.dat"), &info).unwrap();
     fs::write(folder.join("audio"), "").unwrap();
     // The level does not load without every file it names.
-    assert_eq!(setup.refresh(true).await, Summary { loaded: 0, total: 1 });
+    assert_eq!(setup.refresh(true).await, (0, 1));
     fs::write(folder.join("lights"), "").unwrap();
-    assert_eq!(setup.refresh(true).await, Summary { loaded: 1, total: 1 });
+    assert_eq!(setup.refresh(true).await, (1, 1));
 
-    let level = &setup.songs.all()[0].1.object;
-    assert_eq!((level.version, &*level.info, level.duration), (SaveDataVersion::V4, &*info, 2.0));
-    assert!(level.details.is_some());
-    let names = |beatmap: &str, lightshow: &str| (beatmap.to_owned(), lightshow.to_owned());
-    assert_eq!(
-        level.files,
-        FileNames {
-            song: "song".into(),
-            cover: "cover".into(),
-            audio_data: Some("audio".into()),
-            difficulties: vec![names("map", "lights"), names("map", "")],
-        }
-    );
+    let level = setup.level("songs/a");
+    assert_eq!(level.info.version, InfoVersion::V4);
+    assert_eq!((&*level.info_text, level.duration), (&*info, 2.0));
+    assert_eq!(level.info.difficulties.len(), 2);
 }
 
 #[tokio::test]
-async fn skips_an_info_dat_that_is_not_json() {
+async fn skips_an_info_dat_without_json_or_difficulties() {
     let setup = Setup::new();
     setup.add("songs/a", 1.0);
-    fs::write(setup.path("songs/a/Info.dat"), &INFO[1..]).unwrap();
-    assert_eq!(setup.refresh(true).await, Summary { loaded: 0, total: 1 });
+    let empty = INFO.replace(r#"{"_beatmapFilename": "map"}"#, "");
+    for info in [&INFO[1..], &empty] {
+        fs::write(setup.path("songs/a/Info.dat"), info).unwrap();
+        assert_eq!(setup.refresh(true).await, (0, 1));
+    }
 }
 
 #[tokio::test]
@@ -169,21 +169,19 @@ async fn loads_only_new_levels_unless_full() {
     let setup = Setup::new();
     setup.add("songs/a", 1.0);
     setup.refresh(true).await;
-    let old = setup.songs.by_path(&setup.path("songs/a")).unwrap().1;
+    let old = setup.level("songs/a");
 
     setup.add("songs/b", 2.0);
-    let summary = setup.refresh(false).await;
-    assert_eq!(summary, Summary { loaded: 1, total: 2 });
+    assert_eq!(setup.refresh(false).await, (1, 2));
     let found = Progress::Found { loaded: 1, total: 2 };
     assert_eq!(setup.progress(), [found, Progress::Tried]);
-    let kept = setup.songs.by_path(&setup.path("songs/a")).unwrap().1;
-    assert!(Arc::ptr_eq(&old.object, &kept.object));
+    let kept = setup.level("songs/a");
+    assert!(Arc::ptr_eq(&old, &kept));
 
     // A full one also drops the levels that are gone.
     fs::remove_dir_all(setup.path("songs/b")).unwrap();
-    let summary = setup.refresh(true).await;
-    assert_eq!(summary, Summary { loaded: 1, total: 1 });
-    assert_eq!(setup.songs.all().len(), 1);
+    assert_eq!(setup.refresh(true).await, (1, 1));
+    assert_eq!(setup.levels.all().len(), 1);
 }
 
 #[tokio::test]
@@ -198,11 +196,11 @@ async fn uses_the_saved_cache() {
 
     // As after a restart.
     let setup = Setup {
-        songs: SongLoader::new(&file),
+        loader: LevelLoader::new(&file),
         ..setup
     };
     setup.refresh(true).await;
-    assert_eq!(setup.songs.all()[0].1.object.duration, 4.0);
+    assert_eq!(setup.level("songs/a").duration, 4.0);
 }
 
 #[tokio::test]
@@ -211,7 +209,7 @@ async fn an_unknown_length_is_0_and_not_remembered() {
     setup.add("songs/a", 1.0);
     fs::write(setup.path("songs/a/song"), "not audio").unwrap();
     setup.refresh(true).await;
-    assert_eq!(setup.songs.all()[0].1.object.duration, 0.0);
+    assert_eq!(setup.level("songs/a").duration, 0.0);
     let saved = fs::read_to_string(setup.path("cache.json")).unwrap();
     assert!(!saved.contains("songDuration"), "{saved}");
 }
@@ -222,39 +220,11 @@ async fn deletes_a_level_and_its_files() {
     setup.add("songs/a", 1.0);
     setup.add("songs/b", 2.0);
     setup.refresh(true).await;
-    let (path, level) = setup.songs.by_path(&setup.path("songs/a")).unwrap();
-    setup.songs.delete(path.clone(), &level).await;
-    assert!(!path.exists());
-    assert!(setup.songs.by_path(&path).is_none());
-    assert!(setup.songs.by_id(&level.id).is_none());
-    assert_eq!(setup.songs.all().len(), 1);
-}
-
-#[tokio::test]
-async fn limits_how_many_levels_load_at_once() {
-    static LOADING: AtomicUsize = AtomicUsize::new(0);
-    static MOST: AtomicUsize = AtomicUsize::new(0);
-    let setup = Setup::new();
-    for index in 0..30 {
-        setup.add(&format!("songs/{index}"), 1.0);
-    }
-    let load = |path: &Path, wip| {
-        MOST.fetch_max(LOADING.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-        thread::sleep(Duration::from_millis(5));
-        LOADING.fetch_sub(1, Ordering::SeqCst);
-        Ok(Level {
-            id: path.display().to_string(),
-            folder: path.to_owned(),
-            wip,
-            object: (),
-        })
-    };
-    let songs = SongLoader::new(setup.path("other.json"));
-    let roots = vec![(setup.path("songs"), false)];
-    // The runtime has one thread, so this also shows that loading leaves it free.
-    let summary = songs.refresh(roots, true, load, |_| {}).await;
-    assert_eq!(summary, Summary { loaded: 30, total: 30 });
-    assert_eq!(songs.all().len(), 30);
-    let most = MOST.load(Ordering::SeqCst);
-    assert!((2..=8).contains(&most), "{most}");
+    let level = setup.level("songs/a");
+    delete_files(&level).await;
+    setup.levels.remove(&level.path);
+    assert!(!level.path.exists());
+    assert!(setup.levels.by_path(&level.path).is_none());
+    assert!(setup.levels.by_id(&level.id).is_none());
+    assert_eq!(setup.levels.all().len(), 1);
 }

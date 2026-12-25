@@ -12,7 +12,7 @@ log = "0.4"
 regex = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-smallvec = "1.16.7"
+beatmap_models = { path = "../beatmap_models" }
 song_load_rs = { path = "../song_load_rs" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be
 # written the way bs_cordl writes it. Cargo.lock pins the commit.
@@ -53,7 +53,6 @@ features = [
     "BeatmapDifficulty",
     "BeatmapDifficultyMethods",
     "BeatmapDifficultySegmentedControlController",
-    "BeatmapDifficultySerializedMethods",
     "BeatmapObjectsInTimeRowProcessor",
     "BeatmapObjectsInTimeRowProcessor+SliderTailData",
     "BeatmapKey",
@@ -64,8 +63,6 @@ features = [
     "BeatmapLevelsEntitlementModel",
     "BeatmapLevelsModel",
     "BeatmapLevelsRepository",
-    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
-    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+ColorScheme",
     "BeatmapObjectSpawnController+InitData",
     "BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
     "BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
@@ -96,11 +93,9 @@ features = [
     "LevelListTableCell",
     "LevelSearchViewController",
     "LoadingControl",
-    "Newtonsoft+Json+JsonConvert",
     "NoteData",
     "NoteLineLayer",
     "PlatformLeaderboardViewController",
-    "PlayerSaveData+ColorScheme",
     "PlayerSpecificSettings",
     "SaberManager",
     "SaberManager+InitData",
@@ -108,7 +103,6 @@ features = [
     "SliderData",
     "SliderData+Type",
     "StandardLevelDetailView",
-    "StandardLevelInfoSaveData",
     "System+Collections+Generic+List_1",
     "System+DateTime",
     "System+Threading+CancellationToken",

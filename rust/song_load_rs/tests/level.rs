@@ -6,9 +6,9 @@ use std::sync::RwLock;
 
 use sha1::{Digest, Sha1};
 use song_load_rs::beatmap::BeatmapSource;
-use song_load_rs::cache::{MemCache, get_metadata, update_metadata};
+use song_load_rs::cache::{MemCache, SongCache};
 use song_load_rs::hash::{DifficultyFiles, hash_v2, hash_v4};
-use song_load_rs::level::{DifficultyList, LevelFiles};
+use song_load_rs::level::LevelFiles;
 use tempfile::{TempDir, tempdir};
 
 /// A level folder of files whose content is their own name, so that a hash
@@ -29,7 +29,7 @@ fn sha(content: &str) -> Option<String> {
 }
 
 /// Beatmap and lightshow names.
-fn difficulties<'a>(maps: &[(&'a str, &'a str)]) -> DifficultyList<'a> {
+fn difficulties<'a>(maps: &[(&'a str, &'a str)]) -> Vec<DifficultyFiles<'a>> {
     maps.iter()
         .map(|&(beatmap, lightshow)| DifficultyFiles {
             beatmap: Path::new(beatmap),
@@ -116,16 +116,15 @@ fn hash_is_cached_until_files_change() {
 #[test]
 fn changed_files_invalidate_the_metadata() {
     let (temp, source) = level(&["a"]);
-    let cache = RwLock::new(MemCache::default());
-    let length = || get_metadata(&cache, &source).unwrap().song_length;
+    let mut cache = MemCache::default();
     let old = source.get_fingerprint().unwrap();
-    update_metadata(&cache, &source, old, |song| song.song_length = Some(1.0));
-    assert_eq!(length(), Some(1.0));
+    cache.update_metadata(&source, old, |song| song.song_length = Some(1.0));
+    assert_eq!(cache.get_metadata(&source, old).song_length, Some(1.0));
 
     fs::write(temp.path().join("a"), "longer").unwrap();
-    assert_eq!(length(), None);
-    // The old length must not survive an update either.
     let new = source.get_fingerprint().unwrap();
-    update_metadata(&cache, &source, new, |song| song.hash = Some("AB".into()));
-    assert_eq!(length(), None);
+    assert_eq!(cache.get_metadata(&source, new).song_length, None);
+    // The old length must not survive an update either.
+    cache.update_metadata(&source, new, |song| song.hash = Some("AB".into()));
+    assert_eq!(cache.get_metadata(&source, new).song_length, None);
 }

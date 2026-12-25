@@ -2,26 +2,17 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-/// Runs when the work is done, on the thread that did it.
-pub(super) type Done = Box<dyn FnOnce() + Send>;
-
 /// A refresh or deletion that a caller can wait for.
 #[derive(Clone, Default)]
 pub struct Completion(Arc<(Mutex<bool>, Condvar)>);
 
 impl Completion {
-    /// Also returns what to call when the work is done.
-    pub(super) fn new() -> (Self, Done) {
-        let completion = Self::default();
-        let finished = completion.clone();
-        (completion, Box::new(move || finished.finish()))
-    }
-
     fn lock(&self) -> MutexGuard<'_, bool> {
         self.0.0.lock().expect("the completion lock is never poisoned")
     }
 
-    fn finish(&self) {
+    /// Wakes those that wait for this or a clone of it.
+    pub(super) fn finish(&self) {
         *self.lock() = true;
         self.0.1.notify_all();
     }

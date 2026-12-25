@@ -7,7 +7,6 @@
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
-#include "SongLoader/SaveDataFactory.hpp"
 #include "UI/IconCache.hpp"
 #include "Utils/Guard.hpp"
 #include "hooking.hpp"
@@ -22,31 +21,15 @@
 #include <ctime>
 #include <string_view>
 
-using namespace SongCore::CustomJSONData;
 using SongCore::SongLoader::CustomBeatmapLevel;
 using SongCore::SongLoader::CustomBeatmapLevelsRepository;
 using SongCore::SongLoader::CustomLevelPack;
 
 extern "C" {
-CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, StringW json) {
-    return Guard("Reading custom level info v2", [&] {
-        return SaveDataFactory::Create(data, json);
-    });
-}
-
-CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, StringW json) {
-    return Guard("Reading custom level info v4", [&] {
-        return SaveDataFactory::Create(data, json);
-    });
-}
-
 CustomBeatmapLevel* sc_new_level(sc_level_args const* args) {
     return Guard("Creating a level", [&] {
         return CustomBeatmapLevel::New(
             args->folder,
-            args->save_data_v2,
-            args->save_data_v4,
-            args->level_data->i___GlobalNamespace__IBeatmapLevelData(),
             false,
             args->id,
             args->song_name,
@@ -64,13 +47,6 @@ CustomBeatmapLevel* sc_new_level(sc_level_args const* args) {
             args->preview->i___GlobalNamespace__IPreviewMediaData(),
             args->basic_data
         );
-    });
-}
-
-GlobalNamespace::IBeatmapLevelData* sc_custom_level_data(GlobalNamespace::BeatmapLevel* level) {
-    return Guard("Reading a custom level's data", [&]() -> GlobalNamespace::IBeatmapLevelData* {
-        auto custom = i2c::try_cast<CustomBeatmapLevel*>(level);
-        return custom ? custom->beatmapLevelData : nullptr;
     });
 }
 

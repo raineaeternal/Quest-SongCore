@@ -142,7 +142,7 @@ public:
     GlobalNamespace::BeatmapLevel* beatmap_level() const {
         return reinterpret_cast<GlobalNamespace::BeatmapLevel*>(songcore_level_beatmap_level(level));
     }
-    /// Always a FileSystemBeatmapLevelData, over the level's unpacked files.
+    /// Always a FileSystemBeatmapLevelData, over the level's unpacked files. Null if it cannot be made.
     GlobalNamespace::FileSystemBeatmapLevelData* beatmap_level_data() const {
         return reinterpret_cast<GlobalNamespace::FileSystemBeatmapLevelData*>(songcore_level_beatmap_level_data(level));
     }

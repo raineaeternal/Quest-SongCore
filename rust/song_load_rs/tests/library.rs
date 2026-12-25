@@ -1,20 +1,33 @@
 //! Finding levels, looking them up and refreshing them.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 
-use song_load_rs::library::{Level, Library, Skipped, find_levels, hash_from_level_id};
+use beatmap_models::v2;
+use song_load_rs::Level;
+use song_load_rs::details::LevelDetails;
+use song_load_rs::library::{Library, Skipped, find_levels, hash_from_level_id};
 use song_load_rs::refresh::{Refresh, RefreshQueue};
 use tempfile::tempdir;
 
-fn level(id: &str, folder: &str, wip: bool) -> (PathBuf, Level<u32>) {
-    let level = Level {
+fn level(id: &str, path: &str, wip: bool) -> Level {
+    Level {
+        path: path.into(),
+        folder: path.into(),
         id: id.to_owned(),
-        folder: folder.into(),
         wip,
-        object: 0,
-    };
-    (folder.into(), level)
+        duration: 0.0,
+        info: v2::Info::default().into(),
+        details: LevelDetails::default(),
+        info_text: String::new(),
+    }
+}
+
+fn library(levels: impl IntoIterator<Item = Level>) -> Library<Level> {
+    let library = Library::default();
+    library.replace(levels.into_iter().map(Arc::new).collect());
+    library
 }
 
 /// Zips are not levels while `FIND_ZIPS` is off.
@@ -66,45 +79,39 @@ fn hashes_from_ids() {
 
 #[test]
 fn looks_levels_up() {
-    let (zip, mut zipped) = level("custom_level_CD", "/c.zip", false);
-    zipped.folder = "/unpacked/c".into();
-    let mut library: Library<u32> = [
+    let zipped = Level {
+        folder: "/unpacked/c".into(),
+        ..level("custom_level_CD", "/c.zip", false)
+    };
+    let library = library([
         level("custom_level_AB WIP", "/a", true),
         level("custom_level_AB", "/b", false),
-        (zip, zipped),
-    ]
-    .into_iter()
-    .collect();
-    let folder =
-        |level: Option<(&Path, &Level<u32>)>| level.map(|(_, level)| level.folder.clone());
+        zipped,
+    ]);
+    let path = |level: Option<Arc<Level>>| level.map(|level| level.path.display().to_string());
 
-    assert_eq!(folder(library.by_id("CUSTOM_LEVEL_ab")), Some("/b".into()));
+    assert_eq!(path(library.by_id("CUSTOM_LEVEL_ab")).as_deref(), Some("/b"));
     // The WIP copy wins, until it is gone.
-    assert_eq!(folder(library.by_hash("ab")), Some("/a".into()));
-    assert!(library.remove(Path::new("/a")).is_some());
-    assert_eq!(folder(library.by_hash("ab")), Some("/b".into()));
+    assert_eq!(path(library.by_hash("ab")).as_deref(), Some("/a"));
+    library.remove(Path::new("/a"));
+    assert_eq!(path(library.by_hash("ab")).as_deref(), Some("/b"));
     assert!(library.by_id("custom_level_AB WIP").is_none());
+    assert!(library.by_path(Path::new("/a")).is_none());
 
-    // A zip is found under its own path, not that of its unpacked files.
-    for found in [library.by_id("custom_level_cd"), library.by_hash("cd")] {
-        assert_eq!(found.unwrap().0, Path::new("/c.zip"));
-    }
-    // Both of a zip's paths find it, under the zip's own.
-    for path in ["/c.zip", "/unpacked/c"] {
-        let (key, _) = library.by_path(Path::new(path)).unwrap();
-        assert_eq!(key, Path::new("/c.zip"));
+    assert_eq!(path(library.by_id("custom_level_cd")).as_deref(), Some("/c.zip"));
+    // Both of a zip's paths find it.
+    for found in ["/c.zip", "/unpacked/c"] {
+        assert_eq!(path(library.by_path(Path::new(found))).as_deref(), Some("/c.zip"));
     }
     assert!(!library.contains(Path::new("/unpacked/c")));
-    assert!(library.by_path(Path::new("/a")).is_none());
 }
 
 #[test]
 fn lists_wip_levels_last() {
-    let library: Library<u32> = [level("a", "/a", true), level("b", "/b", false)]
-        .into_iter()
-        .collect();
-    let paths: Vec<_> = library.iter().map(|(path, _)| path).collect();
-    assert_eq!(paths, [Path::new("/b"), Path::new("/a")]);
+    let library = library([level("a", "/a", true)]);
+    library.add(vec![Arc::new(level("b", "/b", false))]);
+    let ids: Vec<_> = library.all().iter().map(|level| level.id.clone()).collect();
+    assert_eq!(ids, ["b", "a"]);
 }
 
 #[test]

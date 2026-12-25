@@ -1,6 +1,5 @@
 #include "UI/RequirementsListManager.hpp"
 
-#include "CustomJSONData.hpp"
 #include "GlobalNamespace/StandardLevelDetailView.hpp"
 #include "GlobalNamespace/EnvironmentInfoSO.hpp"
 #include "UnityEngine/Transform.hpp"
@@ -95,36 +94,33 @@ namespace SongCore::UI {
             return;
         }
 
-        if (!eventArgs.customLevelDetails.has_value()) {
+        if (!eventArgs.details) {
             DEBUG("Last level selected was custom, but had no level details! returning...");
             return;
         }
 
-        auto& levelDetails = eventArgs.customLevelDetails->levelDetails;
-        auto& characteristicDetails = eventArgs.customLevelDetails->characteristicDetails;
-        auto& diffDetails = eventArgs.customLevelDetails->difficultyDetails;
+        auto& details = *eventArgs.details;
 
-        for (auto& requirement : diffDetails.requirements) {
+        for (auto& requirement : details.requirements) {
             static ConstString RequirementFound("Requirement Found");
             static ConstString RequirementMissing("Requirement Missing");
 
-            bool installed = songcore_rs_capability_is_registered(requirement.data(), requirement.size());
+            bool installed = songcore_rs_capability_is_registered(requirement.data, requirement.len);
             auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{}", requirement);
+            cell->text = fmt::format("<size=75%>{}", std::string_view(requirement));
             cell->subText = installed ? RequirementFound : RequirementMissing;
             cell->icon = installed ? _iconCache->HaveReqIcon : _iconCache->MissingReqIcon;
             _levelInfoCells.push_back(cell);
         }
 
-        for (auto& contributor : levelDetails.contributors) {
+        for (auto& contributor : details.contributors) {
             auto cell = GetCellInfo();
 
-            cell->text = fmt::format("<size=75%>{}", contributor.name);
-            cell->subText = contributor.role;
+            cell->text = fmt::format("<size=75%>{}", std::string_view(contributor.name));
+            cell->subText = StringW(std::string_view(contributor.role));
             UnityEngine::Sprite* icon = nullptr;
-            if (!contributor.iconPath.empty()) {
-                std::filesystem::path levelPath(eventArgs.customBeatmapLevel->customLevelPath);
-                icon = _iconCache->GetIconForPath(levelPath / contributor.iconPath);
+            if (contributor.icon.len != 0) {
+                icon = _iconCache->GetIconForPath(std::string_view(contributor.icon));
             }
             cell->icon = icon ? icon : _iconCache->InfoIcon;
             _levelInfoCells.push_back(cell);
@@ -141,7 +137,7 @@ namespace SongCore::UI {
             _levelInfoCells.push_back(cell);
         }
 
-        if (diffDetails.customColors.has_value()) {
+        if (details.colors) {
             static ConstString CustomColorsText("<size=75%>Custom Colors Available");
             static ConstString CustomColorsSubText("Click here to preview & enable or disable it.");
 
@@ -152,43 +148,43 @@ namespace SongCore::UI {
             _levelInfoCells.push_back(cell);
 
             _colorsOptions->Parse();
-            _colorsOptions->SetColors(diffDetails.customColors.value());
+            _colorsOptions->SetColors(*details.colors);
         }
 
-        for (auto& warning : diffDetails.warnings) {
+        for (auto& warning : details.warnings) {
             static ConstString Warning("Warning");
 
             auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{}", warning);
+            cell->text = fmt::format("<size=75%>{}", std::string_view(warning));
             cell->subText = Warning;
             cell->icon = _iconCache->WarningIcon;
             _levelInfoCells.push_back(cell);
         }
 
-        for (auto& information : diffDetails.information) {
+        for (auto& information : details.information) {
             static ConstString Info("Info");
 
             auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{}", information);
+            cell->text = fmt::format("<size=75%>{}", std::string_view(information));
             cell->subText = Info;
             cell->icon = _iconCache->InfoIcon;
             _levelInfoCells.push_back(cell);
         }
 
-        for (auto& suggestion : diffDetails.suggestions) {
+        for (auto& suggestion : details.suggestions) {
             static ConstString SuggestionFound("Suggestion Found");
             static ConstString SuggestionMissing("Suggestion Missing");
 
-            bool installed = songcore_rs_capability_is_registered(suggestion.data(), suggestion.size());
+            bool installed = songcore_rs_capability_is_registered(suggestion.data, suggestion.len);
             auto cell = GetCellInfo();
-            cell->text = suggestion;
+            cell->text = StringW(std::string_view(suggestion));
             cell->subText = installed ? SuggestionFound : SuggestionMissing;
             cell->icon = installed ? _iconCache->HaveSuggestionIcon : _iconCache->MissingSuggestionIcon;
             _levelInfoCells.push_back(cell);
         }
 
-        if (diffDetails.oneSaber.has_value()) {
-            auto oneSaber = diffDetails.oneSaber.value();
+        if (details.one_saber) {
+            auto oneSaber = *details.one_saber;
             static const char* FANCY_ENABLED("[<color=#89ff89>Enabled</color]");
             static const char* FANCY_DISABLED("[<color=#ff5072>Disabled</color]");
             static const char* ENABLE("enable");
