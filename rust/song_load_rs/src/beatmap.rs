@@ -30,6 +30,7 @@ impl<T: Read + Seek + Send> BeatmapFile for T {}
 /// Make a new one for each refresh, because it takes each stamp only once. Take the
 /// stamp of a file before reading it. If the file changes meanwhile, the stamp does
 /// not match the next time.
+// TODO: Add a variant for levels on a server, such as FTP. `unpack` would download them.
 pub enum BeatmapSource {
     /// Has a stamp for each file.
     Folder(Folder),
@@ -223,7 +224,8 @@ impl Archive {
 }
 
 /// Deletes a level: a file, or a folder and all that is in it. Fine if it does not exist.
-pub async fn delete(path: &Path) -> io::Result<()> {
+// TODO: Delete on the server, or refuse to, once levels can be remote.
+pub async fn delete_level(path: &Path) -> io::Result<()> {
     let deleted = match tokio::fs::symlink_metadata(path).await {
         Ok(metadata) if metadata.is_dir() => tokio::fs::remove_dir_all(path).await,
         Ok(_) => tokio::fs::remove_file(path).await,

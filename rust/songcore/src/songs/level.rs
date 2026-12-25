@@ -354,11 +354,11 @@ fn color_scheme(scheme: &info::ColorScheme, version: InfoVersion) -> Result<Gc<C
         scheme.override_lights,
         color(scheme.environment_0),
         color(scheme.environment_1),
-        color(song_load_rs::color::Color::WHITE),
+        color(song_load_rs::Color::WHITE),
         true,
         color(scheme.environment_0_boost),
         color(scheme.environment_1_boost),
-        color(song_load_rs::color::Color::WHITE),
+        color(song_load_rs::Color::WHITE),
         color(scheme.obstacles),
     ).exception_text()
 }

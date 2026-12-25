@@ -127,6 +127,8 @@ impl LevelLoader {
         is_current: impl Fn(&T) -> bool + Send + Sync + 'static,
     ) -> Option<Refreshed<T>> {
         // Held until the end, so another refresh waits here.
+        // TODO: A slow server would hold up the local levels too, so remote roots need timeouts
+        // or a refresh of their own.
         let mut state = self.state.lock().await;
         self.progress.start(0);
         let mut cache = match state.cache.take() {

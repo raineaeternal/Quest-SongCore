@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack};
 use log::warn;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
-use song_load_rs::library;
+use song_load_rs::hash_from_level_id;
 
 use crate::CUSTOM_LEVEL_PREFIX;
 use crate::event::Event;
@@ -67,7 +67,7 @@ pub unsafe fn select(
     };
     if is_custom && let Some(songs) = SongLoader::of(loader) {
         selected.is_wip = level_id.ends_with(" WIP");
-        selected.hash = library::hash_from_level_id(&level_id).to_owned();
+        selected.hash = hash_from_level_id(&level_id).to_owned();
         selected.custom_level = songs.level_by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.

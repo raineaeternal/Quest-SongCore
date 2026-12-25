@@ -15,6 +15,8 @@ use tokio_util::sync::CancellationToken;
 const FIND_ZIPS: bool = false;
 
 /// A folder to search for levels.
+// TODO: Allow roots that are not on disk, such as FTP. `path` would become a location that
+// is a path or a URL, also in `Found` and `Scope::Folders`. See "Other sources" in docs/song-loading-target.md.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
     pub path: PathBuf,
@@ -29,8 +31,6 @@ pub struct Found {
     pub wip: bool,
     /// The name of its Info.dat. `None` for a zip, whose contents are not known yet.
     pub info: Option<String>,
-    /// The names of the files directly in it, with the Info.dat. Empty for a zip.
-    pub files: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -169,13 +169,7 @@ async fn visit(roots: &[Root], folder: Folder) -> (Vec<Folder>, Visited) {
     let without_info = root.is_some() && info.is_none() && !entries.is_empty();
     let mut levels = Vec::new();
     if let (Some(root), Some(info)) = (root, info) {
-        let files = entries.iter().filter(|entry| entry.kind != Kind::Folder);
-        levels.push(Found {
-            path: path.clone(),
-            wip: root.wip,
-            info: Some(info.to_owned()),
-            files: files.filter_map(|file| Some(file.name.to_str()?.to_owned())).collect(),
-        });
+        levels.push(Found { path: path.clone(), wip: root.wip, info: Some(info.to_owned()) });
     }
 
     // The subfolders to search, also those of a level, and the zips.
@@ -195,7 +189,7 @@ async fn visit(roots: &[Root], folder: Folder) -> (Vec<Folder>, Visited) {
             && !in_level
             && let Some(root) = root_of(roots, &path)
         {
-            levels.push(Found { path, wip: root.wip, info: None, files: Vec::new() });
+            levels.push(Found { path, wip: root.wip, info: None });
         }
     }
     // The subfolders of a symlink are not searched. Whether this is one is only looked up
@@ -213,6 +207,8 @@ async fn visit(roots: &[Root], folder: Folder) -> (Vec<Folder>, Visited) {
 }
 
 /// Everything in a folder, or nothing if there is no such folder.
+// TODO: List remote roots here. A lost connection must be an error, not an empty folder, or
+// all levels in it would be forgotten.
 async fn list(folder: &Path) -> io::Result<Vec<Entry>> {
     let mut listed = match fs::read_dir(folder).await {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {

@@ -10,7 +10,7 @@ use bs_cordl::UnityEngine::Random;
 use quest_hook::libil2cpp::{
     Gc, Il2CppArray, Il2CppList, Il2CppString, NonNullGc, SafePtr, write_barrier,
 };
-use song_load_rs::library::Library;
+use song_load_rs::Library;
 
 use super::CustomLevel;
 use crate::CUSTOM_PACK_PREFIX;

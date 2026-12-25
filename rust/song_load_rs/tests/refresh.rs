@@ -8,9 +8,8 @@ use std::sync::Arc;
 
 use anyhow::bail;
 use common::{INFO, Setup, sha1, wav};
-use song_load_rs::Level;
 use song_load_rs::info::InfoVersion;
-use song_load_rs::queue::Scope;
+use song_load_rs::{Level, Scope};
 
 /// How many levels the saved cache has.
 fn cached(setup: &Setup) -> usize {
@@ -336,5 +335,5 @@ async fn deletes_files_and_folders() {
     setup.delete("songs/a").await;
     assert!(!setup.path("songs/a").exists());
     // Already gone.
-    song_load_rs::beatmap::delete("/nonexistent/level".as_ref()).await.unwrap();
+    song_load_rs::delete_level("/nonexistent/level".as_ref()).await.unwrap();
 }

@@ -9,10 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use log::{error, info, warn};
 use quest_hook::libil2cpp::Il2CppString;
-use song_load_rs::beatmap;
-use song_load_rs::queue::{RefreshQueue, Requested, Scope};
-use song_load_rs::refresh::Refreshed;
-use song_load_rs::scan::Root;
+use song_load_rs::{RefreshQueue, Refreshed, Requested, Root, Scope, delete_level};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
@@ -132,7 +129,7 @@ impl SongLoader {
         // Before the scan, so that it finds these levels gone.
         for path in deleted {
             info!("Deleting {}", path.display());
-            if let Err(error) = beatmap::delete(&path).await {
+            if let Err(error) = delete_level(&path).await {
                 warn!("Cannot delete {}: {error}", path.display());
             }
         }
