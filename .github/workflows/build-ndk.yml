@@ -84,7 +84,7 @@ jobs:
         ln -s "$PWD/scripts/wild-merged" ~/.cargo/bin/wild-merged
 
     - name: Tests
-      run: cargo +nightly-2026-08-13 test --locked -p sha1_neon -p song_load_rs
+      run: cargo +nightly-2026-08-13 test --locked -p sha1_neon -p song_load_rs -p song_ui_rs
 
     - name: Build and package SongCore
       run: qpm2 qmod zip

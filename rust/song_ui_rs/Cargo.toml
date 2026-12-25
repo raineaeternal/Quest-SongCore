@@ -1,0 +1,10 @@
+[package]
+name = "song_ui_rs"
+version = "0.1.0"
+edition = "2024"
+
+# What SongCore's UI shows and does, without il2cpp, so it is tested on a PC.
+# `songcore_ui` connects it to the C++ views. See docs/rust-interop.md.
+
+[dependencies]
+song_load_rs = { path = "../song_load_rs" }

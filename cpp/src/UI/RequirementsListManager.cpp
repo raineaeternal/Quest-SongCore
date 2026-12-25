@@ -1,12 +1,11 @@
 #include "UI/RequirementsListManager.hpp"
 
-#include "CustomJSONData.hpp"
+#include "Utils/Guard.hpp"
 #include "GlobalNamespace/StandardLevelDetailView.hpp"
-#include "GlobalNamespace/EnvironmentInfoSO.hpp"
+#include "GlobalNamespace/EnvironmentName.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/RectTransform.hpp"
 
-#include "logging.hpp"
 #include "songcore_rs.h"
 #include "assets.hpp"
 #include "bsml/BSML.hpp"
@@ -33,16 +32,12 @@ namespace SongCore::UI {
         _iconCache = iconCache;
 
         _displayCells = ListW<BSML::CustomCellInfo*>::New();
-        _levelInfoCells = ListW<BSML::CustomCellInfo*>::New();
-        _disablingModInfoCells = ListW<BSML::CustomCellInfo*>::New();
-        _unusedCells = ListW<BSML::CustomCellInfo*>::New();
+        _requirements = nullptr;
 
         _showColorsOnModalHideAction = BSML::MakeSystemAction<>(std::bind(&RequirementsListManager::ShowColorsOptions, this));
     }
 
     void RequirementsListManager::Initialize() {
-        _levelSelect->LevelWasSelected += {&RequirementsListManager::LevelWasSelected, this};
-        _disablingModsSubscription = songcore_rs_on_play_button_disabling_mods_changed(&RequirementsListManager::DisablingModsSink, this);
         auto levelDetailView = _levelDetailViewController->_standardLevelDetailView;
         auto toggleRect = levelDetailView->_favoriteToggle->transform.cast<UnityEngine::RectTransform>();
 
@@ -53,195 +48,77 @@ namespace SongCore::UI {
         toggleRect->anchoredPosition = {3, -8};
         toggleRect->sizeDelta = {10, 5};
 
-        songcore_rs_play_button_disabling_mods(&RequirementsListManager::DisablingModsSink, this);
+        _requirements = songcore_rs_requirements_create(&RequirementsListManager::CellsSink, this);
+        _levelSelect->LevelWasSelected += {&RequirementsListManager::LevelWasSelected, this};
     }
 
     void RequirementsListManager::Dispose() {
         _levelSelect->LevelWasSelected -= {&RequirementsListManager::LevelWasSelected, this};
-        songcore_rs_off_play_button_disabling_mods_changed(_disablingModsSubscription);
+        songcore_rs_requirements_delete(_requirements);
+        _requirements = nullptr;
     }
 
-    void RequirementsListManager::UpdateRequirementButton() {
+    void RequirementsListManager::CellsSink(void* context, songcore_rs_requirement_cell const* cells, size_t count) {
+        Guard("Showing the requirements", [&] {
+            static_cast<RequirementsListManager*>(context)->UpdateCells({cells, count});
+        });
+    }
+
+    void RequirementsListManager::UpdateCells(std::span<songcore_rs_requirement_cell const> cells) {
+        _displayCells.clear();
+        for (auto& cell : cells) {
+            _displayCells.push_back(BSML::CustomCellInfo::construct(
+                std::string_view(cell.text, cell.text_length),
+                std::string_view(cell.sub_text, cell.sub_text_length),
+                ReadIcon(cell)
+            ));
+        }
         _requirementButton->gameObject->SetActive(!_displayCells.empty());
     }
 
-    BSML::CustomCellInfo* RequirementsListManager::GetCellInfo() {
-        if (_unusedCells.empty()) return BSML::CustomCellInfo::New_ctor();
-
-        auto lastIdx = _unusedCells.size() - 1;
-        auto last = _unusedCells[lastIdx];
-        _unusedCells->Remove(last);
-        return last;
+    UnityEngine::Sprite* RequirementsListManager::ReadIcon(songcore_rs_requirement_cell const& cell) {
+        if (cell.icon_path) {
+            if (auto icon = _iconCache->GetIconForPath(cell.icon_path)) return icon;
+        }
+        switch (cell.icon) {
+            case SONGCORE_RS_ICON_HAVE_REQUIREMENT: return _iconCache->HaveReqIcon;
+            case SONGCORE_RS_ICON_MISSING_REQUIREMENT: return _iconCache->MissingReqIcon;
+            case SONGCORE_RS_ICON_HAVE_SUGGESTION: return _iconCache->HaveSuggestionIcon;
+            case SONGCORE_RS_ICON_MISSING_SUGGESTION: return _iconCache->MissingSuggestionIcon;
+            case SONGCORE_RS_ICON_INFO: return _iconCache->InfoIcon;
+            case SONGCORE_RS_ICON_WARNING: return _iconCache->WarningIcon;
+            case SONGCORE_RS_ICON_COLORS: return _iconCache->ColorsIcon;
+            case SONGCORE_RS_ICON_ONE_SABER: return _iconCache->OneSaberIcon;
+            case SONGCORE_RS_ICON_STANDARD: return _iconCache->StandardIcon;
+            case SONGCORE_RS_ICON_ENVIRONMENT: return _iconCache->EnvironmentIcon;
+        }
+        return nullptr;
     }
 
-    void RequirementsListManager::ClearCells(ListW<BSML::CustomCellInfo*> list) {
-        for (auto cellInfo : list) _unusedCells->Add(cellInfo);
-        list->Clear();
+    static System::String* ReadEnvironmentName(void* context) {
+        return Guard("Reading the environment name", [&] () -> System::String* {
+            auto& eventArgs = *static_cast<LevelWasSelectedEventArgs const*>(context);
+            auto& key = eventArgs.beatmapKey;
+            return eventArgs.beatmapLevel->GetEnvironmentName(key.gameplayType, key.characteristic, key.difficulty)._environmentName;
+        });
     }
 
-    void RequirementsListManager::UpdateDisplayCells() {
-        _displayCells.clear();
-        _displayCells.insert_range(_levelInfoCells);
-        _displayCells.insert_range(_disablingModInfoCells);
-    }
+    void RequirementsListManager::LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs) {
+        std::string levelFolder;
+        if (eventArgs.isCustom) levelFolder = eventArgs.customBeatmapLevel->customLevelPath;
 
-
-    void RequirementsListManager::UpdateRequirementCells(LevelWasSelectedEventArgs const& eventArgs) {
-        DEBUG("Updating requirement cells");
-        ClearCells(_levelInfoCells);
-
-        if (!eventArgs.isCustom) {
-            DEBUG("Last selected level was not custom! returning...");
-            return;
-        }
-
-        if (!eventArgs.customLevelDetails.has_value()) {
-            DEBUG("Last level selected was custom, but had no level details! returning...");
-            return;
-        }
-
-        auto& levelDetails = eventArgs.customLevelDetails->levelDetails;
-        auto& characteristicDetails = eventArgs.customLevelDetails->characteristicDetails;
-        auto& diffDetails = eventArgs.customLevelDetails->difficultyDetails;
-
-        for (auto& requirement : diffDetails.requirements) {
-            static ConstString RequirementFound("Requirement Found");
-            static ConstString RequirementMissing("Requirement Missing");
-
-            bool installed = songcore_rs_capability_is_registered(requirement.data(), requirement.size());
-            auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{}", requirement);
-            cell->subText = installed ? RequirementFound : RequirementMissing;
-            cell->icon = installed ? _iconCache->HaveReqIcon : _iconCache->MissingReqIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        for (auto& contributor : levelDetails.contributors) {
-            auto cell = GetCellInfo();
-
-            cell->text = fmt::format("<size=75%>{}", contributor.name);
-            cell->subText = contributor.role;
-            UnityEngine::Sprite* icon = nullptr;
-            if (!contributor.iconPath.empty()) {
-                std::filesystem::path levelPath(eventArgs.customBeatmapLevel->customLevelPath);
-                icon = _iconCache->GetIconForPath(levelPath / contributor.iconPath);
-            }
-            cell->icon = icon ? icon : _iconCache->InfoIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        if (eventArgs.isWIP) {
-            static ConstString WipText("<size=75%>WIP Level. Please Play in Practice Mode");
-            static ConstString WipSubText("Warning");
-
-            auto cell = GetCellInfo();
-            cell->text = WipText;
-            cell->subText = WipSubText;
-            cell->icon = _iconCache->WarningIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        if (diffDetails.customColors.has_value()) {
-            static ConstString CustomColorsText("<size=75%>Custom Colors Available");
-            static ConstString CustomColorsSubText("Click here to preview & enable or disable it.");
-
-            auto cell = GetCellInfo();
-            cell->text = CustomColorsText;
-            cell->subText = CustomColorsSubText;
-            cell->icon = _iconCache->ColorsIcon;
-            _levelInfoCells.push_back(cell);
-
+        songcore_rs_color_preview colors;
+        bool hasColors = songcore_rs_requirements_update_level(
+            _requirements,
+            eventArgs.isCustom ? levelFolder.c_str() : nullptr,
+            reinterpret_cast<songcore_rs_beatmap_key const*>(&eventArgs.beatmapKey),
+            &ReadEnvironmentName,
+            const_cast<LevelWasSelectedEventArgs*>(&eventArgs),
+            &colors
+        );
+        if (hasColors) {
             _colorsOptions->Parse();
-            _colorsOptions->SetColors(diffDetails.customColors.value());
-        }
-
-        for (auto& warning : diffDetails.warnings) {
-            static ConstString Warning("Warning");
-
-            auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{}", warning);
-            cell->subText = Warning;
-            cell->icon = _iconCache->WarningIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        for (auto& information : diffDetails.information) {
-            static ConstString Info("Info");
-
-            auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{}", information);
-            cell->subText = Info;
-            cell->icon = _iconCache->InfoIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        for (auto& suggestion : diffDetails.suggestions) {
-            static ConstString SuggestionFound("Suggestion Found");
-            static ConstString SuggestionMissing("Suggestion Missing");
-
-            bool installed = songcore_rs_capability_is_registered(suggestion.data(), suggestion.size());
-            auto cell = GetCellInfo();
-            cell->text = suggestion;
-            cell->subText = installed ? SuggestionFound : SuggestionMissing;
-            cell->icon = installed ? _iconCache->HaveSuggestionIcon : _iconCache->MissingSuggestionIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        if (diffDetails.oneSaber.has_value()) {
-            auto oneSaber = diffDetails.oneSaber.value();
-            static const char* FANCY_ENABLED("[<color=#89ff89>Enabled</color]");
-            static const char* FANCY_DISABLED("[<color=#ff5072>Disabled</color]");
-            static const char* ENABLE("enable");
-            static const char* DISABLE("disable");
-            static const char* FORCED_ONE("Forced One Saber");
-            static const char* FORCED_TWO("Forced Standard");
-
-            auto enabledText = songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE) ? FANCY_DISABLED : FANCY_ENABLED;
-            auto enableSubText = songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE) ? ENABLE : DISABLE;
-            auto saberCountText = oneSaber ? FORCED_ONE : FORCED_TWO;
-
-            auto cell = GetCellInfo();
-            cell->text = fmt::format("<size=75%>{} {}", saberCountText, enabledText);
-            cell->subText = fmt::format("Map changes saber count, click here to {}", enableSubText);
-            cell->icon = oneSaber ? _iconCache->OneSaberIcon : _iconCache->StandardIcon;
-            _levelInfoCells.push_back(cell);
-        }
-
-        // add environment info here if list isn't empty
-        if (!_levelInfoCells.empty()) {
-            static ConstString EnvironmentInfo("<size=75%>Environment");
-
-            auto cell = GetCellInfo();
-            cell->text = EnvironmentInfo;
-            cell->subText = eventArgs.customBeatmapLevel
-                ->GetEnvironmentName(eventArgs.beatmapKey.gameplayType, eventArgs.beatmapKey.characteristic, eventArgs.beatmapKey.difficulty)
-                ._environmentName;
-            cell->icon = _iconCache->EnvironmentIcon;
-            _levelInfoCells.push_back(cell);
-        }
-    }
-
-    void RequirementsListManager::DisablingModsSink(void* context, songcore_rs_disabling_mod const* mods, size_t count) {
-        static_cast<RequirementsListManager*>(context)->PlayButtonDisablingModsChanged({mods, count});
-    }
-
-    void RequirementsListManager::UpdateDisablingModInfoCells(std::span<songcore_rs_disabling_mod const> disablingMods) {
-        ClearCells(_disablingModInfoCells);
-        if (disablingMods.empty()) return;
-
-        auto cell = GetCellInfo();
-        cell->text = fmt::format("Play button disabled");
-        cell->icon = _iconCache->WarningIcon;
-        cell->subText = "The following mods are responsible:";
-        _disablingModInfoCells.push_back(cell);
-
-        for (auto& mod : disablingMods) {
-            static auto NoReason = ConstString("No reason given");
-            auto cell = GetCellInfo();
-            cell->text = StringW(std::string_view(mod.mod_id, mod.mod_id_length));
-            cell->icon = _iconCache->WarningIcon;
-            cell->subText = mod.reason_length == 0 ? NoReason : StringW(std::string_view(mod.reason, mod.reason_length));
-            _disablingModInfoCells.push_back(cell);
+            _colorsOptions->SetColors(colors);
         }
     }
 
@@ -264,28 +141,17 @@ namespace SongCore::UI {
     }
 
     void RequirementsListManager::RequirementCellSelected(HMUI::TableView* tableView, int cellIndex) {
-        auto cell = _displayCells[cellIndex];
-        auto selectedIcon = cell->icon;
-
-        if (selectedIcon == _iconCache->ColorsIcon) {
-            _requirementModal->HMUI::ModalView::Hide(false, _showColorsOnModalHideAction);
-        } else if (selectedIcon == _iconCache->StandardIcon || selectedIcon == _iconCache->OneSaberIcon) {
-            songcore_rs_setting_set(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE, !songcore_rs_setting_get(SONGCORE_RS_DISABLE_ONE_SABER_OVERRIDE));
-            _requirementModal->Hide();
+        switch (songcore_rs_requirements_select(_requirements, cellIndex)) {
+            case SONGCORE_RS_MODAL_KEEP:
+                break;
+            case SONGCORE_RS_MODAL_SHOW_COLORS:
+                _requirementModal->HMUI::ModalView::Hide(false, _showColorsOnModalHideAction);
+                break;
+            case SONGCORE_RS_MODAL_HIDE:
+                _requirementModal->Hide();
+                break;
         }
         _listTableData->tableView->ClearSelection();
-    }
-
-    void RequirementsListManager::LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs) {
-        UpdateRequirementCells(eventArgs);
-        UpdateDisplayCells();
-        UpdateRequirementButton();
-    }
-
-    void RequirementsListManager::PlayButtonDisablingModsChanged(std::span<songcore_rs_disabling_mod const> disablingMods) {
-        UpdateDisablingModInfoCells(disablingMods);
-        UpdateDisplayCells();
-        UpdateRequirementButton();
     }
 
     ListW<BSML::CustomCellInfo*> RequirementsListManager::get_requirementsCells() {

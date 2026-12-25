@@ -13,7 +13,6 @@ namespace SongCore::UI {
     void ColorsOptions::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
         INVOKE_CTOR();
         _levelDetailViewController = levelDetailViewController;
-        _voidColor = {0.5f, 0.5f, 0.5f, 0.25f};
         _modalHideAction = BSML::MakeSystemAction<>(
             [this](){
                 if(onModalHide) onModalHide();
@@ -23,13 +22,6 @@ namespace SongCore::UI {
 
     void ColorsOptions::Show() {
         _colorsOptionsModal->Show();
-    }
-
-    void ColorsOptions::ShowColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails const& details) {
-        Parse();
-        _colorsOptionsModal->transform->position = _modalPosition;
-        Show();
-        SetColors(details.customColors.value());
     }
 
     void ColorsOptions::Parse() {
@@ -65,15 +57,19 @@ namespace SongCore::UI {
         songcore_rs_setting_set(SONGCORE_RS_ENVIRONMENT_COLORS, value);
     }
 
-    void ColorsOptions::SetColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails::CustomColors const& colors) {
+    static UnityEngine::Color ToUnity(songcore_rs_color const& color) {
+        return {color.r, color.g, color.b, color.a};
+    }
+
+    void ColorsOptions::SetColors(songcore_rs_color_preview const& colors) {
         _colorSchemeView->SetColors(
-            colors.colorLeft.value_or(_voidColor),
-            colors.colorRight.value_or(_voidColor),
-            colors.envColorLeft.value_or(_voidColor),
-            colors.envColorRight.value_or(_voidColor),
-            colors.envColorLeftBoost.value_or(_voidColor),
-            colors.envColorRightBoost.value_or(_voidColor),
-            colors.obstacleColor.value_or(_voidColor)
+            ToUnity(colors.saber_left),
+            ToUnity(colors.saber_right),
+            ToUnity(colors.environment_left),
+            ToUnity(colors.environment_right),
+            ToUnity(colors.environment_left_boost),
+            ToUnity(colors.environment_right_boost),
+            ToUnity(colors.obstacle)
         );
     }
 }

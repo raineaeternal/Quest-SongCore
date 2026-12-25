@@ -1,6 +1,7 @@
 #pragma once
 
-// The Rust functions C++ calls. Keep in sync with rust/songcore/src/ffi.rs.
+// The Rust functions C++ calls. Keep in sync with ffi.rs and
+// requirements.rs in rust/songcore_ui/src.
 // Mods use SongCore's public C ABI in shared/songcore.h, not these.
 
 #include <stdbool.h>
@@ -140,6 +141,68 @@ struct songcore_rs_beatmap_key {
     int32_t gameplay_type;
 };
 void songcore_rs_level_selected(GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
+
+// The list behind the "?" button. Rust decides what it says, C++ draws it
+// (rust/song_ui_rs/src/requirements.rs).
+typedef enum {
+    SONGCORE_RS_ICON_HAVE_REQUIREMENT,
+    SONGCORE_RS_ICON_MISSING_REQUIREMENT,
+    SONGCORE_RS_ICON_HAVE_SUGGESTION,
+    SONGCORE_RS_ICON_MISSING_SUGGESTION,
+    SONGCORE_RS_ICON_INFO,
+    SONGCORE_RS_ICON_WARNING,
+    SONGCORE_RS_ICON_COLORS,
+    SONGCORE_RS_ICON_ONE_SABER,
+    SONGCORE_RS_ICON_STANDARD,
+    SONGCORE_RS_ICON_ENVIRONMENT,
+} songcore_rs_requirement_icon;
+// Valid during the call. The texts are not NUL-terminated.
+typedef struct {
+    char const* text;
+    size_t text_length;
+    char const* sub_text;
+    size_t sub_text_length;
+    songcore_rs_requirement_icon icon;
+    char const* icon_path; // an image to use instead of `icon` if it loads, or null
+} songcore_rs_requirement_cell;
+// Receives the whole list each time it changes, on whatever thread changed it.
+typedef void (*songcore_rs_requirements_sink)(void* context, songcore_rs_requirement_cell const* cells, size_t count);
+
+typedef struct {
+    float r, g, b, a;
+} songcore_rs_color;
+typedef struct {
+    songcore_rs_color saber_left;
+    songcore_rs_color saber_right;
+    songcore_rs_color environment_left;
+    songcore_rs_color environment_right;
+    songcore_rs_color environment_left_boost;
+    songcore_rs_color environment_right_boost;
+    songcore_rs_color obstacle;
+} songcore_rs_color_preview;
+
+struct songcore_rs_requirements;
+// Calls `sink` before returning, and until the list is deleted.
+songcore_rs_requirements* songcore_rs_requirements_create(songcore_rs_requirements_sink sink, void* context);
+void songcore_rs_requirements_delete(songcore_rs_requirements* requirements);
+// Shows the selected level. `level_folder` is null for a level that is not
+// custom. Calls `read_environment_name` only if the list needs it. If the map
+// has custom colors, this fills `colors` and returns true.
+bool songcore_rs_requirements_update_level(
+    songcore_rs_requirements* requirements,
+    char const* level_folder,
+    songcore_rs_beatmap_key const* key,
+    System::String* (*read_environment_name)(void* context),
+    void* environment_context,
+    songcore_rs_color_preview* colors
+);
+// Does what selecting a cell does, and returns what the window has to do.
+typedef enum {
+    SONGCORE_RS_MODAL_KEEP,
+    SONGCORE_RS_MODAL_SHOW_COLORS,
+    SONGCORE_RS_MODAL_HIDE,
+} songcore_rs_modal_action;
+songcore_rs_modal_action songcore_rs_requirements_select(songcore_rs_requirements* requirements, size_t index);
 
 // What the C++ RuntimeSongLoader::RefreshLevelPacks reports at its two steps,
 // so Rust can run the public pack events.

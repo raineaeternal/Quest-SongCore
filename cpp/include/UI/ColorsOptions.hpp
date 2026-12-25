@@ -2,7 +2,7 @@
 
 #include "custom-types/macros.hpp"
 #include "System/Object.hpp"
-#include "CustomJSONData.hpp"
+#include "songcore_rs.h"
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "GlobalNamespace/ColorSchemeView.hpp"
 #include "bsml/BSML/Components/Settings/ToggleSetting.hpp"
@@ -16,7 +16,6 @@ DECLARE_CLASS_CODEGEN(SongCore::UI, ColorsOptions, System::Object) {
         DECLARE_INSTANCE_FIELD_PRIVATE(BSML::ModalView*, _colorsOptionsModal);
         DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Vector3, _modalPosition);
         DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::RectTransform*, _selectedColorBG);
-        DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Color, _voidColor);
         DECLARE_INSTANCE_FIELD_PRIVATE(System::Action*, _modalHideAction);
 
         DECLARE_INSTANCE_METHOD(void, PostParse);
@@ -31,8 +30,7 @@ DECLARE_CLASS_CODEGEN(SongCore::UI, ColorsOptions, System::Object) {
     public:
         void Show();
         void Parse();
-        void SetColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails::CustomColors const& colors);
+        void SetColors(songcore_rs_color_preview const& colors);
 
-        void ShowColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails const& details);
         std::function<void()> onModalHide;
 };

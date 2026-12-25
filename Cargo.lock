@@ -918,6 +918,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "song_ui_rs"
+version = "0.1.0"
+dependencies = [
+ "song_load_rs",
+]
+
+[[package]]
 name = "songcore"
 version = "0.1.0"
 dependencies = [
@@ -948,6 +955,7 @@ dependencies = [
  "serde",
  "serde_json",
  "song_load_rs",
+ "song_ui_rs",
  "songcore",
 ]
 
