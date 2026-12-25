@@ -6,8 +6,11 @@
 #include "songcore_rs.h"
 
 #include "SongLoader/CustomBeatmapLevel.hpp"
+#include "Utils/Guard.hpp"
 
 #include "bsml/Helpers/delegates.hpp"
+
+#include <string>
 
 DEFINE_TYPE(SongCore, LevelSelect);
 
@@ -61,56 +64,23 @@ namespace SongCore {
         // if no beatmap level selected, return
         if (!eventArgs.beatmapLevel) return;
 
-        eventArgs.levelID = static_cast<std::string>(eventArgs.beatmapKey.levelId);
-
-        auto customLevel = i2c::try_cast<SongLoader::CustomBeatmapLevel*>(eventArgs.beatmapLevel);
-        if (customLevel) {
-            eventArgs.isCustom = true;
-            HandleCustomLevelWasSelected(eventArgs);
+        auto key = reinterpret_cast<songcore_rs_beatmap_key const*>(&eventArgs.beatmapKey);
+        eventArgs.isCustom = static_cast<bool>(i2c::try_cast<SongLoader::CustomBeatmapLevel*>(eventArgs.beatmapLevel));
+        if (eventArgs.isCustom) {
+            eventArgs.isWIP = static_cast<std::string>(eventArgs.beatmapKey.levelId).ends_with(" WIP");
+            auto invoke = [&](songcore_rs_level_details const* details) {
+                eventArgs.details = details;
+                Guard("Showing the selected level", [&] { LevelWasSelected.invoke(eventArgs); });
+            };
+            songcore_rs_level_details_of(key, [](void* context, songcore_rs_level_details const* details) {
+                (*static_cast<decltype(invoke)*>(context))(details);
+            }, &invoke);
+        } else {
+            LevelWasSelected.invoke(eventArgs);
         }
 
-        LevelWasSelected.invoke(eventArgs);
         // The public event; Rust works out the custom level's parts itself.
-        songcore_rs_level_selected(eventArgs.levelPack, eventArgs.beatmapLevel, reinterpret_cast<songcore_rs_beatmap_key const*>(&eventArgs.beatmapKey));
-    }
-
-    void LevelSelect::HandleCustomLevelWasSelected(LevelWasSelectedEventArgs& eventArgs) {
-        if (!eventArgs.isCustom) return;
-
-        eventArgs.isWIP = eventArgs.levelID.ends_with(" WIP");
-        // get a view into the levelid
-        std::string_view hashView(eventArgs.levelID);
-        // remove `custom_level_` from the front
-        hashView = hashView.substr(std::string_view("custom_level_").size());
-        // possibly remove ` WIP` from the end
-        eventArgs.hash = hashView.substr(0, hashView.size() - (eventArgs.isWIP ? 4 : 0));
-
-        auto customLevel = eventArgs.customBeatmapLevel;
-        if (customLevel->standardLevelInfoSaveDataV2) {
-            eventArgs.customLevelInfoSaveDataV2 = customLevel->standardLevelInfoSaveDataV2;
-        } else if (customLevel->beatmapLevelSaveDataV4) {
-            eventArgs.customBeatmapLevelSaveDataV4 = customLevel->beatmapLevelSaveDataV4;
-        } else return;
-
-        auto saveData = customLevel->CustomSaveDataInfo;
-        if (!saveData.has_value()) return;
-
-        auto levelDetails = saveData->get().TryGetBasicLevelDetails();
-        if (!levelDetails.has_value()) return;
-
-        char serializedName[128];
-        if (!songcore_rs_characteristic_name(static_cast<int32_t>(eventArgs.beatmapKey.characteristic), serializedName, sizeof serializedName)) return;
-        auto characteristicDetails = levelDetails->get().TryGetCharacteristic(serializedName);
-        if (!characteristicDetails.has_value()) return;
-
-        auto diffDetails = characteristicDetails->get().TryGetDifficulty(eventArgs.beatmapKey.difficulty);
-        if (!diffDetails.has_value()) return;
-
-        eventArgs.customLevelDetails.emplace(
-            levelDetails.value(),
-            characteristicDetails.value(),
-            diffDetails.value()
-        );
+        songcore_rs_level_selected(eventArgs.levelPack, eventArgs.beatmapLevel, key);
     }
 
     GlobalNamespace::BeatmapLevelPack* LevelSelect::GetSelectedLevelPack() {

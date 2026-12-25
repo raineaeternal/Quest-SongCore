@@ -9,25 +9,26 @@ use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
     AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevelsModel,
 };
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
 use log::error;
-use quest_hook::libil2cpp::{Gc, Il2CppObject, SafePtr, unsafe_impl_reference_type};
-use song_load_rs::loader::SongLoader as Library;
+use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
+use song_load_rs::library::Library;
+use song_load_rs::loader::LevelLoader;
 use song_load_rs::refresh::RefreshQueue;
 
-use super::LevelObject;
-use super::completion::Done;
+use super::completion::Completion;
+use super::level::{CustomLevel, LevelFactory};
 use super::packs::Packs;
 use crate::characteristics::Characteristics;
-use crate::level_objects::LevelObjects;
-use crate::zenject::{self, Container};
+use crate::zenject;
 
 const CACHE_FILE: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
 
 /// The C++ custom type that Zenject makes in the App container, as declared in
 /// `cpp/include/SongLoader/RuntimeSongLoader.hpp`. Inject it into an affinity
-/// hook, and get the loader with [`of`].
+/// hook, and get the loader with [`SongLoader::of`].
 #[repr(C)]
 pub struct RuntimeSongLoader {
     object: Il2CppObject,
@@ -40,32 +41,19 @@ unsafe_impl_reference_type!(in quest_hook::libil2cpp for RuntimeSongLoader.objec
 // The C++ asserts the same.
 const _: () = assert!(size_of::<RuntimeSongLoader>() == 24);
 
-/// The loader in an injected service. `None` if there is no service, or it could
-/// not make its loader, which it has logged.
-pub fn of(service: Gc<RuntimeSongLoader>) -> Option<Arc<SongLoader>> {
-    let songs = service.as_ref()?.songs;
-    if songs.is_null() {
-        return None;
-    }
-    // SAFETY: the service owns a reference, and is alive.
-    unsafe {
-        Arc::increment_strong_count(songs);
-        Some(Arc::from_raw(songs))
-    }
-}
-
 /// Finds, loads, keeps and deletes the levels of one run of the game. A soft
 /// restart makes a new one.
 pub struct SongLoader {
-    pub(super) library: Library<LevelObject>,
-    pub(super) objects: LevelObjects,
+    pub levels: Library<CustomLevel>,
+    pub(super) loader: LevelLoader,
+    pub(super) factory: LevelFactory,
     pub characteristics: Arc<Characteristics>,
     model: SafePtr<BeatmapLevelsModel>,
     /// The game's main thread. Work on it is cancelled when the game restarts.
     pub main: UnityExecutor,
     pub packs: Packs,
 
-    pub(super) refreshes: Mutex<RefreshQueue<Done>>,
+    pub(super) refreshes: Mutex<RefreshQueue<Completion>>,
     /// Whether the last refresh that started is done, and there was one.
     pub(super) loaded: AtomicBool,
     pub(super) tried: AtomicUsize,
@@ -76,21 +64,36 @@ pub struct SongLoader {
 /// one. Everything else gets the loader from Zenject.
 static CURRENT: RwLock<Weak<SongLoader>> = RwLock::new(Weak::new());
 
-/// The running game's loader, for the C ABI. `None` before the game starts.
-pub fn current() -> Option<Arc<SongLoader>> {
-    CURRENT.read().expect("the loader lock is never poisoned").upgrade()
-}
-
 impl SongLoader {
+    /// The running game's loader, for the C ABI. `None` before the game starts.
+    pub fn current() -> Option<Arc<Self>> {
+        CURRENT.read().expect("the loader lock is never poisoned").upgrade()
+    }
+
+    /// The loader in an injected service. `None` if there is no service, or it
+    /// could not make its loader, which it has logged.
+    pub fn of(service: Gc<RuntimeSongLoader>) -> Option<Arc<Self>> {
+        let songs = service.as_ref()?.songs;
+        if songs.is_null() {
+            return None;
+        }
+        // SAFETY: the service owns a reference, and is alive.
+        unsafe {
+            Arc::increment_strong_count(songs);
+            Some(Arc::from_raw(songs))
+        }
+    }
+
     /// `container` is the App container, with everything bound. Main thread.
-    pub fn new(container: Container) -> Result<Arc<Self>> {
+    pub fn new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
         let characteristics = Characteristics::new(
             zenject::resolve::<BeatmapCharacteristicCollection>(container)?,
             zenject::resolve::<AppStaticSettingsSO>(container)?,
         );
         Ok(Arc::new(SongLoader {
-            library: Library::new(CACHE_FILE),
-            objects: LevelObjects::new(container, characteristics.clone())?,
+            levels: Library::default(),
+            loader: LevelLoader::new(CACHE_FILE),
+            factory: LevelFactory::new(container, characteristics.clone())?,
             characteristics,
             model: SafePtr::new(zenject::resolve(container)?),
             main: UnityExecutor::resolve(zenject::to_lapiz(container))?
@@ -117,7 +120,7 @@ impl SongLoader {
             *current = Weak::new();
         }
         drop(current);
-        self.library.clear();
+        self.levels.replace(Vec::new());
     }
 
     /// Whether every level is loaded, and no refresh has started since.

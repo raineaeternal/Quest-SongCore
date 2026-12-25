@@ -7,6 +7,7 @@
 | `cpp` | The C++ that stays C++: the `custom-types` classes, their UI, the bridge and its headers. |
 | `shared` | The public C ABI, one header per area, and `songcore.hpp`, its C++ bindings in UTF-8 strings and the game's own types. Its path is part of the published package. |
 | `rust/sha1_neon` | `SHA1_NEON` from `main`: the same interface, output and NEON rounds, with a portable fallback for CPUs without the SHA-1 instructions. |
+| `rust/beatmap_models` | Serde models of the Info.dat formats, `v2` for V2 and V3 maps and `v4`. Only data. |
 | `rust/song_load_rs` | Song loading: finding, checking, hashing, timing, keeping and deleting levels, asynchronously, and the cache. No il2cpp, so it is tested on a PC. |
 | `rust/songcore` | The Rust core, all that needs the game: creating level objects, the events and progress of song loading, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
 | `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |
@@ -71,12 +72,12 @@ hooks. Both sides assert its size; keep the fields the same.
 
 These stay statics, because they are there before the App container or outlive it: the
 config, what mods register (`registry.rs`), the events mods subscribe to, and the Tokio
-runtime. `songs::current()` is a weak reference to the running loader for the C ABI, which
+runtime. `SongLoader::current()` is a weak reference to the running loader for the C ABI, which
 has none to pass. The obstacle merging hooks also keep a flag in one, as the C++ did.
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
-- Store references through `utils::store`, which applies the write barrier.
+- After storing a reference in a field of a game object, call `write_barrier` on that field.
 - `custom_types::Register::AutoRegister` and `BSML::Init` run in `sc_install`, from
   `rust/songcore_ui/src/startup.rs`. The C++ hooks install there too, so BSML is up when
   they run.
@@ -86,12 +87,19 @@ has none to pass. The obstacle merging hooks also keep a flag in one, as the C++
 
 `song_load_rs` does the work and `songcore` connects it to the game.
 
-- `load::load` loads one level and blocks. It returns a `LevelData`: the `Info.dat`, the
-  files it names, its custom data and the song's length. `songcore/src/level_objects.rs` makes
-  the game's level object from that with `bs_cordl`.
-- `loader::SongLoader` has the loaded levels, and async functions to refresh and delete
-  them. It runs both steps on Tokio's blocking threads, at most 8 levels at once, and reports
-  `Progress`.
+- `beatmap_models` reads the `Info.dat`, with serde only. A member that is missing or has the
+  wrong type is its default, because many tools write these files.
+- `Level::load` loads one level and blocks. A `Level` has all that its files say: the same
+  `Info` for every format, the custom data that SongCore reads, the ID and the song's length.
+- `loader::LevelLoader` finds and loads levels asynchronously. It works on Tokio's blocking
+  threads, at most 8 levels at once, and reports `Progress`.
+- `library::Library` keeps the loaded levels and finds them by path, ID or hash.
+- `songcore/src/songs/level.rs` makes a `CustomLevel` from a `Level`: the same, with the
+  game's objects. A `songcore_level` of the C ABI is an `Arc<CustomLevel>`.
+
+Loading makes no il2cpp objects. The `BeatmapLevel`s are made when a refresh is done, because
+the level packs list them. A level's `IBeatmapLevelData` is made when the game first opens it.
+
 - `songcore/src/songs` runs one refresh at a time, invokes the events, counts the progress
   for `UI/ProgressBar.cpp`, and fills and publishes the level packs.
 - Zenject runs the C++ `RuntimeSongLoader`: its constructor makes the Rust `SongLoader`,
@@ -205,7 +213,6 @@ crate layout and Corrosion setup. Its hashing and audio code would have changed 
 - A missing V4 audio file was skipped instead of failing the hash.
 - An empty lightshow filename failed the hash.
 - A difficulty with a missing beatmap still hashed its lightshow.
-- Info.dat was parsed again with `serde`, separately from the game's parser.
 - Audio length came from `symphonia`, which is a different algorithm from ours.
 
 ## Not verified

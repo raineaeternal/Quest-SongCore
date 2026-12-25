@@ -3,6 +3,8 @@
 //! delegates); it calls `songcore_rs_level_selected`, and the args are worked
 //! out here, where the levels and their details live.
 
+use std::sync::Arc;
+
 use log::warn;
 
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack};
@@ -10,7 +12,7 @@ use quest_hook::libil2cpp::{Gc, NonNullGc};
 use song_load_rs::library;
 
 use crate::event::Event;
-use crate::songs::{self, Level};
+use crate::songs::{CustomLevel, SongLoader};
 use crate::types::BeatmapKey;
 use crate::CUSTOM_LEVEL_PREFIX;
 
@@ -25,7 +27,7 @@ pub struct LevelWasSelected {
     pub level_id: String,
     /// Empty when the level has no hash.
     pub hash: String,
-    pub custom_level: Option<(std::path::PathBuf, Level)>,
+    pub custom_level: Option<Arc<CustomLevel>>,
     /// The characteristic's serialized name, when the level's `Info.dat` has
     /// details for the selected difficulty. Otherwise `None`.
     pub characteristic_name: Option<String>,
@@ -62,10 +64,10 @@ pub unsafe fn select(
         custom_level: None,
         characteristic_name: None,
     };
-    if is_custom && let Some(songs) = songs::current() {
+    if is_custom && let Some(songs) = SongLoader::current() {
         selected.is_wip = level_id.ends_with(" WIP");
         selected.hash = library::hash_from_level_id(&level_id).to_owned();
-        selected.custom_level = songs.by_id(&level_id);
+        selected.custom_level = songs.levels.by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.
         if let Some(name) = songs.characteristics.by_characteristic(key.characteristic)
@@ -73,9 +75,7 @@ pub unsafe fn select(
             && selected
                 .custom_level
                 .as_ref()
-                .is_some_and(|(_, level)| {
-                    songs::difficulty_details(level, &name, key.difficulty.0).is_some()
-                })
+                .is_some_and(|level| level.difficulty_details(&name, key.difficulty.0).is_some())
         {
             selected.characteristic_name = Some(name);
         }

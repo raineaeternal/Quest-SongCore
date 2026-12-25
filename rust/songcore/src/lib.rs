@@ -11,7 +11,6 @@ pub mod characteristics;
 pub mod config;
 pub mod event;
 pub mod hooks;
-pub mod level_objects;
 pub mod level_select;
 pub mod logging;
 pub mod overrides;

@@ -4,7 +4,7 @@
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::sync::Arc;
 
 use bs_cordl::GlobalNamespace::{
     BeatmapCharacteristicSegmentedControlController, BeatmapDifficultyMethods,
@@ -19,7 +19,7 @@ use log::{error, info};
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, NonNullGc};
 
 use crate::bridge;
-use crate::songs::{self, Level, RuntimeSongLoader, SongLoader};
+use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 use crate::types::{BeatmapKey, Characteristic, Difficulty, GameplayType};
 
 
@@ -29,14 +29,14 @@ pub fn install(container: &mut DiContainer) {
 
 /// Only custom levels carry the `Info.dat` details, so the library answers
 /// for the C++'s cast to `CustomBeatmapLevel`.
-fn custom_level(songs: &SongLoader, level: NonNullGc<BeatmapLevel>) -> Option<(std::path::PathBuf, Level)> {
+fn custom_level(songs: &SongLoader, level: NonNullGc<BeatmapLevel>) -> Option<Arc<CustomLevel>> {
     if !Il2CppClass::find("SongCore::SongLoader", "CustomBeatmapLevel")
         .is_some_and(|custom| custom.is_assignable_from(level.class()))
     {
         return None;
     }
     // SongCore gives every level it creates an id.
-    songs.by_id(&level.levelID.to_string_lossy())
+    songs.levels.by_id(&level.levelID.to_string_lossy())
 }
 
 /// The view's key. `types::BeatmapKey` mirrors `bs_cordl`'s with the enums as
@@ -71,14 +71,14 @@ fn set_content(
         default_characteristic,
         player_data,
     );
-    let Some(songs) = songs::of(set_content.injected()) else {
+    let Some(songs) = SongLoader::of(set_content.injected()) else {
         return;
     };
-    let Some((path, custom)) = level.as_nonnull().and_then(|level| custom_level(&songs, level)) else {
+    let Some(custom) = level.as_nonnull().and_then(|level| custom_level(&songs, level)) else {
         return;
     };
     if let Some(control) = this._beatmapCharacteristicSegmentedControlController.as_nonnull() {
-        set_characteristic_labels(&songs, control, &path, &custom);
+        set_characteristic_labels(&songs, control, &custom);
     }
     if let Some(control) = this._beatmapDifficultySegmentedControlController.as_nonnull() {
         set_difficulty_labels(&songs, control, &custom, &beatmap_key(this));
@@ -98,11 +98,11 @@ fn handle_characteristic_selected(
     characteristic: Characteristic,
 ) {
     handle_characteristic_selected.original(this, controller, characteristic);
-    let Some(songs) = songs::of(handle_characteristic_selected.injected()) else {
+    let Some(songs) = SongLoader::of(handle_characteristic_selected.injected()) else {
         return;
     };
     let level = this._beatmapLevel.as_nonnull();
-    let Some((_, custom)) = level.and_then(|level| custom_level(&songs, level)) else {
+    let Some(custom) = level.and_then(|level| custom_level(&songs, level)) else {
         return;
     };
     if let Some(control) = this._beatmapDifficultySegmentedControlController.as_nonnull() {
@@ -113,12 +113,8 @@ fn handle_characteristic_selected(
 fn set_characteristic_labels(
     songs: &SongLoader,
     control: NonNullGc<BeatmapCharacteristicSegmentedControlController>,
-    level_path: &Path,
-    level: &Level,
+    level: &CustomLevel,
 ) {
-    let Some(details) = level.object.details.as_ref() else {
-        return;
-    };
     let Some(mut segmented) = control._segmentedControl.as_nonnull() else {
         return;
     };
@@ -144,23 +140,23 @@ fn set_characteristic_labels(
             break;
         };
         info!("Setting custom label for characteristic: {}", info.serialized_name);
-        let Some(characteristic) = details.characteristic(&info.serialized_name) else {
+        let Some(characteristic) = level.characteristic_details(&info.serialized_name) else {
             success = false;
             break;
         };
         let label = characteristic
-            .characteristic_label
+            .label
             .as_deref()
-            .unwrap_or(&characteristic.characteristic_name);
+            .unwrap_or(&info.serialized_name);
         let mut icon = info.icon.map(|icon| icon.as_gc()).unwrap_or_default();
         if let Some(file) = characteristic
-            .characteristic_icon_image_file_name
+            .icon
             .as_deref()
             .filter(|file| !file.is_empty())
         {
             // The cached, per-level icon replaces the characteristic's own,
             // as long as it exists; the C++ left a null icon in place.
-            let path = CString::new(level_path.join(file).as_os_str().as_bytes()).unwrap_or_default();
+            let path = CString::new(level.folder.join(file).as_os_str().as_bytes()).unwrap_or_default();
             // SAFETY: `path` is null-terminated and lives this long.
             let loaded = unsafe { bridge::sc_icon_for_path(path.as_ptr()) };
             if !loaded.is_null() {
@@ -190,12 +186,9 @@ fn set_characteristic_labels(
 fn set_difficulty_labels(
     songs: &SongLoader,
     control: NonNullGc<BeatmapDifficultySegmentedControlController>,
-    level: &Level,
+    level: &CustomLevel,
     key: &BeatmapKey,
 ) {
-    let Some(details) = level.object.details.as_ref() else {
-        return;
-    };
     let Some(mut segmented) = control._difficultySegmentedControl.as_nonnull() else {
         return;
     };
@@ -222,11 +215,11 @@ fn set_difficulty_labels(
     };
 
     for &difficulty in difficulties {
-        let Some(level_difficulty) = details.difficulty(&info.serialized_name, difficulty.0) else {
+        let Some(level_difficulty) = level.difficulty_details(&info.serialized_name, difficulty.0) else {
             success = false;
             break;
         };
-        let label = match level_difficulty.custom_diff_label.as_deref() {
+        let label = match level_difficulty.difficulty_label.as_deref() {
             Some(label) if !label.is_empty() => Il2CppString::new(label),
             _ => difficulty_name(difficulty),
         };

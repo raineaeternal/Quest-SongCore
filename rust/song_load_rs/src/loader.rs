@@ -1,4 +1,4 @@
-//! The loaded levels, and loading and deleting them asynchronously.
+//! Finding, loading and deleting levels asynchronously.
 //!
 //! The async functions need a Tokio runtime. Disk and CPU work runs on its
 //! blocking threads, so awaiting them never holds up another task.
@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, RwLock};
 
 use anyhow::Result;
 use log::{error, warn};
@@ -15,18 +15,21 @@ use tokio::sync::OnceCell;
 use tokio::task::{JoinSet, spawn_blocking};
 
 use crate::cache::{FileCache, SongCache};
-use crate::library::{Level, Library, Skipped, find_levels};
+use crate::library::{Skipped, find_levels};
+use crate::load::Level;
 
 /// How many levels load at once.
 const MAX_LOADING: usize = 8;
 
-/// A level and the path it was loaded from.
-pub type Located<T> = (PathBuf, Level<T>);
+/// A folder to search for levels.
+#[derive(Clone, Debug)]
+pub struct Root {
+    pub path: PathBuf,
+    /// Whether the levels in it are WIP.
+    pub wip: bool,
+}
 
-/// A folder to search for levels, and whether those are WIP.
-pub type Root = (PathBuf, bool);
-
-/// How far a refresh is.
+/// How far loading is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
     /// Of `total` levels, `loaded` need no loading.
@@ -35,17 +38,15 @@ pub enum Progress {
     Tried,
 }
 
-/// What a refresh did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Summary {
-    pub loaded: usize,
-    /// The levels on disk, including those that do not load.
+#[derive(Debug)]
+pub struct Loaded {
+    pub levels: Vec<Level>,
+    /// The levels on disk, including those that were skipped or do not load.
     pub total: usize,
 }
 
-/// The loaded levels, and what is remembered about their files.
-pub struct SongLoader<T> {
-    library: RwLock<Library<T>>,
+/// Loads levels, and remembers the hashes and lengths of their files.
+pub struct LevelLoader {
     cache: Arc<RwLock<FileCache>>,
     cache_loaded: OnceCell<()>,
 }
@@ -57,113 +58,40 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
         .expect("the work does not panic, and the runtime is never shut down")
 }
 
-impl<T: Clone + Send + Sync + 'static> SongLoader<T> {
-    /// Starts empty. The first refresh reads `cache_file`.
+impl LevelLoader {
+    /// The first [`Self::load`] reads `cache_file`.
     pub fn new(cache_file: impl Into<PathBuf>) -> Self {
-        SongLoader {
-            library: RwLock::default(),
+        LevelLoader {
             cache: Arc::new(RwLock::new(FileCache::new(cache_file))),
             cache_loaded: OnceCell::new(),
         }
     }
 
-    /// Hashes and lengths by path. Give this to [`crate::load::load`].
-    pub fn cache(&self) -> &Arc<RwLock<FileCache>> {
-        &self.cache
-    }
-
-    // No guard may leave this file. A second read lock on the same thread hangs
-    // if a refresh or deletion waits to write.
-
-    fn read(&self) -> RwLockReadGuard<'_, Library<T>> {
-        self.library
-            .read()
-            .expect("the library lock is never poisoned")
-    }
-
-    fn write(&self) -> RwLockWriteGuard<'_, Library<T>> {
-        self.library
-            .write()
-            .expect("the library lock is never poisoned")
-    }
-
-    /// The loaded levels, with those that are not WIP first.
-    pub fn all(&self) -> Vec<Located<T>> {
-        self.read().iter().map(to_located).collect()
-    }
-
-    /// The level loaded from `path`, or whose files are there.
-    pub fn by_path(&self, path: &Path) -> Option<Located<T>> {
-        self.read().by_path(path).map(to_located)
-    }
-
-    /// Ignores case, as does [`Self::by_hash`].
-    pub fn by_id(&self, id: &str) -> Option<Located<T>> {
-        self.read().by_id(id).map(to_located)
-    }
-
-    pub fn by_hash(&self, hash: &str) -> Option<Located<T>> {
-        self.read().by_hash(hash).map(to_located)
-    }
-
-    /// Forgets every level, without deleting any files.
-    pub fn clear(&self) {
-        *self.write() = Library::default();
-    }
-
-    /// Finds the levels in `roots` and loads the new ones, or all of them if
-    /// `full`. The old levels stay available until the new ones replace them.
-    ///
-    /// `load` gets a level's path and whether it is WIP. It may block, and runs
-    /// on several threads at once. Levels that fail are logged and left out.
-    ///
-    /// Run one refresh at a time, see [`crate::refresh`].
-    pub async fn refresh(
+    /// Loads the levels in `roots`, except those at a path that `skip` accepts.
+    /// Zips are unpacked in `unpack_folder`. Levels that fail are logged and left
+    /// out.
+    pub async fn load(
         &self,
         roots: Vec<Root>,
-        full: bool,
-        load: impl Fn(&Path, bool) -> Result<Level<T>> + Send + Sync + 'static,
+        unpack_folder: PathBuf,
+        skip: impl Fn(&Path) -> bool,
         progress: impl Fn(Progress),
-    ) -> Summary {
+    ) -> Loaded {
         self.cache_loaded.get_or_init(|| self.load_cache()).await;
 
         let mut paths = find_all(roots).await;
         let total = paths.len();
-        if !full {
-            let library = self.read();
-            paths.retain(|path, _| !library.contains(path));
-        }
+        paths.retain(|path, _| !skip(path));
         progress(Progress::Found {
             loaded: total - paths.len(),
             total,
         });
 
+        let cache = self.cache.clone();
+        let load = move |path: &Path, wip| Level::load(&cache, &unpack_folder, path, wip);
         let levels = load_all(paths, load, progress).await;
-        let loaded = levels.len();
-        if full {
-            // Indexed before locking.
-            let library = levels.into_iter().collect();
-            *self.write() = library;
-        } else {
-            self.write().extend(levels);
-        }
         self.save_cache().await;
-        Summary { loaded, total }
-    }
-
-    /// Forgets `level` and deletes its files. `path` is where it was loaded from.
-    pub async fn delete(&self, path: PathBuf, level: &Level<T>) {
-        let folder = level.folder.clone();
-        let path = blocking(move || {
-            for path in [&path, &folder] {
-                if let Err(error) = remove(path) {
-                    warn!("Cannot delete {}: {error}", path.display());
-                }
-            }
-            path
-        })
-        .await;
-        self.write().remove(&path);
+        Loaded { levels, total }
     }
 
     /// Reads the cache, or starts a new file if it is missing or damaged.
@@ -201,17 +129,13 @@ impl<T: Clone + Send + Sync + 'static> SongLoader<T> {
     }
 }
 
-fn to_located<T: Clone>((path, level): (&Path, &Level<T>)) -> Located<T> {
-    (path.to_owned(), level.clone())
-}
-
 /// Every level in `roots`, and whether it is WIP. A level in two roots belongs
 /// to the first.
 async fn find_all(roots: Vec<Root>) -> BTreeMap<PathBuf, bool> {
     // All started before the first is awaited, so the roots are searched at once.
     let searches: Vec<_> = roots
         .into_iter()
-        .map(|(root, wip)| (wip, spawn_blocking(move || find_in(&root))))
+        .map(|root| (root.wip, spawn_blocking(move || find_in(&root.path))))
         .collect();
     let mut levels = BTreeMap::new();
     for (wip, search) in searches {
@@ -239,9 +163,9 @@ fn find_in(root: &Path) -> Vec<PathBuf> {
 /// Loads the levels, at most [`MAX_LOADING`] at once.
 async fn load_all<T: Send + 'static>(
     paths: BTreeMap<PathBuf, bool>,
-    load: impl Fn(&Path, bool) -> Result<Level<T>> + Send + Sync + 'static,
+    load: impl Fn(&Path, bool) -> Result<T> + Send + Sync + 'static,
     progress: impl Fn(Progress),
-) -> Vec<Located<T>> {
+) -> Vec<T> {
     let load = Arc::new(load);
     let mut levels = Vec::with_capacity(paths.len());
     let mut waiting = paths.into_iter();
@@ -260,10 +184,23 @@ async fn load_all<T: Send + 'static>(
         let (path, level) = tried.expect("loading does not panic");
         progress(Progress::Tried);
         match level {
-            Ok(level) => levels.push((path, level)),
+            Ok(level) => levels.push(level),
             Err(error) => warn!("Cannot load {}: {error:#}", path.display()),
         }
     }
+}
+
+/// Deletes the files of a level.
+pub async fn delete_files(level: &Level) {
+    let paths = [level.path.clone(), level.folder.clone()];
+    blocking(move || {
+        for path in &paths {
+            if let Err(error) = remove(path) {
+                warn!("Cannot delete {}: {error}", path.display());
+            }
+        }
+    })
+    .await;
 }
 
 /// Deletes a file or folder, if it exists.
@@ -278,5 +215,31 @@ fn remove(path: &Path) -> io::Result<()> {
     match removed {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         removed => removed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn limits_how_many_levels_load_at_once() {
+        static LOADING: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        let load = |_: &Path, _| {
+            MOST.fetch_max(LOADING.fetch_add(1, SeqCst) + 1, SeqCst);
+            thread::sleep(Duration::from_millis(5));
+            LOADING.fetch_sub(1, SeqCst);
+            Ok(())
+        };
+        let paths = (0..30).map(|index| (index.to_string().into(), false)).collect();
+        // The runtime has one thread, so this also shows that loading leaves it free.
+        assert_eq!(load_all(paths, load, |_| {}).await.len(), 30);
+        let most = MOST.load(SeqCst);
+        assert!((2..=MAX_LOADING).contains(&most), "{most}");
     }
 }

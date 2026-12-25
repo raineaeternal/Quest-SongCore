@@ -5,6 +5,7 @@
 //! that file was already disabled in the C++ (`ContainsRotationEvents` is too
 //! small to hook), and so stays.
 
+use beatmap_models::CustomColor;
 use bs_cordl::GlobalNamespace::ColorScheme;
 use bs_cordl::UnityEngine::Color;
 use lapiz_rs::affinity_hook;
@@ -13,21 +14,11 @@ use log::warn;
 use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject, Il2CppString};
 
 use crate::config::CONFIG;
-use crate::songs::{self, RuntimeSongLoader};
+use crate::songs::{RuntimeSongLoader, SongLoader};
 use crate::types::BeatmapKey;
 
 pub fn install(container: &mut DiContainer) {
     install_in!(container, gameplay_core_scene_setup_data_ctor,);
-}
-
-/// The game's `Color` from a parsed one.
-fn color(value: song_load_rs::details::Color) -> Color {
-    Color {
-        r: value.r,
-        g: value.g,
-        b: value.b,
-        a: value.a,
-    }
 }
 
 fn is_clear(color: &Color) -> bool {
@@ -52,10 +43,10 @@ fn override_color_scheme(
     if !obstacles_on && !environment_on && !notes_on {
         return base;
     }
-    let Some(songs) = songs::of(loader) else {
+    let Some(songs) = SongLoader::of(loader) else {
         return base;
     };
-    let Some((_, custom)) = songs.by_id(&key.level_id()) else {
+    let Some(custom) = songs.levels.by_id(&key.level_id()) else {
         return base;
     };
     let Some(info) = songs.characteristics.by_characteristic(key.characteristic) else {
@@ -63,11 +54,9 @@ fn override_color_scheme(
         return base;
     };
     let Some(colors) = custom
-        .object
-        .details
-        .as_ref()
-        .and_then(|details| details.difficulty(&info.serialized_name, key.difficulty.0))
-        .and_then(|details| details.custom_colors.clone())
+        .difficulty_details(&info.serialized_name, key.difficulty.0)
+        .map(|details| details.colors)
+        .filter(|colors| !colors.is_empty())
     else {
         return base;
     };
@@ -89,9 +78,9 @@ fn override_color_scheme(
     let mut environment_w_boost = base_color(ColorScheme::get_environmentColorWBoost);
     let mut obstacles = base_color(ColorScheme::get_obstaclesColor);
 
-    let set = |target: &mut Color, value: Option<song_load_rs::details::Color>| {
-        if let Some(value) = value {
-            *target = color(value);
+    let set = |target: &mut Color, value: Option<CustomColor>| {
+        if let Some(CustomColor { r, g, b, a }) = value {
+            *target = Color { r, g, b, a };
         }
     };
     if obstacles_on {

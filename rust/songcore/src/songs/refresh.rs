@@ -1,24 +1,24 @@
 //! Refreshing the levels: `song_load_rs` finds and loads them, and this tells
 //! the game, the progress bar and the mods.
 
-use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, MutexGuard};
 use std::time::Instant;
 
 use log::{error, info, warn};
-use song_load_rs::loader::Progress;
+use song_load_rs::Level;
+use song_load_rs::loader::{Progress, Root};
 use song_load_rs::refresh::{Refresh, RefreshQueue};
 use tokio::task::spawn_blocking;
 
-use super::SongLoader;
-use super::completion::{Completion, Done};
+use super::{CustomLevel, SongLoader};
+use super::completion::Completion;
 use super::events::{SONGS_LOADED, SONGS_WILL_REFRESH};
 use crate::config::CONFIG;
 use crate::runtime;
 
 impl SongLoader {
-    fn refreshes(&self) -> MutexGuard<'_, RefreshQueue<Done>> {
+    fn refreshes(&self) -> MutexGuard<'_, RefreshQueue<Completion>> {
         self.refreshes.lock().expect("the queue lock is never poisoned")
     }
 
@@ -30,15 +30,15 @@ impl SongLoader {
     /// Loads new levels in the background, or all of them again if `full`. While
     /// a refresh is running, this queues another.
     pub fn refresh(self: &Arc<Self>, full: bool) -> Completion {
-        let (completion, done) = Completion::new();
-        let refresh = self.refreshes().request(full, done);
+        let completion = Completion::default();
+        let refresh = self.refreshes().request(full, completion.clone());
         if let Some(refresh) = refresh {
             runtime::spawn(self.clone().run(refresh));
         }
         completion
     }
 
-    async fn run(self: Arc<Self>, first: Refresh<Done>) {
+    async fn run(self: Arc<Self>, first: Refresh<Completion>) {
         let mut next = Some(first);
         while let Some(refresh) = next {
             if let Err(error) = self.refresh_now(refresh.full).await {
@@ -47,7 +47,7 @@ impl SongLoader {
             }
             next = self.refreshes().finish();
             for done in refresh.done {
-                done();
+                done.finish();
             }
         }
     }
@@ -64,20 +64,27 @@ impl SongLoader {
             })
             .await?;
 
-        let songs = self.clone();
-        let load = move |path: &_, wip| songs.load(path, wip);
-        let summary = self
-            .library
-            .refresh(roots(), full, load, |progress| self.count(progress))
+        let unpack_folder = CONFIG
+            .read()
+            .expect("the config lock is never poisoned")
+            .unpack_folder();
+        let loaded = self
+            .loader
+            .load(
+                roots(),
+                unpack_folder,
+                |path| !full && self.levels.contains(path),
+                |progress| self.count(progress),
+            )
             .await;
         info!(
             "Loaded {} new levels of {} in {:?}",
-            summary.loaded,
-            summary.total,
+            loaded.levels.len(),
+            loaded.total,
             started.elapsed()
         );
 
-        self.publish().await?;
+        self.publish(loaded.levels, full).await?;
         info!("Refreshed in {:?}", started.elapsed());
         Ok(())
     }
@@ -95,12 +102,19 @@ impl SongLoader {
         }
     }
 
-    /// Gives the levels to the game, then to the mods.
-    async fn publish(self: &Arc<Self>) -> lapiz_rs::Result<()> {
-        let levels = self.all();
+    /// Keeps the new levels, `instead` of the old ones or with them, and gives
+    /// them all to the game, then to the mods.
+    async fn publish(self: &Arc<Self>, new: Vec<Level>, instead: bool) -> lapiz_rs::Result<()> {
         let songs = self.clone();
-        // Sorts every level, which would drop frames on the main thread.
+        // Would drop frames on the main thread.
         let levels = spawn_blocking(move || {
+            let new = songs.create(new);
+            if instead {
+                songs.levels.replace(new);
+            } else {
+                songs.levels.add(new);
+            }
+            let levels = songs.levels.all();
             if let Err(error) = songs.packs.fill(&levels) {
                 error!("Cannot fill the level packs: {error:#}");
             }
@@ -118,13 +132,27 @@ impl SongLoader {
             })
             .await
     }
+
+    /// Makes the game's objects. Levels that fail are logged and left out.
+    fn create(&self, levels: Vec<Level>) -> Vec<Arc<CustomLevel>> {
+        let mut created = Vec::with_capacity(levels.len());
+        for level in levels {
+            let folder = level.folder.clone();
+            match self.factory.create(level) {
+                Ok(level) => created.push(Arc::new(level)),
+                Err(error) => warn!("Cannot use {}: {error:#}", folder.display()),
+            }
+        }
+        created
+    }
 }
 
-/// The configured folders, and whether each is for WIP levels.
-fn roots() -> Vec<(PathBuf, bool)> {
+/// The configured folders.
+fn roots() -> Vec<Root> {
     let config = CONFIG.read().expect("the config lock is never poisoned");
-    [false, true]
-        .into_iter()
-        .flat_map(|wip| config.level_paths(wip).iter().map(move |path| (path.clone(), wip)))
-        .collect()
+    let roots = [false, true].into_iter().flat_map(|wip| {
+        let paths = config.level_paths(wip).iter();
+        paths.map(move |path| Root { path: path.clone(), wip })
+    });
+    roots.collect()
 }

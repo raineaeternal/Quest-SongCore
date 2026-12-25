@@ -17,6 +17,7 @@ serde_json = "1"
 
 [dependencies]
 log = "0.4"
+beatmap_models = { path = "../beatmap_models" }
 song_load_rs = { path = "../song_load_rs" }
 # The library name must be `songcore` for libsongcore.so, so a dependency of
 # that name would collide and the core crate is called `songcore_core` here.

@@ -19,9 +19,6 @@ use crate::utils::ExceptionText;
 
 pub use lapiz_rs::Location;
 
-/// The `DiContainer` of the scene being installed.
-pub type Container = NonNullGc<DiContainer>;
-
 /// The SongCore classes Zenject constructs.
 #[derive(Clone, Copy, Debug)]
 pub enum Service {
@@ -66,7 +63,7 @@ impl Service {
 
 /// Calls `function` with each `DiContainer` at `location` while its scene
 /// installs.
-pub fn install(zenjector: Zenjector, location: Location, function: fn(Container)) {
+pub fn install(zenjector: Zenjector, location: Location, function: fn(NonNullGc<DiContainer>)) {
     // lapiz_rs and bs_cordl each declare `Zenject.DiContainer`; the object is
     // the same.
     let installed = zenjector.install(location, move |container| {
@@ -78,14 +75,14 @@ pub fn install(zenjector: Zenjector, location: Location, function: fn(Container)
 }
 
 /// `BindInterfacesAndSelfTo(service).AsSingle().NonLazy()`.
-pub fn bind(container: Container, service: Service) {
+pub fn bind(container: NonNullGc<DiContainer>, service: Service) {
     if let Err(e) = try_bind(container, service) {
         error!("Cannot bind {service:?}: {e:#}");
     }
 }
 
 /// `container.Resolve<T>()`.
-pub fn resolve<T: RefType>(mut container: Container) -> Result<NonNullGc<T>> {
+pub fn resolve<T: RefType>(mut container: NonNullGc<DiContainer>) -> Result<NonNullGc<T>> {
     let object = container
         .Resolve_Type3(type_object(T::class())?)
         .exception_text()?;
@@ -96,7 +93,7 @@ pub fn resolve<T: RefType>(mut container: Container) -> Result<NonNullGc<T>> {
 }
 
 /// `container.TryResolve<T>()`, null without a binding.
-pub fn try_resolve<T: RefType>(mut container: Container) -> Result<Gc<T>> {
+pub fn try_resolve<T: RefType>(mut container: NonNullGc<DiContainer>) -> Result<Gc<T>> {
     let object = container
         .TryResolve_Type1(type_object(T::class())?)
         .exception_text()?;
@@ -107,7 +104,7 @@ pub fn try_resolve<T: RefType>(mut container: Container) -> Result<Gc<T>> {
 }
 
 /// The same container, as lapiz_rs declares it.
-pub fn to_lapiz(container: Container) -> &'static mut lapiz_rs::zenject::DiContainer {
+pub fn to_lapiz(container: NonNullGc<DiContainer>) -> &'static mut lapiz_rs::zenject::DiContainer {
     // SAFETY: both name `Zenject.DiContainer`, which the caller keeps alive.
     unsafe { NonNull::from(container).cast().as_mut() }
 }
@@ -116,7 +113,7 @@ fn type_object(class: &Il2CppClass) -> Result<Gc<bs_cordl::System::Type>> {
     Ok(Gc::new(class.ty().reflection_object()).cast()?)
 }
 
-fn try_bind(mut container: Container, service: Service) -> Result<()> {
+fn try_bind(mut container: NonNullGc<DiContainer>, service: Service) -> Result<()> {
     let (namespace, name) = service.class_name();
     let class = Il2CppClass::find(namespace, name)
         .with_context(|| format!("{namespace}.{name} is not registered"))?;

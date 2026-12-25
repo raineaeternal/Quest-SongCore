@@ -3,24 +3,21 @@
 
 use std::ffi::c_char;
 
-use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
 use bs_cordl::GlobalNamespace::{
-    BeatmapLevel, BeatmapLevelPack, BeatmapLevelsRepository, FileSystemBeatmapLevelData,
-    FileSystemPreviewMediaData, IBeatmapLevelData, StandardLevelInfoSaveData,
+    BeatmapBasicData, BeatmapLevel, BeatmapLevelPack, BeatmapLevelsRepository,
+    FileSystemPreviewMediaData,
 };
+use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
-use crate::level_objects::BasicData;
+use crate::Str;
+use crate::types::BasicDataKey;
 
 /// `sc_level_args`: what a `CustomBeatmapLevel` is made of.
 #[repr(C)]
 pub struct LevelArgs {
-    /// NUL-terminated.
-    pub folder: *const c_char,
-    pub save_data_v2: Gc<StandardLevelInfoSaveData>,
-    pub save_data_v4: Gc<BeatmapLevelSaveData>,
-    pub level_data: Gc<FileSystemBeatmapLevelData>,
+    pub folder: Str,
     pub id: Gc<Il2CppString>,
     pub song_name: Gc<Il2CppString>,
     pub song_sub_name: Gc<Il2CppString>,
@@ -35,22 +32,12 @@ pub struct LevelArgs {
     pub duration: f32,
     pub preview: Gc<FileSystemPreviewMediaData>,
     /// The `BeatmapLevel` constructor's dictionary.
-    pub basic_data: Gc<BasicData>,
+    pub basic_data: Gc<Dictionary_2<BasicDataKey, Gc<BeatmapBasicData>>>,
 }
 
 unsafe extern "C" {
-    // These return null after logging an error.
-    pub fn sc_custom_save_data_v3(
-        data: Gc<StandardLevelInfoSaveData>,
-        json: Gc<Il2CppString>,
-    ) -> Gc<StandardLevelInfoSaveData>;
-    pub fn sc_custom_save_data_v4(
-        data: Gc<BeatmapLevelSaveData>,
-        json: Gc<Il2CppString>,
-    ) -> Gc<BeatmapLevelSaveData>;
+    /// Null after logging an error.
     pub fn sc_new_level(args: *const LevelArgs) -> Gc<BeatmapLevel>;
-    /// A `CustomBeatmapLevel`'s `beatmapLevelData`; null if `level` is not one.
-    pub fn sc_custom_level_data(level: Gc<BeatmapLevel>) -> Gc<IBeatmapLevelData>;
 
     // Startup. il2cpp, custom-types, BSML and the C++ hooks that are not in
     // `hooks` yet.

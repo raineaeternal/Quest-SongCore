@@ -1,7 +1,4 @@
 //! Level hashing, `GetCustomLevelHash` in `src/Utils/Hashing.cpp` on `main`.
-//!
-//! Filenames come from the save data the game has already parsed, so Info.dat
-//! is never parsed a second time.
 
 use std::path::Path;
 

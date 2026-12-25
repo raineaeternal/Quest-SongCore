@@ -2,7 +2,7 @@
 
 #include "custom-types/macros.hpp"
 #include "System/Object.hpp"
-#include "CustomJSONData.hpp"
+#include "songcore_rs.h"
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "GlobalNamespace/ColorSchemeView.hpp"
 #include "bsml/BSML/Components/Settings/ToggleSetting.hpp"
@@ -31,8 +31,7 @@ DECLARE_CLASS_CODEGEN(SongCore::UI, ColorsOptions, System::Object) {
     public:
         void Show();
         void Parse();
-        void SetColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails::CustomColors const& colors);
+        void SetColors(songcore_rs_custom_colors const& colors);
 
-        void ShowColors(CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails const& details);
         std::function<void()> onModalHide;
 };

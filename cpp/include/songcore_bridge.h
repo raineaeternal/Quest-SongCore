@@ -13,26 +13,19 @@
 #include "beatsaber-hook/arrayw.hpp"
 #include "beatsaber-hook/stringw.hpp"
 
-#include "BeatmapLevelSaveDataVersion4/BeatmapLevelSaveData.hpp"
 #include "GlobalNamespace/BeatmapBasicData.hpp"
 #include "GlobalNamespace/BeatmapCharacteristic.hpp"
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
 #include "GlobalNamespace/BeatmapLevelsRepository.hpp"
-#include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
 #include "GlobalNamespace/FileSystemPreviewMediaData.hpp"
 #include "GlobalNamespace/GameplayType.hpp"
-#include "GlobalNamespace/IBeatmapLevelData.hpp"
-#include "GlobalNamespace/StandardLevelInfoSaveData.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/ValueTuple_3.hpp"
 #include "UnityEngine/Sprite.hpp"
 
-namespace SongCore::CustomJSONData {
-class CustomBeatmapLevelSaveDataV4;
-class CustomLevelInfoSaveDataV2;
-}
+#include "common.h"
 
 namespace SongCore::SongLoader {
 class CustomBeatmapLevel;
@@ -43,12 +36,9 @@ using sc_basic_data = System::Collections::Generic::Dictionary_2<
     System::ValueTuple_3<GlobalNamespace::GameplayType, GlobalNamespace::BeatmapCharacteristic, GlobalNamespace::BeatmapDifficulty>,
     GlobalNamespace::BeatmapBasicData*>;
 
-// What a CustomBeatmapLevel is made of. One save data is null.
+// What a CustomBeatmapLevel is made of.
 struct sc_level_args {
-    char const* folder;
-    SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* save_data_v2;
-    SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* save_data_v4;
-    GlobalNamespace::FileSystemBeatmapLevelData* level_data;
+    SongCoreStr folder;
     StringW id;
     StringW song_name;
     StringW song_sub_name;
@@ -68,13 +58,8 @@ struct sc_level_args {
 extern "C" {
 // What only C++ can do, because it works with SongCore's own custom types.
 
-// These take the game's save data and the JSON it came from, and return the
-// custom one. Null after logging an error.
-SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* sc_custom_save_data_v3(GlobalNamespace::StandardLevelInfoSaveData* data, StringW json);
-SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* sc_custom_save_data_v4(BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData* data, StringW json);
+// Null after logging an error.
 SongCore::SongLoader::CustomBeatmapLevel* sc_new_level(sc_level_args const* args);
-// A CustomBeatmapLevel's IBeatmapLevelData. Null if `level` is not one.
-GlobalNamespace::IBeatmapLevelData* sc_custom_level_data(GlobalNamespace::BeatmapLevel* level);
 
 // Startup: il2cpp helpers, custom-types registration and BSML.
 void sc_install() noexcept;

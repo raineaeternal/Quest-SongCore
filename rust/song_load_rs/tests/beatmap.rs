@@ -5,7 +5,6 @@ use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::sync::RwLock;
 
-use smallvec::smallvec;
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::{MemCache, SongCache};
 use song_load_rs::hash::DifficultyFiles;
@@ -33,7 +32,7 @@ fn v4_files(source: &BeatmapSource) -> LevelFiles<'_> {
         song: Path::new("song"),
         cover: Path::new("cover"),
         audio_data: Some(Path::new("audio")),
-        difficulties: smallvec![DifficultyFiles {
+        difficulties: vec![DifficultyFiles {
             beatmap: Path::new("a"),
             lightshow: Path::new("light"),
         }],

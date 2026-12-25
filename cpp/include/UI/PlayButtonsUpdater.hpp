@@ -1,6 +1,5 @@
 #pragma once
 
-#include "CustomJSONData.hpp"
 #include "custom-types/macros.hpp"
 #include "System/Object.hpp"
 #include "Zenject/IInitializable.hpp"
@@ -9,7 +8,6 @@
 
 #include "songcore_rs.h"
 #include "LevelSelect.hpp"
-#include "CustomJSONData.hpp"
 
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "GlobalNamespace/StandardLevelDetailView.hpp"

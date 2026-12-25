@@ -2,6 +2,8 @@
 //! registers the levels it hands out in the game's data cache, so eviction
 //! still unloads them.
 
+use std::sync::Arc;
+
 use bs_cordl::GlobalNamespace::{
     BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelsModel,
     BeatmapLevelsRepository, IBeatmapLevelData, LoadBeatmapLevelDataResult,
@@ -15,9 +17,8 @@ use lapiz_rs::zenject::DiContainer;
 use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppString};
 
-use crate::bridge::sc_custom_level_data;
 use crate::hooks::{completed_task, custom_id};
-use crate::songs::{self, RuntimeSongLoader};
+use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 
 pub fn install(container: &mut DiContainer) {
     install_in!(
@@ -31,12 +32,13 @@ pub fn install(container: &mut DiContainer) {
 
 const CUSTOM_PREFIX: &str = "custom_level_";
 
-/// The game object of the level with this id. Null if there is none.
-fn level_object(loader: Gc<RuntimeSongLoader>, id: &str) -> Gc<BeatmapLevel> {
-    songs::of(loader)
-        .and_then(|songs| songs.by_id(id))
-        .map(|(_, level)| level.object.object.as_gc())
-        .unwrap_or_default()
+fn custom_level(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Option<Arc<CustomLevel>> {
+    SongLoader::of(loader)?.levels.by_id(&id.to_string_lossy())
+}
+
+/// Null if there is no such level.
+fn level_object(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Gc<BeatmapLevel> {
+    custom_level(loader, id).map(|level| level.object.as_gc()).unwrap_or_default()
 }
 
 /// What the game's own repository hands out for a level it does not have.
@@ -50,12 +52,12 @@ fn not_found() -> LoadBeatmapLevelDataResult {
     }
 }
 
-/// The data `level` was loaded with. Null unless it is a custom level.
-fn level_data(level: Gc<BeatmapLevel>) -> Gc<IBeatmapLevelData> {
-    let level = level?;
-    // SAFETY: the shim takes and returns live il2cpp objects, and hands back
-    // what the level already held.
-    unsafe { sc_custom_level_data(level.into()) }
+/// Null after logging an error.
+fn level_data(level: &CustomLevel) -> Gc<IBeatmapLevelData> {
+    level.data().cast().unwrap_or_else(|error| {
+        error!("Unexpected level data: {error}");
+        Gc::null()
+    })
 }
 
 #[affinity_hook("", "BeatmapLevelsRepository", "GetBeatmapLevelById")]
@@ -69,7 +71,7 @@ fn get_level_by_id(
     if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
         return result;
     }
-    level_object(get_level_by_id.injected(), &level_id.to_string_lossy())
+    level_object(get_level_by_id.injected(), level_id)
 }
 
 #[affinity_hook("", "BeatmapLevelsModel", "GetBeatmapLevel")]
@@ -83,7 +85,7 @@ fn get_level(
     if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
         return result;
     }
-    level_object(get_level.injected(), &level_id.to_string_lossy())
+    level_object(get_level.injected(), level_id)
 }
 
 #[affinity_hook("", "BeatmapLevelsModel", "CheckBeatmapLevelDataExistsAsync")]
@@ -97,8 +99,7 @@ fn level_data_exists(
     if custom_id(level_id, CUSTOM_PREFIX) {
         // The C++ answered this on a StartTask worker. The library read is a
         // map lookup, so the answer can go straight back.
-        let exists = !level_data(level_object(level_data_exists.injected(), &level_id.to_string_lossy())).is_null();
-        return completed_task(exists);
+        return completed_task(custom_level(level_data_exists.injected(), level_id).is_some());
     }
     level_data_exists.original(this, level_id, version, token)
 }
@@ -138,7 +139,8 @@ fn load_level_data(
         }
     }
 
-    let data = level_data(level_object(load_level_data.injected(), &level_id.to_string_lossy()));
+    let level = custom_level(load_level_data.injected(), level_id);
+    let data = level.map(|level| level_data(&level)).unwrap_or_default();
     if data.is_null() {
         return completed_task(not_found());
     }

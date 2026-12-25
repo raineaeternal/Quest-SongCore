@@ -1,5 +1,4 @@
 #include "UI/PlayButtonsUpdater.hpp"
-#include "CustomJSONData.hpp"
 #include "LevelSelect.hpp"
 #include "Utils/Guard.hpp"
 #include "songcore.h"
@@ -85,9 +84,9 @@ namespace SongCore::UI {
         _levelIsWIP = eventArgs.isWIP;
 
         _missingRequirements = false;
-        if (eventArgs.customLevelDetails.has_value()) {
-            for (auto& requirement : eventArgs.customLevelDetails->difficultyDetails.requirements) {
-                if (!songcore_rs_capability_is_registered(requirement.data(), requirement.size())) {
+        if (eventArgs.details) {
+            for (auto& requirement : eventArgs.details->requirements) {
+                if (!songcore_rs_capability_is_registered(requirement.data, requirement.len)) {
                     _missingRequirements = true;
                     break;
                 }

@@ -7,16 +7,15 @@
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::Arc;
 
 use log::warn;
-use songcore_core::bridge;
 use songcore_core::config::CONFIG;
 use songcore_core::level_select::{self, LevelWasSelected};
 use songcore_core::registry::{self, CharacteristicInfo, EventKind};
 use songcore_core::registry::play_button::DisablingMod;
-use songcore_core::songs::{self, Completion, Level, SongLoader};
+use songcore_core::songs::{self, Completion, CustomLevel, SongLoader};
 use songcore_core::types::BeatmapKey;
 use songcore_core::Str;
 use quest_hook::libil2cpp::Gc;
@@ -336,39 +335,17 @@ pub unsafe extern "C" fn songcore_completion_free(completion: *mut CompletionC) 
     }
 }
 
-// Levels. A `songcore_level` is an `Arc<LevelHandle>`.
+// Levels. A `songcore_level` is an `Arc<CustomLevel>`.
 
-/// A level, and the folder or zip it was loaded from.
-pub struct LevelHandle {
-    path: PathBuf,
-    level: Level,
+/// Holds a level for the caller. Null for none.
+fn held(level: Option<Arc<CustomLevel>>) -> *const CustomLevel {
+    level.map_or(null(), Arc::into_raw)
 }
 
-fn borrowed(level: &(PathBuf, Level)) -> *const LevelHandle {
-    Arc::into_raw(Arc::new(LevelHandle {
-        path: level.0.clone(),
-        level: level.1.clone(),
-    }))
-}
-
-/// A held handle for `(path, level)`.
-fn owned(level: Option<(PathBuf, Level)>) -> *const LevelHandle {
-    level.map_or(std::ptr::null(), |level| borrowed(&level))
-}
-
-/// A handle for the callback's duration, released before `visit` returns.
-fn visiting<T>(level: &(PathBuf, Level), visit: impl FnOnce(*const LevelHandle) -> T) -> T {
-    let handle = borrowed(level);
-    let result = visit(handle);
-    // SAFETY: the handle came from `borrowed` and is released once.
-    unsafe { Arc::decrement_strong_count(handle) };
-    result
-}
-
-/// # Safety
-/// `level` is null or a live `songcore_level`.
-unsafe fn level_ref<'a>(level: *const LevelHandle) -> Option<&'a LevelHandle> {
-    unsafe { level.as_ref() }
+/// Lends the levels to `visit`.
+fn lend(levels: &[Arc<CustomLevel>], visit: impl FnOnce(*const *const CustomLevel, usize)) {
+    let levels: Vec<*const CustomLevel> = levels.iter().map(Arc::as_ptr).collect();
+    visit(levels.as_ptr(), levels.len());
 }
 
 /// Holds `level` past the callback it came from.
@@ -376,7 +353,7 @@ unsafe fn level_ref<'a>(level: *const LevelHandle) -> Option<&'a LevelHandle> {
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_retain(level: *const LevelHandle) -> *const LevelHandle {
+pub unsafe extern "C" fn songcore_level_retain(level: *const CustomLevel) -> *const CustomLevel {
     if !level.is_null() {
         unsafe { Arc::increment_strong_count(level) };
     }
@@ -387,7 +364,7 @@ pub unsafe extern "C" fn songcore_level_retain(level: *const LevelHandle) -> *co
 /// `level` came from a SongCore function that returns a held level, or from
 /// `songcore_level_retain`, and is released once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_release(level: *const LevelHandle) {
+pub unsafe extern "C" fn songcore_level_release(level: *const CustomLevel) {
     if !level.is_null() {
         unsafe { Arc::decrement_strong_count(level) };
     }
@@ -399,22 +376,22 @@ pub unsafe extern "C" fn songcore_level_release(level: *const LevelHandle) {
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_path(level: *const LevelHandle) -> Str {
-    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::path(&level.path))
+pub unsafe extern "C" fn songcore_level_path(level: *const CustomLevel) -> Str {
+    unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::path(&level.path))
 }
 
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_id(level: *const LevelHandle) -> Str {
-    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::of(&level.level.id))
+pub unsafe extern "C" fn songcore_level_id(level: *const CustomLevel) -> Str {
+    unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::of(&level.id))
 }
 
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_hash(level: *const LevelHandle) -> Str {
-    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::of(songs::hash(&level.level)))
+pub unsafe extern "C" fn songcore_level_hash(level: *const CustomLevel) -> Str {
+    unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::of(level.hash()))
 }
 
 /// The text of the level's `Info.dat`.
@@ -422,15 +399,15 @@ pub unsafe extern "C" fn songcore_level_hash(level: *const LevelHandle) -> Str {
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_info(level: *const LevelHandle) -> Str {
-    unsafe { level_ref(level) }.map_or(Str::EMPTY, |level| Str::of(&level.level.object.info))
+pub unsafe extern "C" fn songcore_level_info(level: *const CustomLevel) -> Str {
+    unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::of(&level.info_text))
 }
 
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_is_wip(level: *const LevelHandle) -> bool {
-    unsafe { level_ref(level) }.is_some_and(|level| level.level.wip)
+pub unsafe extern "C" fn songcore_level_is_wip(level: *const CustomLevel) -> bool {
+    unsafe { level.as_ref() }.is_some_and(|level| level.wip)
 }
 
 /// 2 for a V2 or V3 `Info.dat`, 4 for V4.
@@ -438,9 +415,9 @@ pub unsafe extern "C" fn songcore_level_is_wip(level: *const LevelHandle) -> boo
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_info_version(level: *const LevelHandle) -> i32 {
-    match unsafe { level_ref(level) }.map(|level| level.level.object.version) {
-        Some(song_load_rs::details::SaveDataVersion::V4) => 4,
+pub unsafe extern "C" fn songcore_level_info_version(level: *const CustomLevel) -> i32 {
+    match unsafe { level.as_ref() }.map(|level| level.info.version) {
+        Some(song_load_rs::info::InfoVersion::V4) => 4,
         Some(_) => 2,
         None => 0,
     }
@@ -452,24 +429,22 @@ pub unsafe extern "C" fn songcore_level_info_version(level: *const LevelHandle) 
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_beatmap_level(
-    level: *const LevelHandle,
+    level: *const CustomLevel,
 ) -> *mut songcore_beatmap_level {
-    unsafe { level_ref(level) }
-        .map_or(std::ptr::null_mut(), |level| object(level.level.object.object.as_gc()))
+    unsafe { level.as_ref() }
+        .map_or(null_mut(), |level| object(level.object.as_gc()))
 }
 
-/// The level's `FileSystemBeatmapLevelData`, over its unpacked files.
+/// The level's `FileSystemBeatmapLevelData`, over its unpacked files. Made by the
+/// first call. Null after logging an error.
 ///
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_beatmap_level_data(
-    level: *const LevelHandle,
+    level: *const CustomLevel,
 ) -> *mut songcore_beatmap_level_data {
-    unsafe { level_ref(level) }.map_or(std::ptr::null_mut(), |level| {
-        // SAFETY: the level's object lives as long as the handle.
-        object(unsafe { bridge::sc_custom_level_data(level.level.object.object.as_gc()) })
-    })
+    unsafe { level.as_ref() }.map_or(null_mut(), |level| object(level.data()))
 }
 
 // Loading
@@ -477,7 +452,7 @@ pub unsafe extern "C" fn songcore_level_beatmap_level_data(
 /// Runs `start` with the running game's loader. Without one, there is nothing to
 /// wait for.
 fn with_songs(work: &str, start: impl FnOnce(Arc<SongLoader>) -> Completion) -> Completion {
-    songs::current().map_or_else(
+    SongLoader::current().map_or_else(
         || {
             warn!("Cannot {work}, the game has not started");
             Completion::done()
@@ -486,8 +461,8 @@ fn with_songs(work: &str, start: impl FnOnce(Arc<SongLoader>) -> Completion) -> 
     )
 }
 
-fn all_levels() -> Vec<(PathBuf, Level)> {
-    songs::current().map_or_else(Vec::new, |songs| songs.all())
+fn all_levels() -> Vec<Arc<CustomLevel>> {
+    SongLoader::current().map_or_else(Vec::new, |songs| songs.levels.all())
 }
 
 #[unsafe(no_mangle)]
@@ -497,7 +472,7 @@ pub extern "C" fn songcore_refresh_songs(full: bool) -> *mut CompletionC {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_refresh_level_packs() {
-    if let Some(songs) = songs::current() {
+    if let Some(songs) = SongLoader::current() {
         songs.refresh_level_packs();
     }
 }
@@ -513,8 +488,8 @@ pub unsafe extern "C" fn songcore_delete_song(path: Str) -> *mut CompletionC {
 /// # Safety
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_delete_level(level: *const LevelHandle) -> *mut CompletionC {
-    match unsafe { level_ref(level) } {
+pub unsafe extern "C" fn songcore_delete_level(level: *const CustomLevel) -> *mut CompletionC {
+    match unsafe { level.as_ref() } {
         Some(level) => completion(with_songs("delete a song", |songs| songs.delete(level.path.clone()))),
         None => completion(Completion::done()),
     }
@@ -578,13 +553,13 @@ repository_event!(
 /// The levels are borrowed for the callback.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_on_songs_loaded(
-    callback: extern "C" fn(*mut c_void, *const *const LevelHandle, usize),
+    callback: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
     songs::SONGS_LOADED.subscribe(move |levels| {
         let user = user;
-        with_levels(levels, |levels, count| callback(user.0, levels, count));
+        lend(levels, |levels, count| callback(user.0, levels, count));
     })
 }
 
@@ -596,13 +571,13 @@ pub extern "C" fn songcore_off_songs_loaded(subscription: u64) -> bool {
 /// The level is borrowed for the callback.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_on_song_will_be_deleted(
-    callback: extern "C" fn(*mut c_void, *const LevelHandle),
+    callback: extern "C" fn(*mut c_void, *const CustomLevel),
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
     songs::SONG_WILL_BE_DELETED.subscribe(move |level| {
         let user = user;
-        visiting(level, |handle| callback(user.0, handle));
+        callback(user.0, Arc::as_ptr(level));
     })
 }
 
@@ -663,106 +638,77 @@ pub unsafe extern "C" fn songcore_remove_level_path(path: Str, wip: bool) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_are_songs_refreshing() -> bool {
-    songs::current().is_some_and(|songs| songs.are_songs_refreshing())
+    SongLoader::current().is_some_and(|songs| songs.are_songs_refreshing())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_are_songs_loaded() -> bool {
-    songs::current().is_some_and(|songs| songs.are_songs_loaded())
+    SongLoader::current().is_some_and(|songs| songs.are_songs_loaded())
 }
 
 /// From 0 to 1, and 0 without levels.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_load_progress() -> f32 {
-    let (tried, total) = songs::current().map_or((0, 0), |songs| songs.counts());
+    let (tried, total) = SongLoader::current().map_or((0, 0), |songs| songs.counts());
     tried as f32 / total.max(1) as f32
-}
-
-fn with_levels(levels: &[(PathBuf, Level)], f: impl FnOnce(*const *const LevelHandle, usize)) {
-    // Borrowed: each handle lives for the callback only.
-    let handles: Vec<*const LevelHandle> = levels.iter().map(borrowed).collect();
-    f(handles.as_ptr(), handles.len());
-    // SAFETY: they all came from `borrowed`.
-    for handle in handles {
-        unsafe { Arc::decrement_strong_count(handle) };
-    }
 }
 
 /// The levels are borrowed for the callback.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_all_levels(
-    visit: extern "C" fn(*mut c_void, *const *const LevelHandle, usize),
+    visit: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
     user: *mut c_void,
 ) {
-    with_levels(&all_levels(), |levels, count| visit(user, levels, count));
+    lend(&all_levels(), |levels, count| visit(user, levels, count));
 }
 
 /// The custom levels' `BeatmapLevelPack`, or null before the loader starts.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_custom_level_pack() -> *mut songcore_beatmap_level_pack {
-    songs::current().map_or(null_mut(), |songs| object(songs.packs.levels.as_gc()))
+    SongLoader::current().map_or(null_mut(), |songs| object(songs.packs.levels.as_gc()))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_custom_wip_level_pack() -> *mut songcore_beatmap_level_pack {
-    songs::current().map_or(null_mut(), |songs| object(songs.packs.wip.as_gc()))
+    SongLoader::current().map_or(null_mut(), |songs| object(songs.packs.wip.as_gc()))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut songcore_beatmap_levels_repository {
-    songs::current().map_or(null_mut(), |songs| object(songs.packs.repository.as_gc()))
+    SongLoader::current().map_or(null_mut(), |songs| object(songs.packs.repository.as_gc()))
 }
 
 /// # Safety
 /// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const LevelHandle {
+pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const CustomLevel {
     let text = String::from_utf8_lossy(unsafe { path.read() }).into_owned();
-    owned(songs::current().and_then(|songs| songs.by_path(Path::new(&text))))
+    held(SongLoader::current().and_then(|songs| songs.levels.by_path(Path::new(&text))))
 }
 
 /// # Safety
 /// `level_id` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const LevelHandle {
+pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const CustomLevel {
     let id = String::from_utf8_lossy(unsafe { level_id.read() }).into_owned();
-    owned(songs::current().and_then(|songs| songs.by_id(&id)))
+    held(SongLoader::current().and_then(|songs| songs.levels.by_id(&id)))
 }
 
 /// # Safety
 /// `hash` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_by_hash(hash: Str) -> *const LevelHandle {
+pub unsafe extern "C" fn songcore_level_by_hash(hash: Str) -> *const CustomLevel {
     let hash = String::from_utf8_lossy(unsafe { hash.read() }).into_owned();
-    owned(songs::current().and_then(|songs| songs.by_hash(&hash)))
+    held(SongLoader::current().and_then(|songs| songs.levels.by_hash(&hash)))
 }
 
 /// The first level `predicate` accepts, held, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_level_by_function(
-    predicate: extern "C" fn(*mut c_void, *const LevelHandle) -> bool,
+    predicate: extern "C" fn(*mut c_void, *const CustomLevel) -> bool,
     user: *mut c_void,
-) -> *const LevelHandle {
-    let found = std::sync::Mutex::new(None);
-    // Look each level up once, hand the callback a temporary handle, and keep
-    // the first accepted one as a held handle.
-    let levels = all_levels();
-    for level in &levels {
-        let handle = borrowed(level);
-        let accepted = predicate(user, handle);
-        // SAFETY: the handle came from `borrowed`.
-        unsafe { Arc::decrement_strong_count(handle) };
-        if accepted {
-            *found.lock().expect("the lock is never poisoned") = Some(owned(Some(
-                (level.0.clone(), level.1.clone()),
-            )));
-            break;
-        }
-    }
-    found
-        .into_inner()
-        .expect("the lock is never poisoned")
-        .unwrap_or(std::ptr::null())
+) -> *const CustomLevel {
+    held(all_levels().into_iter().find(|level| predicate(user, Arc::as_ptr(level))))
 }
 
 // Level select
@@ -779,7 +725,7 @@ pub struct LevelSelectedC {
     beatmap_level: *mut songcore_beatmap_level,
     beatmap_key: BeatmapKey,
     /// Borrowed for the callback. Null when the level is not custom.
-    custom_level: *const LevelHandle,
+    custom_level: *const CustomLevel,
     /// The characteristic's serialized name, when the level's `Info.dat` has
     /// details for the selected difficulty. Otherwise empty.
     characteristic_name: Str,
@@ -793,27 +739,21 @@ pub extern "C" fn songcore_on_level_was_selected(
     let user = User(user);
     level_select::LEVEL_WAS_SELECTED.subscribe(move |args: &LevelWasSelected| {
         let user = user;
-        let invoke = |custom_level: *const LevelHandle| {
-            let selected = LevelSelectedC {
-                is_custom: args.is_custom,
-                is_wip: args.is_wip,
-                level_id: Str::of(&args.level_id),
-                hash: Str::of(&args.hash),
-                level_pack: object(args.level_pack),
-                beatmap_level: object(args.beatmap_level.into()),
-                beatmap_key: args.beatmap_key,
-                custom_level,
-                characteristic_name: args
-                    .characteristic_name
-                    .as_deref()
-                    .map_or(Str::EMPTY, Str::of),
-            };
-            callback(user.0, &selected);
+        let selected = LevelSelectedC {
+            is_custom: args.is_custom,
+            is_wip: args.is_wip,
+            level_id: Str::of(&args.level_id),
+            hash: Str::of(&args.hash),
+            level_pack: object(args.level_pack),
+            beatmap_level: object(args.beatmap_level.into()),
+            beatmap_key: args.beatmap_key,
+            custom_level: args.custom_level.as_ref().map_or(null(), Arc::as_ptr),
+            characteristic_name: args
+                .characteristic_name
+                .as_deref()
+                .map_or(Str::EMPTY, Str::of),
         };
-        match &args.custom_level {
-            Some(level) => visiting(level, invoke),
-            None => invoke(std::ptr::null()),
-        }
+        callback(user.0, &selected);
     })
 }
 
