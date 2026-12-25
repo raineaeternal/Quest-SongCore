@@ -1,0 +1,48 @@
+[package]
+name = "songcore_ui"
+version = "0.1.0"
+edition = "2024"
+
+# libsongcore.so: the C++ in cpp, compiled by build.rs, around the Rust core.
+# The name is the library the modloader loads, hence not `songcore_ui`.
+[lib]
+name = "songcore"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+cc = { version = "1.14", features = ["compile-commands", "parallel"] }
+qpm_package = { git = "https://github.com/QuestPackageManager/QPM.Package.git", branch = "main" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies]
+log = "0.4"
+song_load_rs = { path = "../song_load_rs" }
+song_ui_rs = { path = "../song_ui_rs" }
+# The library name must be `songcore` for libsongcore.so, so a dependency of
+# that name would collide and the core crate is called `songcore_core` here.
+songcore_core = { path = "../songcore", package = "songcore" }
+# Cargo treats a different URL or `rev` as a different crate, so this must be
+# written the way bs_cordl writes it. Cargo.lock pins the commit.
+quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
+    "il2cpp_v39",
+    "cache",
+    "flamingo",
+    "retour",
+] }
+# Only for its types. build.rs links the modloader.
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
+
+# The classes the C ABI hands out. Everything else lives in songcore.
+[dependencies.bs_cordl]
+git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
+tag = "v4700.2.0"
+features = [
+    "AppStaticSettingsSO",
+    "BeatmapCharacteristicCollection",
+    "BeatmapLevel",
+    "BeatmapLevelPack",
+    "BeatmapLevelsRepository",
+    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
+    "StandardLevelInfoSaveData",
+]

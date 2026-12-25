@@ -1,0 +1,132 @@
+// The watcher of the detail view; the public event it feeds is Rust's, see
+// rust/songcore/src/level_select.rs.
+
+#include "LevelSelect.hpp"
+#include "logging.hpp"
+#include "songcore_rs.h"
+
+#include "SongLoader/CustomBeatmapLevel.hpp"
+#include "SongLoader/RuntimeSongLoader.hpp"
+
+#include "bsml/Helpers/delegates.hpp"
+
+DEFINE_TYPE(SongCore, LevelSelect);
+
+namespace SongCore {
+    void LevelSelect::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
+        INVOKE_CTOR();
+        _levelDetailViewController = levelDetailViewController;
+    }
+
+    void LevelSelect::Initialize() {
+        _changeDifficultyBeatmapAction = BSML::MakeSystemAction<UnityW<GlobalNamespace::StandardLevelDetailViewController>>(
+            std::function<void(UnityW<GlobalNamespace::StandardLevelDetailViewController>)>(
+                std::bind(&LevelSelect::BeatmapLevelSelected, this, std::placeholders::_1)
+            )
+        );
+
+        _levelDetailViewController->add_didChangeDifficultyBeatmapEvent(_changeDifficultyBeatmapAction);
+
+        _changeContentAction = custom_types::MakeDelegate<System::Action_2<UnityW<GlobalNamespace::StandardLevelDetailViewController>, GlobalNamespace::StandardLevelDetailViewController::ContentType>*>(
+            std::function<void(UnityW<GlobalNamespace::StandardLevelDetailViewController>, GlobalNamespace::StandardLevelDetailViewController::ContentType)>(
+                std::bind(&LevelSelect::LevelDetailContentChanged, this, std::placeholders::_1, std::placeholders::_2)
+            )
+        );
+
+        _levelDetailViewController->add_didChangeContentEvent(_changeContentAction);
+    }
+
+    void LevelSelect::Dispose() {
+        _levelDetailViewController->remove_didChangeDifficultyBeatmapEvent(_changeDifficultyBeatmapAction);
+        _levelDetailViewController->remove_didChangeContentEvent(_changeContentAction);
+    }
+
+    void LevelSelect::LevelDetailContentChanged(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, GlobalNamespace::StandardLevelDetailViewController::ContentType contentType) {
+        if (contentType == GlobalNamespace::StandardLevelDetailViewController::ContentType::OwnedAndReady) {
+            StartLevelWasSelectedInvoke();
+        }
+    }
+
+    void LevelSelect::BeatmapLevelSelected(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
+        StartLevelWasSelectedInvoke();
+    }
+
+    void LevelSelect::StartLevelWasSelectedInvoke() {
+        LevelWasSelectedEventArgs eventArgs;
+
+        eventArgs.levelPack = GetSelectedLevelPack();
+        eventArgs.beatmapLevel = GetSelectedBeatmapLevel();
+        eventArgs.beatmapKey = GetSelectedBeatmapKey();
+        eventArgs.isCustom = false;
+
+        // if no beatmap level selected, return
+        if (!eventArgs.beatmapLevel) return;
+
+        eventArgs.levelID = static_cast<std::string>(eventArgs.beatmapKey.levelId);
+
+        auto customLevel = i2c::try_cast<SongLoader::CustomBeatmapLevel*>(eventArgs.beatmapLevel);
+        if (customLevel) {
+            eventArgs.isCustom = true;
+            HandleCustomLevelWasSelected(eventArgs);
+        }
+
+        LevelWasSelected.invoke(eventArgs);
+        // The public event; Rust works out the custom level's parts itself.
+        songcore_rs_level_selected(eventArgs.levelPack, eventArgs.beatmapLevel, reinterpret_cast<songcore_rs_beatmap_key const*>(&eventArgs.beatmapKey));
+    }
+
+    void LevelSelect::HandleCustomLevelWasSelected(LevelWasSelectedEventArgs& eventArgs) {
+        if (!eventArgs.isCustom) return;
+
+        eventArgs.isWIP = eventArgs.levelID.ends_with(" WIP");
+        // get a view into the levelid
+        std::string_view hashView(eventArgs.levelID);
+        // remove `custom_level_` from the front
+        hashView = hashView.substr(SongLoader::RuntimeSongLoader::CUSTOM_LEVEL_PREFIX_ID.size());
+        // possibly remove ` WIP` from the end
+        eventArgs.hash = hashView.substr(0, hashView.size() - (eventArgs.isWIP ? 4 : 0));
+
+        auto customLevel = eventArgs.customBeatmapLevel;
+        if (customLevel->standardLevelInfoSaveDataV2) {
+            eventArgs.customLevelInfoSaveDataV2 = customLevel->standardLevelInfoSaveDataV2;
+        } else if (customLevel->beatmapLevelSaveDataV4) {
+            eventArgs.customBeatmapLevelSaveDataV4 = customLevel->beatmapLevelSaveDataV4;
+        } else return;
+
+        auto saveData = customLevel->CustomSaveDataInfo;
+        if (!saveData.has_value()) return;
+
+        auto levelDetails = saveData->get().TryGetBasicLevelDetails();
+        if (!levelDetails.has_value()) return;
+
+        char serializedName[128];
+        if (!songcore_rs_characteristic_name(static_cast<int32_t>(eventArgs.beatmapKey.characteristic), serializedName, sizeof serializedName)) return;
+        auto characteristicDetails = levelDetails->get().TryGetCharacteristic(serializedName);
+        if (!characteristicDetails.has_value()) return;
+
+        auto diffDetails = characteristicDetails->get().TryGetDifficulty(eventArgs.beatmapKey.difficulty);
+        if (!diffDetails.has_value()) return;
+
+        eventArgs.customLevelDetails.emplace(
+            levelDetails.value(),
+            characteristicDetails.value(),
+            diffDetails.value()
+        );
+    }
+
+    GlobalNamespace::BeatmapLevelPack* LevelSelect::GetSelectedLevelPack() {
+        return _levelDetailViewController->_pack;
+    }
+
+    GlobalNamespace::BeatmapLevel* LevelSelect::GetSelectedBeatmapLevel() {
+        return _levelDetailViewController->beatmapLevel;
+    }
+
+    GlobalNamespace::BeatmapKey LevelSelect::GetSelectedBeatmapKey() {
+        return _levelDetailViewController->beatmapKey;
+    }
+
+    GlobalNamespace::BeatmapDifficulty LevelSelect::GetSelectedDifficulty() {
+        return _levelDetailViewController->beatmapKey.difficulty;
+    }
+}

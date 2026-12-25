@@ -1,0 +1,177 @@
+//! `OverrideColorsAndRotationEventsHooks.cpp`'s one live hook: the map's
+//! custom colors reach the gameplay scene as the color scheme is assigned
+//! into `GameplayCoreSceneSetupData`, mirroring how PC SongCore patches
+//! `set_colorScheme` during the level transition. The rotation-events half of
+//! that file was already disabled in the C++ (`ContainsRotationEvents` is too
+//! small to hook), and so stays.
+
+use bs_cordl::GlobalNamespace::ColorScheme;
+use bs_cordl::UnityEngine::Color;
+use log::warn;
+use quest_hook::hook;
+use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject, Il2CppString};
+
+use crate::characteristics;
+use crate::config::CONFIG;
+use crate::songs;
+use crate::types::BeatmapKey;
+
+pub fn install() {
+    install!(gameplay_core_scene_setup_data_ctor,);
+}
+
+/// The game's `Color` from a parsed one.
+fn color(value: song_load_rs::details::Color) -> Color {
+    Color {
+        r: value.r,
+        g: value.g,
+        b: value.b,
+        a: value.a,
+    }
+}
+
+fn is_clear(color: &Color) -> bool {
+    color.r == 0.0 && color.g == 0.0 && color.b == 0.0 && color.a == 0.0
+}
+
+/// The base scheme with the map's colors merged in, or `base` itself when every
+/// color override is off or the map has none.
+fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorScheme> {
+    let (obstacles_on, environment_on, notes_on) = {
+        let config = CONFIG.read().expect("the config lock is never poisoned");
+        (
+            config.custom_song_obstacle_colors,
+            config.custom_song_environment_colors,
+            config.custom_song_note_colors,
+        )
+    };
+    if !obstacles_on && !environment_on && !notes_on {
+        return base;
+    }
+    let Some((_, custom)) = songs::read_level_by_id(&key.level_id()) else {
+        return base;
+    };
+    let Some(info) = characteristics::by_characteristic(key.characteristic) else {
+        warn!("Characteristics are uninitialized, cannot get override color scheme");
+        return base;
+    };
+    let Some(colors) = custom
+        .object
+        .details
+        .as_ref()
+        .and_then(|details| details.difficulty(&info.serialized_name, key.difficulty.0))
+        .and_then(|details| details.custom_colors.clone())
+    else {
+        return base;
+    };
+
+    // The base scheme's colors, taken through the getters, as the C++ did. The
+    // map's colors apply without a base scheme too, on top of clear ones.
+    let base_color = |getter: fn(&mut ColorScheme) -> quest_hook::libil2cpp::Result<Color>| {
+        base.as_nonnull()
+            .and_then(|mut scheme| getter(&mut scheme).ok())
+            .unwrap_or_default()
+    };
+    let mut saber_a = base_color(ColorScheme::get_saberAColor);
+    let mut saber_b = base_color(ColorScheme::get_saberBColor);
+    let mut environment_0 = base_color(ColorScheme::get_environmentColor0);
+    let mut environment_1 = base_color(ColorScheme::get_environmentColor1);
+    let mut environment_w = base_color(ColorScheme::get_environmentColorW);
+    let mut environment_0_boost = base_color(ColorScheme::get_environmentColor0Boost);
+    let mut environment_1_boost = base_color(ColorScheme::get_environmentColor1Boost);
+    let mut environment_w_boost = base_color(ColorScheme::get_environmentColorWBoost);
+    let mut obstacles = base_color(ColorScheme::get_obstaclesColor);
+
+    let set = |target: &mut Color, value: Option<song_load_rs::details::Color>| {
+        if let Some(value) = value {
+            *target = color(value);
+        }
+    };
+    if obstacles_on {
+        set(&mut obstacles, colors.obstacle_color);
+    }
+    if notes_on {
+        set(&mut saber_a, colors.color_left);
+        set(&mut saber_b, colors.color_right);
+    }
+    // Environment colors fall back to the map's note colors before the base.
+    set(&mut environment_0, colors.color_left);
+    set(&mut environment_1, colors.color_right);
+    if environment_on {
+        set(&mut environment_0, colors.env_color_left);
+        set(&mut environment_1, colors.env_color_right);
+        set(&mut environment_w, colors.env_color_white);
+        set(&mut environment_0_boost, colors.env_color_left_boost);
+        set(&mut environment_1_boost, colors.env_color_right_boost);
+        set(&mut environment_w_boost, colors.env_color_white_boost);
+    }
+    let use_boost = !is_clear(&environment_0_boost) && !is_clear(&environment_1_boost);
+    let name = Il2CppString::new("SongCoreOverrideColorScheme");
+    ColorScheme::New_Il2CppString_Il2CppString__cordl_bool_Il2CppString__cordl_bool__cordl_bool_Color_Color__cordl_bool_Color_Color_Color__cordl_bool_Color_Color_Color_Color1(
+        name,
+        name,
+        true,
+        name,
+        false,
+        true,
+        saber_a,
+        saber_b,
+        true,
+        environment_0,
+        environment_1,
+        environment_w,
+        use_boost,
+        environment_0_boost,
+        environment_1_boost,
+        environment_w_boost,
+        obstacles,
+    )
+    .ok()
+    .filter(|scheme| !scheme.is_null())
+    .unwrap_or(base)
+}
+
+#[hook("", "GameplayCoreSceneSetupData", ".ctor")]
+#[allow(clippy::too_many_arguments)]
+fn gameplay_core_scene_setup_data_ctor(
+    this: &mut Il2CppObject,
+    beatmap_key: ByRef<BeatmapKey>,
+    beatmap_level: Gc<Il2CppObject>,
+    gameplay_modifiers: Gc<Il2CppObject>,
+    player_specific_settings: Gc<Il2CppObject>,
+    practice_settings: Gc<Il2CppObject>,
+    target_environment_info: Gc<Il2CppObject>,
+    original_environment_info: Gc<Il2CppObject>,
+    color_scheme: Gc<ColorScheme>,
+    settings_manager: Gc<Il2CppObject>,
+    audio_clip_async_loader: Gc<Il2CppObject>,
+    beatmap_data_loader: Gc<Il2CppObject>,
+    beatmap_levels_entitlement_model: Gc<Il2CppObject>,
+    enable_beatmap_data_caching: bool,
+    environments_list_model: Gc<Il2CppObject>,
+    allow_null_beatmap_level_data: bool,
+    beatmap_levels_model: Gc<Il2CppObject>,
+    beatmap_level_data: Gc<Il2CppObject>,
+) {
+    let color_scheme = override_color_scheme(color_scheme, &beatmap_key);
+    gameplay_core_scene_setup_data_ctor.original(
+        this,
+        beatmap_key,
+        beatmap_level,
+        gameplay_modifiers,
+        player_specific_settings,
+        practice_settings,
+        target_environment_info,
+        original_environment_info,
+        color_scheme,
+        settings_manager,
+        audio_clip_async_loader,
+        beatmap_data_loader,
+        beatmap_levels_entitlement_model,
+        enable_beatmap_data_caching,
+        environments_list_model,
+        allow_null_beatmap_level_data,
+        beatmap_levels_model,
+        beatmap_level_data,
+    );
+}

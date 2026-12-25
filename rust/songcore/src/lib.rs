@@ -1,0 +1,72 @@
+//! The Rust core of the mod. `songcore_ui` is the cdylib around it, which
+//! compiles the C++ in `cpp` and exports the C ABI, declared by the headers
+//! in `shared`, and the modloader's entry points.
+//!
+//! The modules are `pub` for that crate: it owns the C ABI, the C++ bridge
+//! names and the startup, while this one owns the state and the game.
+
+pub mod assets;
+pub mod bridge;
+pub mod characteristics;
+pub mod config;
+pub mod event;
+pub mod hooks;
+pub mod level_select;
+pub mod loader;
+pub mod logging;
+pub mod main_thread;
+pub mod overrides;
+pub mod registry;
+pub mod services;
+pub mod songs;
+pub mod types;
+pub mod utils;
+mod zenject;
+
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+/// What `LevelSelect.cpp` used to hand the events, and what the C ABI hands
+/// mods: a UTF-8 text and its length. Read it before the callback returns.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Str {
+    data: *const u8,
+    len: usize,
+}
+
+impl Str {
+    pub const EMPTY: Self = Self {
+        data: std::ptr::null(),
+        len: 0,
+    };
+
+    pub fn new(text: &[u8]) -> Self {
+        Self {
+            data: text.as_ptr(),
+            len: text.len(),
+        }
+    }
+
+    pub fn of(text: &str) -> Self {
+        Self::new(text.as_bytes())
+    }
+
+    /// Paths are bytes, which may not be UTF-8, as on Linux.
+    pub fn path(path: &Path) -> Self {
+        Self::new(path.as_os_str().as_bytes())
+    }
+
+    /// # Safety
+    /// `data` is null or `len` bytes that live for `'a`.
+    pub unsafe fn read<'a>(&self) -> &'a [u8] {
+        if self.data.is_null() || self.len == 0 {
+            return &[];
+        }
+        // SAFETY: the caller vouches for the bytes.
+        unsafe { std::slice::from_raw_parts(self.data, self.len) }
+    }
+}
+
+/// What the game and the C++ name levels with.
+pub const CUSTOM_LEVEL_PREFIX: &str = "custom_level_";
