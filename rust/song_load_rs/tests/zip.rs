@@ -5,12 +5,10 @@ mod common;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::Arc;
 
 use song_load_rs::Level;
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::Cache;
-use song_load_rs::disk::Disk;
 use song_load_rs::scan::Found;
 use tempfile::tempdir;
 use zip::write::{SimpleFileOptions, ZipWriter};
@@ -31,7 +29,7 @@ fn found(path: &Path, info: Option<&str>) -> Found {
 }
 
 fn source(found: &Found) -> BeatmapSource {
-    BeatmapSource::new(Arc::default(), found)
+    BeatmapSource::new(found)
 }
 
 async fn load(found: &Found, unpack_folder: &Path) -> anyhow::Result<Level> {
@@ -71,14 +69,14 @@ async fn loads_like_its_folder() {
 async fn compares_without_opening_the_zip() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("level.zip");
-    zipped(&path, &[("Info.dat", b"")]);
-    let disk = Arc::new(Disk::default());
+    // Opening it would fail.
+    fs::write(&path, "not a zip").unwrap();
     let (stamps, _) = source(&found(&path, None)).check(&[]).await.unwrap();
-    let mut source = BeatmapSource::new(disk.clone(), &found(&path, None));
+    let mut source = source(&found(&path, None));
     assert!(source.is_unchanged(&stamps).await);
     // Taken once.
+    fs::write(&path, "another size").unwrap();
     assert_eq!(source.check(&[]).await.unwrap().0, stamps);
-    assert_eq!((disk.requests().lookups, disk.requests().opens), (1, 0));
 }
 
 #[tokio::test]

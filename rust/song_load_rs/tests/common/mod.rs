@@ -11,8 +11,9 @@ use std::time::{Duration, SystemTime};
 use sha1::{Digest, Sha1};
 use song_load_rs::Level;
 use song_load_rs::library::Library;
+use song_load_rs::loader::LevelLoader;
 use song_load_rs::queue::Scope;
-use song_load_rs::refresh::{LevelLoader, Refreshed};
+use song_load_rs::refresh::Refreshed;
 use song_load_rs::scan::Root;
 use tempfile::{TempDir, tempdir};
 
@@ -44,9 +45,6 @@ pub const INFO: &str = r#"{
     "_coverImageFilename": "cover",
     "_difficultyBeatmapSets": [{"_difficultyBeatmaps": [{"_beatmapFilename": "map"}]}]
 }"#;
-
-/// How many files [`INFO`] names.
-pub const NAMED: usize = 3;
 
 pub struct Setup {
     pub temp: TempDir,
@@ -99,7 +97,7 @@ impl Setup {
     }
 
     pub async fn delete(&self, name: &str) {
-        song_load_rs::disk::delete(&self.path(name)).await.unwrap();
+        song_load_rs::beatmap::delete(&self.path(name)).await.unwrap();
     }
 
     /// Changes only the modification time.

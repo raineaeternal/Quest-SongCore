@@ -34,6 +34,7 @@ pub enum Service {
     LevelSelect,
     RotationSpawnLinesOverride,
     OneSaberOverride,
+    ObstacleMergingOverride,
 }
 
 impl Service {
@@ -57,6 +58,7 @@ impl Service {
                 ("SongCore::Overrides", "RotationSpawnLinesOverride")
             }
             Service::OneSaberOverride => ("SongCore::Overrides", "OneSaberOverride"),
+            Service::ObstacleMergingOverride => ("SongCore::Overrides", "ObstacleMergingOverride"),
         }
     }
 }

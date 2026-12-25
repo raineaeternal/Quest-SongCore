@@ -15,7 +15,6 @@ use tokio::task::spawn_blocking;
 use zip::ZipArchive;
 
 use crate::cache::{Stamp, Version};
-use crate::disk::Disk;
 use crate::scan::Found;
 
 /// The most memory to reserve for a zipped file before reading it.
@@ -40,14 +39,14 @@ pub enum BeatmapSource {
 
 impl BeatmapSource {
     /// Reads nothing yet.
-    pub fn new(disk: Arc<Disk>, found: &Found) -> Self {
+    pub fn new(found: &Found) -> Self {
         let path = found.path.clone();
         match &found.info {
             Some(info) => {
                 let info = info.clone();
-                BeatmapSource::Folder(Folder { disk, path, info, stamps: Vec::new() })
+                BeatmapSource::Folder(Folder { path, info, stamps: Vec::new() })
             }
-            None => BeatmapSource::Zip(Zip { disk, path, stamp: None, archive: None }),
+            None => BeatmapSource::Zip(Zip { path, stamp: None, archive: None }),
         }
     }
 
@@ -122,7 +121,7 @@ impl BeatmapSource {
     pub async fn open(&mut self, name: &str) -> io::Result<Box<dyn BeatmapFile>> {
         match self {
             BeatmapSource::Folder(folder) => {
-                let file = folder.disk.open(&folder.path.join(name)).await?;
+                let file = tokio::fs::File::open(folder.path.join(name)).await?;
                 Ok(Box::new(file.into_std().await))
             }
             BeatmapSource::Zip(zip) => Ok(Box::new(Cursor::new(zip.read(name).await?))),
@@ -131,7 +130,7 @@ impl BeatmapSource {
 
     pub async fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
         match self {
-            BeatmapSource::Folder(folder) => folder.disk.read(&folder.path.join(name)).await,
+            BeatmapSource::Folder(folder) => tokio::fs::read(folder.path.join(name)).await,
             BeatmapSource::Zip(zip) => zip.read(name).await,
         }
     }
@@ -153,7 +152,6 @@ impl BeatmapSource {
 }
 
 pub struct Folder {
-    disk: Arc<Disk>,
     path: PathBuf,
     info: String,
     /// Those taken so far.
@@ -165,7 +163,7 @@ impl Folder {
     async fn stamps(&mut self, names: &[&str]) -> Vec<Stamp> {
         for &name in names {
             if !self.stamps.iter().any(|stamp| stamp.name == name) {
-                let version = file_version(&self.disk, &self.path.join(name)).await;
+                let version = file_version(&self.path.join(name)).await;
                 self.stamps.push(Stamp { name: name.to_owned(), version });
             }
         }
@@ -175,7 +173,6 @@ impl Folder {
 }
 
 pub struct Zip {
-    disk: Arc<Disk>,
     path: PathBuf,
     stamp: Option<Stamp>,
     /// Opened by the first use.
@@ -187,7 +184,7 @@ impl Zip {
         if let Some(stamp) = &self.stamp {
             return stamp.clone();
         }
-        let version = file_version(&self.disk, &self.path).await;
+        let version = file_version(&self.path).await;
         self.stamp.insert(Stamp { name: String::new(), version }).clone()
     }
 
@@ -195,7 +192,7 @@ impl Zip {
         if let Some(archive) = &self.archive {
             return Ok(archive.clone());
         }
-        let file = BufReader::new(self.disk.open(&self.path).await?.into_std().await);
+        let file = BufReader::new(tokio::fs::File::open(&self.path).await?.into_std().await);
         let archive = spawn_blocking(move || ZipArchive::new(file)).await??;
         let archive = Archive(Arc::new(Mutex::new(archive)));
         Ok(self.archive.insert(archive).clone())
@@ -225,9 +222,22 @@ impl Archive {
     }
 }
 
+/// Deletes a level: a file, or a folder and all that is in it. Fine if it does not exist.
+pub async fn delete(path: &Path) -> io::Result<()> {
+    let deleted = match tokio::fs::symlink_metadata(path).await {
+        Ok(metadata) if metadata.is_dir() => tokio::fs::remove_dir_all(path).await,
+        Ok(_) => tokio::fs::remove_file(path).await,
+        Err(error) => Err(error),
+    };
+    match deleted {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        deleted => deleted,
+    }
+}
+
 /// `None` if there is no such file.
-async fn file_version(disk: &Disk, path: &Path) -> Option<Version> {
-    let file = disk.look_up(path).await.ok().filter(|file| file.is_file())?;
+async fn file_version(path: &Path) -> Option<Version> {
+    let file = tokio::fs::metadata(path).await.ok().filter(|file| file.is_file())?;
     let seconds = file.mtime().wrapping_mul(1_000_000_000);
     Some(Version::File {
         size: file.size(),

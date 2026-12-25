@@ -16,8 +16,8 @@ use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
 use song_load_rs::library::Library;
+use song_load_rs::loader::LevelLoader;
 use song_load_rs::queue::{RefreshQueue, Scope};
-use song_load_rs::refresh::LevelLoader;
 
 use super::events::Events;
 use super::level::{CustomLevel, LevelFactory};
@@ -71,9 +71,6 @@ pub struct SongLoader {
     pub(super) queue: Mutex<RefreshQueue<Waiting>>,
     /// Whether to publish the packs in the next frame, because those of mods changed.
     pub(super) packs_changed: AtomicBool,
-    /// Whether the map that the game is preparing is of a custom level, whose obstacles it
-    /// must not merge. For `hooks::obstacle_merging`.
-    pub keep_obstacles: AtomicBool,
 }
 
 impl SongLoader {
@@ -120,7 +117,6 @@ impl SongLoader {
             packs: Packs::new()?,
             queue: Mutex::default(),
             packs_changed: AtomicBool::new(false),
-            keep_obstacles: AtomicBool::new(false),
         }))
     }
 

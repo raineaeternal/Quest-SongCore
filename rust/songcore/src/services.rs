@@ -27,6 +27,7 @@ pub fn install(id: &str, version: &str) {
     zenject::install(zenjector, Location::GAME_CORE, bind_game_core);
     // After the services they inject.
     install_in(zenjector, Location::APP, hooks::install_app);
+    install_in(zenjector, Location::MENU, hooks::install_menu);
     install_in(zenjector, Location::GAME_CORE, hooks::install_game_core);
 }
 
@@ -52,6 +53,7 @@ fn bind_menu(container: NonNullGc<DiContainer>) {
     zenject::bind(container, Service::DeleteLevelButton);
     zenject::bind(container, Service::RefreshSongButton);
     zenject::bind(container, Service::LevelSelect);
+    zenject::bind(container, Service::ObstacleMergingOverride);
 }
 
 /// The overrides read the level in their constructors, see `overrides`.

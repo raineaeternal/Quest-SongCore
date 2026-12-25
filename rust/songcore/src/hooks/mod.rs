@@ -89,6 +89,10 @@ pub fn install_app(container: &mut DiContainer) {
     reload_levels::install(container);
     custom_labels::install(container);
     gameplay_colors::install(container);
+}
+
+/// The hooks that inject the services of the menu.
+pub fn install_menu(container: &mut DiContainer) {
     obstacle_merging::install(container);
 }
 

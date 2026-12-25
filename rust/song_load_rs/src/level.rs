@@ -54,6 +54,7 @@ impl Level {
         cache: &Cache,
         unpack_folder: &Path,
     ) -> Result<(Self, Option<CachedLevel>)> {
+        // Read and parse the Info.dat.
         let (info_name, info_text) = source.read_info().await.context("cannot read info.dat")?;
         let info_text = String::from_utf8(info_text).context("info.dat is not UTF-8")?;
         let (info_text, parsed) = spawn_blocking(move || {
@@ -64,6 +65,7 @@ impl Level {
         let (info, details) = parsed.context("invalid info.dat")?;
         ensure!(!info.difficulties.is_empty(), "no difficulties");
 
+        // Take the stamps before reading the files, so that a change meanwhile is noticed.
         let mut names = info.files();
         names.insert(0, &info_name);
         let (stamps, missing) = source.check(&names).await?;
@@ -71,6 +73,7 @@ impl Level {
             bail!("missing level file '{name}'");
         }
 
+        // Hashing and timing read whole files, so only do it if the stamps are not cached.
         let cached = found.path.to_str().and_then(|path| cache.get(path, &stamps));
         let (known, new) = match cached {
             Some(cached) => (cached.clone(), None),

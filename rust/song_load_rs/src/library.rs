@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::level::Level;
 
-/// The levels at one moment. Never changed, only replaced by a new one, so the
+/// The levels at one moment. Immutable, only replaced by a new one, so the
 /// answers of one library always fit together. `T` is a [`Level`] and what the caller
 /// keeps with it.
 #[derive(Debug)]
@@ -34,11 +34,13 @@ impl<T: AsRef<Level>> Library<T> {
             .into_iter()
             .map(|level| (level.as_ref().as_ref().path.clone(), level))
             .collect();
+        // get all 
         let mut all: Vec<_> = by_path.values().cloned().collect();
         all.sort_by(|a, b| {
             let (a, b) = (a.as_ref().as_ref(), b.as_ref().as_ref());
             (a.wip, &a.path).cmp(&(b.wip, &b.path))
         });
+
         let by_id = all
             .iter()
             .map(|level| (level.as_ref().as_ref().id.to_ascii_lowercase(), level.clone()))

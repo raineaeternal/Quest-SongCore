@@ -286,6 +286,7 @@ pub unsafe extern "C" fn songcore_rs_level_details_of(
 ) {
     // SAFETY: the caller vouches for `key`.
     let key = unsafe { &*key };
+    // Find the level and what this difficulty says.
     let found = SongLoader::of(loader).and_then(|songs| {
         let level = songs.level_by_id(&key.level_id())?;
         let characteristic = songs.characteristics.by_characteristic(key.characteristic)?;
@@ -299,6 +300,7 @@ pub unsafe extern "C" fn songcore_rs_level_details_of(
         return visit(context, null());
     };
 
+    // C++ gets pointers into these locals, so they must live until after `visit`.
     let texts = |texts: &[String]| texts.iter().map(|text| Str::of(text)).collect::<Vec<_>>();
     let [requirements, suggestions, warnings, information] = [
         texts(&details.requirements),

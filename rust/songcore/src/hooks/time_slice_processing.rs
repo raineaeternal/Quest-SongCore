@@ -75,6 +75,7 @@ fn process(
         .filter_map(|tail| tail.slider.as_nonnull())
         .collect();
 
+    // The game reuses the lists for each slice.
     for column in &mut columns {
         column.Clear().exception_text()?;
     }
@@ -95,12 +96,14 @@ fn process(
         }
         column.Insert(index, note.into()).exception_text()?;
     }
+    // Notes in a column are stacked from the bottom before they jump.
     for column in &columns {
         for (index, mut note) in notes_in(column).enumerate() {
             note.SetBeforeJumpNoteLineLayer(line_layer(index)).exception_text()?;
         }
     }
 
+    // Sliders that start on a note start at its layer.
     for &(mut head) in &sliders {
         for &(mut note) in &notes {
             let overlaps = Processor::SliderHeadPositionOverlapsWithNote(head.into(), note.into());
@@ -117,6 +120,7 @@ fn process(
         }
     }
 
+    // Sliders that start on the tail of a burst start at its layer.
     for &(mut head) in &sliders {
         let this = head.as_gc();
         let others = sliders.iter().filter(|other| other.as_gc() != this);
@@ -132,6 +136,7 @@ fn process(
         }
     }
 
+    // Sliders that end on a note end at its layer.
     for &(mut tail) in &tails {
         for &(mut note) in &notes {
             let overlaps = Processor::SliderTailPositionOverlapsWithNote(tail.into(), note.into());

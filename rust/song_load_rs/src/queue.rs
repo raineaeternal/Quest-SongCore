@@ -7,11 +7,11 @@ use std::path::PathBuf;
 /// scan, and check whether WIP levels changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Every root. Does not check whether the other known levels changed.
+    /// Every root. Does not check whether the other known levels changed. (Short)
     New,
-    /// Every root, and whether each level changed.
+    /// Every root, and whether each level changed. (Full)
     Changed,
-    /// Only these folders, and whether each level in them changed.
+    /// Only these folders, and whether each level in them changed. (Partial)
     Folders(BTreeSet<PathBuf>),
 }
 
@@ -26,6 +26,14 @@ impl Scope {
             }
             // `New` would not check the folders.
             _ => Scope::Changed,
+        }
+    }
+    
+    pub fn folders(&self) -> Option<&BTreeSet<PathBuf>> {
+        match self {
+            Scope::New => None,
+            Scope::Changed => None,
+            Scope::Folders(btree_set) => Some(btree_set),
         }
     }
 }
