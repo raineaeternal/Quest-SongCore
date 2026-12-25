@@ -30,8 +30,12 @@ installs. A mismatch logs `Failed to install Rust hook <name>` and leaves the me
 alone, so check the log after a game update.
 
 A hook types only what it reads, plus interface parameters. Forwarded classes, strings and
-arrays are `Il2CppObject`, which the check accepts for them. quest-hook-rs cannot mark a
-hook final; a hook that must be final calls `flamingo_rs` itself.
+arrays are `Il2CppObject`, which the check accepts for them.
+
+A hook that needs state is an `#[affinity_hook]` from lapiz_rs instead, with the Zenject
+service that has the state in `#[inject]`. It works the same, but lapiz installs it when
+the container starts and removes it when that is disposed. It can also be `final`, which
+quest-hook-rs's cannot. If flamingo refuses such a hook, lapiz stops the game.
 
 ## `bs_cordl`
 
@@ -41,8 +45,7 @@ hook final; a hook that must be final calls `flamingo_rs` itself.
 game version, and Cargo fetches it.
 
 `#[hook]` uses quest-hook-rs's `flamingo` backend, so it chains with other mods' Flamingo
-hooks on the same method. PC builds use `retour`. The note spawn lines hook calls
-`flamingo_rs` itself, because it must be final.
+hooks on the same method. PC builds use `retour`.
 
 - The crate's `quest_hook` dependency must use the same URL as `rust/songcore/Cargo.toml`,
   with no `rev` in either, so that Cargo builds one copy. It also needs
@@ -57,6 +60,20 @@ BSML layout, stays a `custom-types` class in `cpp`, and Rust drives it through
 classes show lives in Rust, so their C++ is thin: read the level, call `songcore_rs_*`,
 raise the event.
 
+State belongs to a service, not to a static. C++ registers the class, and Rust declares the
+same one with `unsafe_impl_reference_type!`, so that Rust can resolve it and inject it into
+hooks. Both sides assert its size; keep the fields the same.
+
+| Class | Container | State |
+| --- | --- | --- |
+| `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh queue and main-thread executor. |
+| `OneSaberOverride`, `RotationSpawnLinesOverride` | GameCore | Plain fields, which `overrides.rs` fills in from the level being played. |
+
+These stay statics, because they are there before the App container or outlive it: the
+config, what mods register (`registry.rs`), the events mods subscribe to, and the Tokio
+runtime. `songs::current()` is a weak reference to the running loader for the C ABI, which
+has none to pass. The obstacle merging hooks also keep a flag in one, as the C++ did.
+
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
 - Store references through `utils::store`, which applies the write barrier.
@@ -69,21 +86,26 @@ raise the event.
 
 `song_load_rs` does the work and `songcore` connects it to the game.
 
-- `load::load` loads one level and blocks. What only the game can do, parsing the
-  `Info.dat` and creating the level object, goes through the `load::Game` trait.
-  `songcore/src/loader.rs` implements it with `bs_cordl`, and the tests with a fake.
+- `load::load` loads one level and blocks. It returns a `LevelData`: the `Info.dat`, the
+  files it names, its custom data and the song's length. `songcore/src/level_objects.rs` makes
+  the game's level object from that with `bs_cordl`.
 - `loader::SongLoader` has the loaded levels, and async functions to refresh and delete
-  them. It runs `load` on Tokio's blocking threads, at most 8 levels at once, and reports
+  them. It runs both steps on Tokio's blocking threads, at most 8 levels at once, and reports
   `Progress`.
-- `songcore/src/songs` runs one refresh at a time, invokes the events, and passes the
-  progress to `RuntimeSongLoader`, where `UI/ProgressBar.cpp` reads it.
+- `songcore/src/songs` runs one refresh at a time, invokes the events, counts the progress
+  for `UI/ProgressBar.cpp`, and fills and publishes the level packs.
+- Zenject runs the C++ `RuntimeSongLoader`: its constructor makes the Rust `SongLoader`,
+  which resolves the game's objects, `Initialize` starts the first refresh, and `Dispose`
+  clears the levels. The Rust loader is freed when the object is collected and no work has a
+  reference to it. The other functions of the class are for C++ that injects it, and use the
+  C ABI, as SongCore's own UI does.
 
-`songcore/src/runtime.rs` has the two places async code runs:
+Async code runs in two places:
 
-- `main()` is lapiz's `UnityExecutor`, bound into the App container. Everything that runs
-  an event goes through it. A soft restart disposes that container, which cancels its work,
-  so a refresh keeps the executor of the game it started in and stops when that is gone.
-- `spawn` uses a Tokio runtime from lapiz, whose threads are attached to il2cpp.
+- `SongLoader::main` is lapiz's `UnityExecutor`, bound into the App container. Everything
+  that runs an event goes through it. A soft restart disposes that container, which cancels
+  its work, so a refresh stops when its game is gone.
+- `runtime::spawn` uses a Tokio runtime from lapiz, whose threads are attached to il2cpp.
 
 Do not block the main thread on async work, which may need the main thread itself. Hold
 il2cpp objects across an `.await` only in a `SafePtr`.
@@ -128,9 +150,8 @@ Each header includes what it needs, so a mod can include only the headers it use
 ## Port status
 
 Everything on `main` is ported except what a C++ custom type or BSML forces to stay C++:
-the level and pack classes, their repository, the `RuntimeSongLoader` copies of the
-events, the UI views, and the hooks that hand those out (`cpp/src/Hooks`). The rest of
-the C++ is the bridge. Nothing that uses il2cpp has run on a headset yet.
+the level and pack classes, their repository, the service classes, the UI views,
+and the hooks that hand those out (`cpp/src/Hooks`). The rest of the C++ is the bridge. Nothing that uses il2cpp has run on a headset yet.
 
 ## Building and checking
 

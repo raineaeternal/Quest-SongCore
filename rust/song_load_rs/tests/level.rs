@@ -8,7 +8,7 @@ use sha1::{Digest, Sha1};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::{MemCache, get_metadata, update_metadata};
 use song_load_rs::hash::{DifficultyFiles, hash_v2, hash_v4};
-use song_load_rs::level::{DifficultyList, LevelFiles, set_length};
+use song_load_rs::level::{DifficultyList, LevelFiles};
 use tempfile::{TempDir, tempdir};
 
 /// A level folder of files whose content is their own name, so that a hash
@@ -111,16 +111,6 @@ fn hash_is_cached_until_files_change() {
     assert_eq!(hash(Some("audio")), v2);
     fs::write(temp.path().join("a"), "changed").unwrap();
     assert_ne!(hash(None), v2);
-}
-
-#[test]
-fn length_from_the_map_is_remembered() {
-    let (_temp, source) = level(&["song"]);
-    let cache = RwLock::new(MemCache::default());
-    let files = files(&source, None, &[]);
-    assert_eq!(files.length(&cache), None);
-    set_length(&cache, &source, 12.5);
-    assert_eq!(files.length(&cache), Some(12.5));
 }
 
 #[test]

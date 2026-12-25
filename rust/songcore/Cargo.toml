@@ -22,7 +22,6 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "flamingo",
     "retour",
 ] }
-flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
 # `tokio` builds the background runtime with its threads attached to il2cpp.
 lapiz_rs = { git = "https://github.com/bsq-ports/lapiz_rs.git", features = ["tokio"] }
 tokio = { version = "1", default-features = false, features = ["rt"] }
@@ -111,7 +110,9 @@ features = [
     "StandardLevelDetailView",
     "StandardLevelInfoSaveData",
     "System+Collections+Generic+List_1",
+    "System+DateTime",
     "System+Threading+CancellationToken",
+    "System+Threading+CancellationTokenSource",
     "System+Threading+Tasks+TaskCompletionSource_1",
     "System+Threading+Tasks+Task_1",
     "System+Type",
@@ -124,6 +125,7 @@ features = [
     "UnityEngine+HideFlags",
     "UnityEngine+Mathf",
     "UnityEngine+MonoBehaviour",
+    "UnityEngine+Random",
     "UnityEngine+ScriptableObject",
     "UnityEngine+Sprite",
     "UnityEngine+TextureWrapMode",

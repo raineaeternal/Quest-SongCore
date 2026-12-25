@@ -11,15 +11,11 @@
 #include "bsml/BSML.hpp"
 #include "bsml/BSML/Components/ButtonIconImage.hpp"
 
-#include <chrono>
-#include <future>
-
 DEFINE_TYPE(SongCore::UI, DeleteLevelButton);
 
 namespace SongCore::UI {
-    void DeleteLevelButton::ctor(SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* standardLevelDetailViewController, LevelSelect* levelSelect, IconCache* iconCache, ProgressBar* progressBar) {
+    void DeleteLevelButton::ctor(GlobalNamespace::StandardLevelDetailViewController* standardLevelDetailViewController, LevelSelect* levelSelect, IconCache* iconCache, ProgressBar* progressBar) {
         INVOKE_CTOR();
-        _runtimeSongLoader = runtimeSongLoader;
         _levelDetailViewController = standardLevelDetailViewController;
         _levelSelect = levelSelect;
         _iconCache = iconCache;
@@ -52,13 +48,15 @@ namespace SongCore::UI {
 
     void DeleteLevelButton::Dispose() {
         _levelSelect->LevelWasSelected -= {&DeleteLevelButton::LevelWasSelected, this};
+        if (_songDelete) songcore_completion_free(_songDelete);
+        _songDelete = nullptr;
     }
 
     void DeleteLevelButton::Tick() {
-        using namespace std::chrono_literals;
-        if (_songDeleteFuture.valid() && _songDeleteFuture.wait_for(0ns) == std::future_status::ready) {
-            _songDeleteFuture = std::future<void>();
-            _runtimeSongLoader->RefreshSongs();
+        if (_songDelete && songcore_completion_is_done(_songDelete)) {
+            songcore_completion_free(_songDelete);
+            _songDelete = nullptr;
+            songcore_completion_free(songcore_refresh_songs(false));
         }
     }
 
@@ -70,13 +68,14 @@ namespace SongCore::UI {
         // can't delete a level that isn't custom
         if (!_lastSelectedCustomLevel) return;
         // we're still waiting for a delete to finish up
-        if (_songDeleteFuture.valid()) return;
+        if (_songDelete) return;
         _levelText->text = _lastSelectedCustomLevel->songName;
         _deleteModal->Show();
     }
 
     void DeleteLevelButton::CommitDelete() {
-        _songDeleteFuture = _runtimeSongLoader->DeleteSong(_lastSelectedCustomLevel);
+        if (!_lastSelectedCustomLevel || _songDelete) return;
+        _songDelete = songcore_delete_song(_lastSelectedCustomLevel->customLevelPath);
         _deleteModal->Hide();
         _progressBar->ShowMessage("Deleting level!", 5);
     }

@@ -117,15 +117,6 @@ impl LevelFiles<'_> {
     }
 }
 
-/// Remembers a length. Only for the deprecated C++ `LevelLoader`.
-pub fn set_length<C: SongCache + ?Sized>(cache: &RwLock<C>, level: &BeatmapSource, duration: f32) {
-    if let Some(entry) = get_metadata(cache, level) {
-        update_metadata(cache, level, entry.fingerprint, |entry| {
-            entry.song_length = Some(duration);
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

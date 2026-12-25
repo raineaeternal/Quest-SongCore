@@ -7,17 +7,17 @@
 
 use bs_cordl::GlobalNamespace::ColorScheme;
 use bs_cordl::UnityEngine::Color;
+use lapiz_rs::affinity_hook;
+use lapiz_rs::zenject::DiContainer;
 use log::warn;
-use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRef, Gc, Il2CppObject, Il2CppString};
 
-use crate::characteristics;
 use crate::config::CONFIG;
-use crate::songs;
+use crate::songs::{self, RuntimeSongLoader};
 use crate::types::BeatmapKey;
 
-pub fn install() {
-    install!(gameplay_core_scene_setup_data_ctor,);
+pub fn install(container: &mut DiContainer) {
+    install_in!(container, gameplay_core_scene_setup_data_ctor,);
 }
 
 /// The game's `Color` from a parsed one.
@@ -36,7 +36,11 @@ fn is_clear(color: &Color) -> bool {
 
 /// The base scheme with the map's colors merged in, or `base` itself when every
 /// color override is off or the map has none.
-fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorScheme> {
+fn override_color_scheme(
+    loader: Gc<RuntimeSongLoader>,
+    base: Gc<ColorScheme>,
+    key: &BeatmapKey,
+) -> Gc<ColorScheme> {
     let (obstacles_on, environment_on, notes_on) = {
         let config = CONFIG.read().expect("the config lock is never poisoned");
         (
@@ -48,11 +52,14 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
     if !obstacles_on && !environment_on && !notes_on {
         return base;
     }
-    let Some((_, custom)) = songs::by_id(&key.level_id()) else {
+    let Some(songs) = songs::of(loader) else {
         return base;
     };
-    let Some(info) = characteristics::by_characteristic(key.characteristic) else {
-        warn!("Characteristics are uninitialized, cannot get override color scheme");
+    let Some((_, custom)) = songs.by_id(&key.level_id()) else {
+        return base;
+    };
+    let Some(info) = songs.characteristics.by_characteristic(key.characteristic) else {
+        warn!("Unknown characteristic, cannot get override color scheme");
         return base;
     };
     let Some(colors) = custom
@@ -131,7 +138,8 @@ fn override_color_scheme(base: Gc<ColorScheme>, key: &BeatmapKey) -> Gc<ColorSch
     .unwrap_or(base)
 }
 
-#[hook("", "GameplayCoreSceneSetupData", ".ctor")]
+#[affinity_hook("", "GameplayCoreSceneSetupData", ".ctor")]
+#[inject(RuntimeSongLoader)]
 #[allow(clippy::too_many_arguments)]
 fn gameplay_core_scene_setup_data_ctor(
     this: &mut Il2CppObject,
@@ -153,7 +161,8 @@ fn gameplay_core_scene_setup_data_ctor(
     beatmap_levels_model: Gc<Il2CppObject>,
     beatmap_level_data: Gc<Il2CppObject>,
 ) {
-    let color_scheme = override_color_scheme(color_scheme, &beatmap_key);
+    let loader = gameplay_core_scene_setup_data_ctor.injected();
+    let color_scheme = override_color_scheme(loader, color_scheme, &beatmap_key);
     gameplay_core_scene_setup_data_ctor.original(
         this,
         beatmap_key,

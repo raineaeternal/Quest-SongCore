@@ -2,13 +2,17 @@
 
 #include "custom-types/macros.hpp"
 #include "System/Object.hpp"
-#include "Zenject/IInitializable.hpp"
-#include "System/IDisposable.hpp"
 #include "Zenject/DiContainer.hpp"
 
-DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::Overrides, OneSaberOverride, System::Object, System::IDisposable*) {
-    // container is kept for GameplayCoreSceneSetupData, which is genuinely optional (TryResolve) depending
+// Whether the level being played forces a saber count. Rust fills this in, and
+// injects it into its hook. Rust declares the same class, so keep the fields the
+// same as in rust/songcore/src/overrides.rs.
+DECLARE_CLASS_CODEGEN(SongCore::Overrides, OneSaberOverride, System::Object) {
     DECLARE_CTOR(ctor, Zenject::DiContainer* container);
 
-    DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &System::IDisposable::Dispose);
+    public:
+        bool active;
+        bool oneSaber;
 };
+
+static_assert(sizeof(SongCore::Overrides::OneSaberOverride) == 24);

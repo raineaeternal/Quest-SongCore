@@ -8,6 +8,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use bs_cordl::System::Threading::Tasks::Task_1;
+use lapiz_rs::zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Argument, Gc, Il2CppString, Returned, Type};
 
@@ -23,6 +24,17 @@ macro_rules! install {
                 "Failed to install Rust hook {}: {error}",
                 stringify!($hook)
             ),
+        }
+    )*};
+}
+
+/// Binds each named affinity hook into `$container`, logging what fails. Zenject
+/// installs them before the scene's first `Start`, and uninstalls them when it
+/// disposes the container.
+macro_rules! install_in {
+    ($container:expr, $($hook:ident),* $(,)?) => {$(
+        if let Err(error) = $hook.install($container) {
+            ::log::error!("Failed to bind Rust hook {}: {error}", stringify!($hook));
         }
     )*};
 }
@@ -76,9 +88,11 @@ mod movement;
 mod note_spawn_lines;
 mod obstacle_merging;
 mod one_saber;
+mod reload_levels;
 mod telemetry;
 mod time_slice_processing;
 
+/// The hooks without state, for as long as the game's process runs.
 pub fn install() {
     telemetry::install();
     characteristics::install();
@@ -86,20 +100,29 @@ pub fn install() {
     level_bar::install();
     level_packs::install();
     legacy_bpm_events::install();
-    one_saber::install();
     movement::install();
-    note_spawn_lines::install();
     custom_levels_tab::install();
     entitlements::install();
     file_urls::install();
-    level_lookup::install();
     level_filtering::install();
     level_list_cells::install();
     leaderboards::install();
     environment_names::install();
     beatmap_version::install();
     gameplay_installer::install();
-    custom_labels::install();
-    gameplay_colors::install();
     time_slice_processing::install();
+}
+
+/// The hooks that inject the `RuntimeSongLoader`.
+pub fn install_app(container: &mut DiContainer) {
+    level_lookup::install(container);
+    reload_levels::install(container);
+    custom_labels::install(container);
+    gameplay_colors::install(container);
+}
+
+/// The hooks that inject the `overrides` of the level being played.
+pub fn install_game_core(container: &mut DiContainer) {
+    one_saber::install(container);
+    note_spawn_lines::install(container);
 }

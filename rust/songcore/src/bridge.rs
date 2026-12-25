@@ -2,8 +2,6 @@
 //! in sync.
 
 use std::ffi::c_char;
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
 
 use bs_cordl::BeatmapLevelSaveDataVersion4::BeatmapLevelSaveData;
 use bs_cordl::GlobalNamespace::{
@@ -13,8 +11,7 @@ use bs_cordl::GlobalNamespace::{
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
-use crate::loader::BasicData;
-use crate::songs::RuntimeSongLoader;
+use crate::level_objects::BasicData;
 
 /// `sc_level_args`: what a `CustomBeatmapLevel` is made of.
 #[repr(C)]
@@ -41,28 +38,6 @@ pub struct LevelArgs {
     pub basic_data: Gc<BasicData>,
 }
 
-/// `sc_song`: a loaded level. Only valid while its path and level are.
-#[repr(C)]
-pub struct CSong {
-    path: *const u8,
-    path_length: usize,
-    wip: bool,
-    /// A `CustomBeatmapLevel`.
-    level: Gc<BeatmapLevel>,
-}
-
-impl CSong {
-    pub fn new(path: &Path, wip: bool, level: Gc<BeatmapLevel>) -> Self {
-        let path = path.as_os_str().as_bytes();
-        CSong {
-            path: path.as_ptr(),
-            path_length: path.len(),
-            wip,
-            level,
-        }
-    }
-}
-
 unsafe extern "C" {
     // These return null after logging an error.
     pub fn sc_custom_save_data_v3(
@@ -81,30 +56,27 @@ unsafe extern "C" {
     // `hooks` yet.
     pub fn sc_install();
 
-    // What `owner`, a `RuntimeSongLoader`, has to do at each step. Those marked
-    // "main thread" run events, and must be called there.
-    /// Main thread.
-    pub fn sc_songs_will_refresh(owner: Gc<RuntimeSongLoader>);
-    pub fn sc_songs_found(owner: Gc<RuntimeSongLoader>, loaded: usize, total: usize);
-    pub fn sc_song_loaded(owner: Gc<RuntimeSongLoader>);
-    /// Every level is loaded: fills the level packs. `songs` has the WIP ones
-    /// last. Slow with many levels, so not for the main thread.
-    pub fn sc_songs_loaded(owner: Gc<RuntimeSongLoader>, songs: *const CSong, count: usize);
-    /// The refresh is done: gives the game the packs. Main thread.
-    pub fn sc_songs_publish(owner: Gc<RuntimeSongLoader>);
-    /// Main thread, as is the next.
-    pub fn sc_song_will_be_deleted(owner: Gc<RuntimeSongLoader>, song: *const CSong);
-    pub fn sc_song_deleted(owner: Gc<RuntimeSongLoader>, song: *const CSong);
-
-    // The loader's packs and repository, and what it is doing.
-    /// Main thread.
-    pub fn sc_refresh_level_packs(owner: Gc<RuntimeSongLoader>);
-    pub fn sc_custom_level_pack(owner: Gc<RuntimeSongLoader>) -> Gc<BeatmapLevelPack>;
-    pub fn sc_custom_wip_level_pack(owner: Gc<RuntimeSongLoader>) -> Gc<BeatmapLevelPack>;
-    pub fn sc_repository(owner: Gc<RuntimeSongLoader>) -> Gc<BeatmapLevelsRepository>;
-    pub fn sc_are_songs_refreshing(owner: Gc<RuntimeSongLoader>) -> bool;
-    pub fn sc_are_songs_loaded(owner: Gc<RuntimeSongLoader>) -> bool;
-    pub fn sc_load_progress(owner: Gc<RuntimeSongLoader>) -> f32;
+    // The level packs and their repositories. Main thread.
+    /// A `CustomLevelPack` without levels. Null after logging an error.
+    pub fn sc_new_level_pack(
+        id: Gc<Il2CppString>,
+        name: Gc<Il2CppString>,
+        cover: Gc<Sprite>,
+    ) -> Gc<BeatmapLevelPack>;
+    /// An empty `CustomBeatmapLevelsRepository`. Null after logging an error.
+    pub fn sc_new_repository() -> Gc<BeatmapLevelsRepository>;
+    // These need a `CustomBeatmapLevelsRepository`, which the game's own is too.
+    // The game sees added and removed packs after `sc_repository_update`.
+    pub fn sc_repository_add(
+        repository: Gc<BeatmapLevelsRepository>,
+        pack: Gc<BeatmapLevelPack>,
+    );
+    pub fn sc_repository_remove(
+        repository: Gc<BeatmapLevelsRepository>,
+        pack: Gc<BeatmapLevelPack>,
+    );
+    pub fn sc_repository_clear(repository: Gc<BeatmapLevelsRepository>);
+    pub fn sc_repository_update(repository: Gc<BeatmapLevelsRepository>);
 
     /// `BSML::Lite::ArrayToSprite`. Null on failure, which only a broken BSML
     /// does.

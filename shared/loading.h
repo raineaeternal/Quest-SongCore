@@ -21,6 +21,7 @@ songcore_completion* songcore_delete_level(songcore_level const* level);
 // These run on the main thread.
 uint64_t songcore_on_songs_will_refresh(void (*callback)(void* user), void* user);
 bool songcore_off_songs_will_refresh(uint64_t subscription);
+// After the level packs are refreshed, so the game has the levels too.
 uint64_t songcore_on_songs_loaded(songcore_visit_levels callback, void* user);
 bool songcore_off_songs_loaded(uint64_t subscription);
 uint64_t songcore_on_custom_level_packs_will_refresh(

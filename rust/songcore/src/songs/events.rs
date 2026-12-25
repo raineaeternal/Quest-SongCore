@@ -6,25 +6,17 @@ use quest_hook::libil2cpp::Gc;
 use super::Located;
 use crate::event::Event;
 
-/// The C++ `CustomBeatmapLevelsRepository`, passed to the pack events as the
-/// C++ API passed its own copies. Only C++ runs the refresh, so only C++
-/// supplies it.
+/// The `CustomBeatmapLevelsRepository` in [`super::Packs`], where mods add their
+/// packs.
 #[derive(Clone, Copy)]
 pub struct Repository(pub Gc<BeatmapLevelsRepository>);
 
+// These run on the main thread.
+
 pub static SONGS_WILL_REFRESH: Event<()> = Event::new();
+/// After the level packs are refreshed, so the game already has the levels.
 pub static SONGS_LOADED: Event<Vec<Located>> = Event::new();
 pub static CUSTOM_LEVEL_PACKS_WILL_REFRESH: Event<Repository> = Event::new();
 pub static CUSTOM_LEVEL_PACKS_REFRESHED: Event<Repository> = Event::new();
 pub static SONG_WILL_BE_DELETED: Event<Located> = Event::new();
 pub static SONG_DELETED: Event<()> = Event::new();
-
-/// What `RuntimeSongLoader::RefreshLevelPacks` reports at its two steps. It runs
-/// on the main thread, and so do these.
-pub fn packs_will_refresh(repository: Repository) {
-    CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&repository);
-}
-
-pub fn packs_refreshed(repository: Repository) {
-    CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&repository);
-}

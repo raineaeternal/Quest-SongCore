@@ -3,9 +3,9 @@
 //! lapiz_rs hands over the `DiContainer` of each scene, and `bind` binds into
 //! it by `System.Type`.
 //!
-//! TODO: port the service classes to Rust. Blocked: lapiz_rs installs and
-//! hooks, but neither it nor quest-hook can declare a managed class, so they
-//! stay C++ custom types, which `bind` looks up by name.
+//! The services are C++ custom types, which `bind` looks up by name. Those with
+//! state in Rust are mirrored there, like `songs::RuntimeSongLoader`, so that
+//! Rust can resolve them and inject them into affinity hooks.
 
 use std::ptr::NonNull;
 
@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::Zenjector;
 use log::error;
-use quest_hook::libil2cpp::{Gc, Il2CppClass, NonNullGc};
+use quest_hook::libil2cpp::{Gc, Il2CppClass, NonNullGc, RefType};
 
 use crate::utils::ExceptionText;
 
@@ -25,7 +25,6 @@ pub type Container = NonNullGc<DiContainer>;
 /// The SongCore classes Zenject constructs.
 #[derive(Clone, Copy, Debug)]
 pub enum Service {
-    LevelLoader,
     RuntimeSongLoader,
     IconCache,
     NavigationControllerUpdater,
@@ -45,7 +44,6 @@ impl Service {
     /// gives it. custom-types keeps the C++ spelling of the namespace.
     fn class_name(self) -> (&'static str, &'static str) {
         match self {
-            Service::LevelLoader => ("SongCore::SongLoader", "LevelLoader"),
             Service::RuntimeSongLoader => ("SongCore::SongLoader", "RuntimeSongLoader"),
             Service::IconCache => ("SongCore::UI", "IconCache"),
             Service::NavigationControllerUpdater => {
@@ -86,14 +84,45 @@ pub fn bind(container: Container, service: Service) {
     }
 }
 
+/// `container.Resolve<T>()`.
+pub fn resolve<T: RefType>(mut container: Container) -> Result<NonNullGc<T>> {
+    let object = container
+        .Resolve_Type3(type_object(T::class())?)
+        .exception_text()?;
+    object
+        .cast::<T>()?
+        .as_nonnull()
+        .with_context(|| format!("{} is null", T::CLASS_NAME))
+}
+
+/// `container.TryResolve<T>()`, null without a binding.
+pub fn try_resolve<T: RefType>(mut container: Container) -> Result<Gc<T>> {
+    let object = container
+        .TryResolve_Type1(type_object(T::class())?)
+        .exception_text()?;
+    if object.is_null() {
+        return Ok(Gc::null());
+    }
+    Ok(object.cast::<T>()?)
+}
+
+/// The same container, as lapiz_rs declares it.
+pub fn to_lapiz(container: Container) -> &'static mut lapiz_rs::zenject::DiContainer {
+    // SAFETY: both name `Zenject.DiContainer`, which the caller keeps alive.
+    unsafe { NonNull::from(container).cast().as_mut() }
+}
+
+fn type_object(class: &Il2CppClass) -> Result<Gc<bs_cordl::System::Type>> {
+    Ok(Gc::new(class.ty().reflection_object()).cast()?)
+}
+
 fn try_bind(mut container: Container, service: Service) -> Result<()> {
     let (namespace, name) = service.class_name();
     let class = Il2CppClass::find(namespace, name)
         .with_context(|| format!("{namespace}.{name} is not registered"))?;
-    let ty: Gc<bs_cordl::System::Type> = Gc::new(class.ty().reflection_object()).cast()?;
 
     container
-        .BindInterfacesAndSelfTo_Type1(ty)
+        .BindInterfacesAndSelfTo_Type1(type_object(class)?)
         .exception_text()?
         .AsSingle()
         .exception_text()?

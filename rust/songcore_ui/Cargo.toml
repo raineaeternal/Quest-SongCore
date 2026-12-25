@@ -32,16 +32,14 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
 # Only for its types. build.rs links the modloader.
 scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
 
-# The classes the C ABI hands out. Everything else lives in songcore.
+# The classes the C ABI hands out, and what C++ passes Rust. Everything else
+# lives in songcore.
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
 tag = "v4700.3.0"
 features = [
-    "AppStaticSettingsSO",
-    "BeatmapCharacteristicCollection",
     "BeatmapLevel",
     "BeatmapLevelPack",
     "BeatmapLevelsRepository",
-    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
-    "StandardLevelInfoSaveData",
+    "Zenject+DiContainer",
 ]

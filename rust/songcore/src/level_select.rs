@@ -9,7 +9,6 @@ use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack};
 use quest_hook::libil2cpp::{Gc, NonNullGc};
 use song_load_rs::library;
 
-use crate::characteristics;
 use crate::event::Event;
 use crate::songs::{self, Level};
 use crate::types::BeatmapKey;
@@ -63,13 +62,13 @@ pub unsafe fn select(
         custom_level: None,
         characteristic_name: None,
     };
-    if is_custom {
+    if is_custom && let Some(songs) = songs::current() {
         selected.is_wip = level_id.ends_with(" WIP");
         selected.hash = library::hash_from_level_id(&level_id).to_owned();
-        selected.custom_level = songs::by_id(&level_id);
+        selected.custom_level = songs.by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.
-        if let Some(name) = characteristics::by_characteristic(key.characteristic)
+        if let Some(name) = songs.characteristics.by_characteristic(key.characteristic)
             .map(|info| info.serialized_name)
             && selected
                 .custom_level

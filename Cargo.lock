@@ -939,7 +939,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bs_cordl",
- "flamingo_rs",
  "lapiz_rs",
  "log",
  "paper2_log",

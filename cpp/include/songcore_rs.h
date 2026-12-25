@@ -1,7 +1,8 @@
 #pragma once
 
-// The Rust functions C++ calls. Keep in sync with rust/songcore/src/ffi.rs.
-// Mods use SongCore's public C ABI in shared/songcore.h, not these.
+// The Rust functions C++ calls. Keep in sync with rust/songcore_ui/src/ffi.rs.
+// Mods use SongCore's public C ABI in shared/songcore.h, not these. C++ here uses
+// it too, for all it has.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,24 +14,17 @@
 // already includes the real headers for what it passes, so these only declare.
 
 namespace GlobalNamespace {
-class AppStaticSettingsSO;
-class AudioClipAsyncLoader;
-class BeatmapCharacteristicCollection;
 class BeatmapLevel;
 class BeatmapLevelPack;
-class EnvironmentsListModel;
-class SpriteAsyncLoader;
 }
 
-namespace SongCore::CustomJSONData {
-class CustomBeatmapLevelSaveDataV4;
-class CustomLevelInfoSaveDataV2;
+namespace Zenject {
+class DiContainer;
 }
 
-namespace SongCore::SongLoader {
-class CustomBeatmapLevel;
-class CustomBeatmapLevelsRepository;
-class RuntimeSongLoader;
+namespace SongCore::Overrides {
+class OneSaberOverride;
+class RotationSpawnLinesOverride;
 }
 
 extern "C" {
@@ -44,15 +38,6 @@ typedef enum {
 } songcore_rs_setting;
 bool songcore_rs_setting_get(songcore_rs_setting setting);
 void songcore_rs_setting_set(songcore_rs_setting setting, bool value);
-
-// The folders levels are loaded from, either the WIP ones or the others. `sink`
-// is called for each, and must not change the settings.
-typedef void (*songcore_rs_path_sink)(void* context, char const* path);
-void songcore_rs_level_paths_get(bool wip, songcore_rs_path_sink sink, void* context);
-// The one where new levels go. Calls `sink` once.
-void songcore_rs_level_path_preferred(bool wip, songcore_rs_path_sink sink, void* context);
-void songcore_rs_level_path_add(char const* path, bool wip);
-void songcore_rs_level_path_remove(char const* path, bool wip);
 
 // What the mods support. Case and whitespace are ignored. Text is not
 // NUL-terminated. Mods register through the C ABI; these are for checking.
@@ -71,59 +56,24 @@ void songcore_rs_play_button_disabling_mods(songcore_rs_disabling_mods_sink sink
 uint64_t songcore_rs_on_play_button_disabling_mods_changed(songcore_rs_disabling_mods_sink callback, void* context);
 bool songcore_rs_off_play_button_disabling_mods_changed(uint64_t subscription);
 
-// What the level being played forces on the gameplay scene. Rust owns this
-// state; the C++ Zenject bindings in cpp/src/Overrides push what the level's
-// save data says once as the scene is set up, and the Rust hooks read it.
-// `active` is false when no level overrides the saber count. The lines always
-// show for a level that is not custom, as in the base game.
-void songcore_rs_one_saber_override(bool active, bool one_saber);
-void songcore_rs_note_spawn_lines(bool level_is_custom, bool show_lines);
+// The state of the services that are custom types here. Rust mirrors the classes,
+// so that it can resolve them and inject them into its hooks.
 
-// The game objects level loading needs, none of them null.
-struct songcore_rs_loader {
-    GlobalNamespace::SpriteAsyncLoader* sprites;
-    GlobalNamespace::AudioClipAsyncLoader* clips;
-    GlobalNamespace::EnvironmentsListModel* environments;
-};
+// The loader of a RuntimeSongLoader, from the App container. Null after logging
+// an error. Free it once, when the object is collected.
+typedef struct songcore_rs_song_loader songcore_rs_song_loader;
+songcore_rs_song_loader const* songcore_rs_song_loader_new(Zenject::DiContainer* container);
+void songcore_rs_song_loader_start(songcore_rs_song_loader const* loader);
+void songcore_rs_song_loader_stop(songcore_rs_song_loader const* loader);
+void songcore_rs_song_loader_free(songcore_rs_song_loader const* loader);
 
-// All of these return null after logging why. `folder` is the level's folder,
-// and `level` is a folder or a zip. A zipped level's customLevelPath is its
-// temporary unpacked folder.
-SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* songcore_rs_save_data_v3(char const* folder);
-SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* songcore_rs_save_data_v4(char const* folder);
-SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level(songcore_rs_loader const* loader, char const* level, bool wip);
-SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level_v3(songcore_rs_loader const* loader, char const* folder, bool wip, SongCore::CustomJSONData::CustomLevelInfoSaveDataV2* save_data);
-SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level_v4(songcore_rs_loader const* loader, char const* folder, bool wip, SongCore::CustomJSONData::CustomBeatmapLevelSaveDataV4* save_data);
+// These set the fields from the level that the GameCore container is for.
+void songcore_rs_one_saber_override_init(SongCore::Overrides::OneSaberOverride* self, Zenject::DiContainer* container);
+void songcore_rs_rotation_spawn_lines_override_init(SongCore::Overrides::RotationSpawnLinesOverride* self, Zenject::DiContainer* container);
 
-// The loaded levels. `done` is called once with `context`, from another thread.
-typedef void (*songcore_rs_done)(void* context);
-// Loads new levels, or all of them again if `full`. Runs after a refresh that is
-// already running, together with others requested meanwhile. `owner` must keep
-// what is in `loader` alive. Rust runs the public song events around the work.
-void songcore_rs_songs_refresh(SongCore::SongLoader::RuntimeSongLoader* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
-// Deletes the level loaded from `path`, or whose folder it is, and its files.
-void songcore_rs_song_delete(SongCore::SongLoader::RuntimeSongLoader* owner, char const* path, songcore_rs_done done, void* context);
-// Forgets every level, without deleting any files.
-void songcore_rs_songs_clear(void);
-// Passes every level to `sink`, with the WIP ones last.
-typedef void (*songcore_rs_song_sink)(void* context, SongCore::SongLoader::CustomBeatmapLevel* level, bool wip);
-void songcore_rs_songs_get(songcore_rs_song_sink sink, void* context);
-// These return null if there is no such level. Case is ignored in IDs and hashes.
-SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_song_by_path(char const* path);
-SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_song_by_id(char const* id, size_t length);
-SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_song_by_hash(char const* hash, size_t length);
+// How many levels the refresh has tried, and how many there are.
+void songcore_rs_song_counts(size_t* tried, size_t* total);
 
-// Rust owns the characteristics (rust/songcore/src/characteristics.rs). The
-// C++ LevelLoader hands it the game's objects once Zenject has them.
-void songcore_rs_characteristics_init(GlobalNamespace::BeatmapCharacteristicCollection* collection, GlobalNamespace::AppStaticSettingsSO* appStaticSettings);
-// The characteristic of this serialized name, custom ones included. False
-// when unknown. Only for the frozen LevelLoader paths.
-typedef struct {
-    int32_t sorting_order;
-    bool contains_rotation_events;
-    char serialized_name[128]; // NUL-terminated, empty when the name did not fit
-} songcore_rs_characteristic_info;
-bool songcore_rs_characteristic_by_serialized_name(char const* name, size_t length, songcore_rs_characteristic_info* out);
 // Copies the serialized name of the characteristic with this value, custom
 // ones included, as NUL-terminated UTF-8. False when unknown or too small.
 bool songcore_rs_characteristic_name(int32_t characteristic, char* out, size_t out_length);
@@ -138,45 +88,5 @@ struct songcore_rs_beatmap_key {
     int32_t gameplay_type;
 };
 void songcore_rs_level_selected(GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
-
-// What the C++ RuntimeSongLoader::RefreshLevelPacks reports at its two steps,
-// so Rust can run the public pack events.
-void songcore_rs_packs_will_refresh(SongCore::SongLoader::CustomBeatmapLevelsRepository* repository);
-void songcore_rs_packs_refreshed(SongCore::SongLoader::CustomBeatmapLevelsRepository* repository);
-
-// The rest is only for the deprecated LevelLoader functions, and goes when they do.
-
-// Passes a UTF-8 file to `sink` as UTF-16. Returns false if it cannot be read.
-typedef void (*songcore_rs_text_sink)(void* context, char16_t const* text, size_t length);
-bool songcore_rs_read_text(char const* file, songcore_rs_text_sink sink, void* context);
-// The same for a level folder's info.dat.
-bool songcore_rs_read_info(char const* folder, songcore_rs_text_sink sink, void* context);
-
-typedef struct {
-    char const* beatmap;
-    char const* lightshow; // empty or null if there is none
-} songcore_rs_difficulty_files;
-
-// The files info.dat names, relative to `folder`.
-typedef struct {
-    char const* folder;
-    char const* song;
-    char const* cover;
-    char const* audio_data; // null before V4
-    songcore_rs_difficulty_files const* difficulties;
-    size_t difficulty_count;
-} songcore_rs_level_files;
-
-// Whether every file exists.
-bool songcore_rs_level_verify(songcore_rs_level_files const* files);
-// `out` receives 40 uppercase hex characters and a null terminator.
-bool songcore_rs_level_hash(songcore_rs_level_files const* files, char* out);
-// Returns false if the audio file does not say. The deprecated LevelLoader then
-// passes its own guess to songcore_rs_level_set_length.
-bool songcore_rs_level_length(songcore_rs_level_files const* files, float* seconds);
-void songcore_rs_level_set_length(char const* folder, float seconds);
-
-// Whether an info.dat version predates separate color override flags.
-bool songcore_rs_has_legacy_color_overrides(char const* version);
 
 }

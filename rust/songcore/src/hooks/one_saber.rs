@@ -1,20 +1,23 @@
 //! Applies a map's one saber override before the sabers are set up. The
-//! level's request itself lives in `crate::overrides`.
+//! level's request itself is in the injected `OneSaberOverride`.
 
 use bs_cordl::GlobalNamespace::{SaberManager, SaberManager_InitData};
+use lapiz_rs::affinity_hook;
+use lapiz_rs::zenject::DiContainer;
 use log::error;
-use quest_hook::hook;
 use quest_hook::libil2cpp::write_barrier;
 
-use crate::overrides;
+use crate::overrides::OneSaberOverride;
 
-pub fn install() {
-    install!(saber_manager_start,);
+pub fn install(container: &mut DiContainer) {
+    install_in!(container, saber_manager_start,);
 }
 
-#[hook("", "SaberManager", "Start")]
+#[affinity_hook("", "SaberManager", "Start")]
+#[inject(OneSaberOverride)]
 fn saber_manager_start(this: &mut SaberManager) {
-    if let Some(one_saber) = overrides::one_saber()
+    let level = saber_manager_start.injected();
+    if let Some(one_saber) = level.as_ref().and_then(OneSaberOverride::one_saber)
         && let Some(current) = this._initData.as_ref()
     {
         let saber_type = current.oneSaberType;

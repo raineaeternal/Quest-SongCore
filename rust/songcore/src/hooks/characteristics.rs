@@ -26,8 +26,8 @@ pub fn install() {
 // The game keeps characteristics as enum values in memory but writes their
 // names to PlayerData.dat, mapping every value it does not know to Standard.
 // That would merge custom scores into Standard scores on the next load. The
-// registry is used, not the `characteristics` service, because player data can
-// load before the scene's LevelLoader has initialized the service.
+// registry is used, not the loader's `Characteristics`, because player data can
+// load before there is a loader.
 #[hook("", "BeatmapCharacteristicExtensions", "SerializedName")]
 fn characteristic_serialized_name(characteristic: Characteristic) -> Gc<Il2CppString> {
     match registry::registered_characteristic(characteristic) {

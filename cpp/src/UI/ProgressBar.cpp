@@ -1,6 +1,7 @@
 #include "UI/ProgressBar.hpp"
-#include "SongLoader/CustomBeatmapLevel.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
+#include "Utils/Guard.hpp"
+#include "songcore.h"
+#include "songcore_rs.h"
 #include "bsml/BSML-Lite.hpp"
 #include "UnityEngine/Texture2D.hpp"
 #include "logging.hpp"
@@ -43,8 +44,7 @@ namespace SongCore::UI {
         }
     }
 
-    void ProgressBar::ctor(SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::GameScenesManager* gameScenesManager) {
-        _runtimeSongLoader = runtimeSongLoader;
+    void ProgressBar::ctor(GlobalNamespace::GameScenesManager* gameScenesManager) {
         _gameScenesManager = gameScenesManager;
 
         _pos = UnityEngine::Vector3(0, 0.05f, 3);
@@ -80,8 +80,13 @@ namespace SongCore::UI {
         );
         _gameScenesManager->add_transitionDidStartEvent(_transitionAction);
 
-        _runtimeSongLoader->SongsWillRefresh += {&ProgressBar::RuntimeSongLoaderOnSongRefresh, this};
-        _runtimeSongLoader->SongsLoaded += {&ProgressBar::RuntimeSongLoaderOnSongLoaded, this};
+        // Rust runs these, so nothing may be thrown out of them.
+        _songsWillRefreshSubscription = songcore_on_songs_will_refresh([](void* self) {
+            Guard("Updating the progress bar", [&] { static_cast<ProgressBar*>(self)->SongsWillRefresh(); });
+        }, this);
+        _songsLoadedSubscription = songcore_on_songs_loaded([](void* self, songcore_level const* const*, size_t count) {
+            Guard("Updating the progress bar", [&] { static_cast<ProgressBar*>(self)->SongsLoaded(count); });
+        }, this);
 
         auto gameObject = UnityEngine::GameObject::New_ctor();
         UnityEngine::Object::DontDestroyOnLoad(gameObject);
@@ -136,10 +141,12 @@ namespace SongCore::UI {
         _loadingBar->fillMethod = UnityEngine::UI::Image::FillMethod::Horizontal;
         _loadingBar->color = UnityEngine::Color(1, 1, 1, 0.5f);
 
-        if (_runtimeSongLoader->AreSongsLoaded) {
-            RuntimeSongLoaderOnSongLoaded(SongLoader::RuntimeSongLoader::GetAllLevels());
-        } else if (_runtimeSongLoader->AreSongsRefreshing) {
-            RuntimeSongLoaderOnSongRefresh();
+        if (songcore_are_songs_loaded()) {
+            songcore_all_levels([](void* self, songcore_level const* const*, size_t count) {
+                static_cast<ProgressBar*>(self)->SongsLoaded(count);
+            }, this);
+        } else if (songcore_are_songs_refreshing()) {
+            SongsWillRefresh();
         }
     }
 
@@ -166,7 +173,7 @@ namespace SongCore::UI {
         _showingMessage = false;
     }
 
-    void ProgressBar::RuntimeSongLoaderOnSongRefresh() {
+    void ProgressBar::SongsWillRefresh() {
         _showingMessage = true;
         _updateSongCounter = true;
         _canvas->enabled = true;
@@ -174,10 +181,10 @@ namespace SongCore::UI {
         _canvasDisplayTimer = std::nullopt;
     }
 
-    void ProgressBar::RuntimeSongLoaderOnSongLoaded(std::span<SongLoader::CustomBeatmapLevel* const> customLevels) {
+    void ProgressBar::SongsLoaded(size_t count) {
         _showingMessage = true;
         _updateSongCounter = false;
-        _headerText->text = fmt::format("Loaded Songs! <size=60%><mspace=0.35em>[{:04d} total]</mspace></size>", customLevels.size());
+        _headerText->text = fmt::format("Loaded Songs! <size=60%><mspace=0.35em>[{:04d} total]</mspace></size>", count);
         _beGay = true;
         _gradient = GetGradient();
         ShowCanvasForSeconds(5);
@@ -210,10 +217,12 @@ namespace SongCore::UI {
         }
 
         if (_updateSongCounter) {
-            _headerText->text = fmt::format("Loading songs <size=60%><mspace=0.35em>[{:04d}/{:04d}]</mspace></size>", _runtimeSongLoader->LoadedSongs, _runtimeSongLoader->TotalSongs);
+            size_t tried, total;
+            songcore_rs_song_counts(&tried, &total);
+            _headerText->text = fmt::format("Loading songs <size=60%><mspace=0.35em>[{:04d}/{:04d}]</mspace></size>", tried, total);
         }
 
-        _loadingBar->fillAmount = _runtimeSongLoader->Progress;
+        _loadingBar->fillAmount = songcore_load_progress();
 
         UpdateLoadingBarColor();
     }
@@ -225,8 +234,8 @@ namespace SongCore::UI {
         _canvas = nullptr;
         _canvasGroup = nullptr;
 
-        _runtimeSongLoader->SongsWillRefresh -= {&ProgressBar::RuntimeSongLoaderOnSongRefresh, this};
-        _runtimeSongLoader->SongsLoaded -= {&ProgressBar::RuntimeSongLoaderOnSongLoaded, this};
+        songcore_off_songs_will_refresh(_songsWillRefreshSubscription);
+        songcore_off_songs_loaded(_songsLoadedSubscription);
 
         _gameScenesManager->remove_transitionDidStartEvent(_transitionAction);
     }
