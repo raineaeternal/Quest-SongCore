@@ -16,7 +16,6 @@ use serde::de::DeserializeOwned;
 
 /// The modloader ID of existing SongCore installations, not the QPM package's ID.
 const MOD_ID: &str = "SongCore";
-
 const TOOLCHAIN_JSON: &str = "toolchain.json";
 
 /// What this needs of `toolchain.json`. `qpm_package` has no type for the file:

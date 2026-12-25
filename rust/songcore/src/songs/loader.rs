@@ -9,7 +9,7 @@ use std::thread;
 
 use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
-    AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevelsModel,
+    AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevel, BeatmapLevelsModel,
     GameScenesManager,
 };
 use bs_cordl::Zenject::DiContainer;
@@ -30,6 +30,10 @@ use crate::zenject;
 
 const CACHE_FILE: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/LevelCache.json";
+
+/// For the C ABI, which has no loader to pass. Everything else gets the loader from
+/// Zenject.
+static CURRENT: RwLock<Weak<SongLoader>> = RwLock::new(Weak::new());
 
 /// The C++ custom type that Zenject makes in the App container, as declared in
 /// `cpp/include/SongLoader/RuntimeSongLoader.hpp`. Inject it into an affinity
@@ -67,11 +71,10 @@ pub struct SongLoader {
     pub(super) queue: Mutex<RefreshQueue<Waiting>>,
     /// Whether to publish the packs in the next frame, because those of mods changed.
     pub(super) packs_changed: AtomicBool,
+    /// Whether the map that the game is preparing is of a custom level, whose obstacles it
+    /// must not merge. For `hooks::obstacle_merging`.
+    pub keep_obstacles: AtomicBool,
 }
-
-/// For the C ABI, which has no loader to pass. Everything else gets the loader from
-/// Zenject.
-static CURRENT: RwLock<Weak<SongLoader>> = RwLock::new(Weak::new());
 
 impl SongLoader {
     /// The running game's loader, for the C ABI. `None` before the game starts.
@@ -117,6 +120,7 @@ impl SongLoader {
             packs: Packs::new()?,
             queue: Mutex::default(),
             packs_changed: AtomicBool::new(false),
+            keep_obstacles: AtomicBool::new(false),
         }))
     }
 
@@ -158,6 +162,12 @@ impl SongLoader {
     /// For a single question.
     pub fn level_by_id(&self, id: &str) -> Option<Arc<CustomLevel>> {
         self.library()?.by_id(id).cloned()
+    }
+
+    /// The custom level behind one of the game's. `None` for any other.
+    pub fn level_of(&self, level: Gc<BeatmapLevel>) -> Option<Arc<CustomLevel>> {
+        let id = level.as_ref()?.levelID;
+        self.level_by_id(&id.as_ref()?.to_string_lossy())
     }
 
     /// How many levels the refresh has finished, and how many there are.

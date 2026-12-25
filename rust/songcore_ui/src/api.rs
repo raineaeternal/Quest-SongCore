@@ -12,6 +12,10 @@ use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
 
 use log::warn;
+use quest_hook::libil2cpp::Gc;
+use song_load_rs::library::Library;
+use song_load_rs::queue::Scope;
+use songcore_core::Str;
 use songcore_core::config::CONFIG;
 use songcore_core::level_select::{self, LevelWasSelected};
 use songcore_core::registry::EventKind;
@@ -21,10 +25,63 @@ use songcore_core::registry::level_packs::LEVEL_PACKS;
 use songcore_core::registry::play_button::{DisablingMod, PLAY_BUTTON};
 use songcore_core::songs::{CustomLevel, Events, OnDone, Outcome, SongLoader};
 use songcore_core::types::BeatmapKey;
-use songcore_core::Str;
-use quest_hook::libil2cpp::Gc;
-use song_load_rs::library::Library;
-use song_load_rs::queue::Scope;
+
+// Shared by the sections below
+
+/// The il2cpp classes the ABI hands out by pointer alone. The C++ casts them
+/// to its bs_cordl types. See `shared/common.h`.
+#[repr(C)]
+pub struct songcore_il2cpp_string {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct songcore_sprite {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct songcore_beatmap_level {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct songcore_beatmap_level_data {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct songcore_beatmap_level_pack {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct songcore_characteristic_so {
+    _opaque: [u8; 0],
+}
+
+/// A managed object as one of those opaque pointers.
+fn object<T, O>(object: Gc<T>) -> *mut O {
+    object.get_pointer().cast_mut().cast()
+}
+
+/// A user pointer handed back to the subscriber, on whatever thread the
+/// event runs.
+#[derive(Clone, Copy)]
+struct User(*mut c_void);
+
+// SAFETY: the subscriber promises its pointer may be used from any thread.
+unsafe impl Send for User {}
+
+// SAFETY: as for `Send`.
+unsafe impl Sync for User {}
+
+/// # Safety
+/// `path` holds `len` readable bytes.
+unsafe fn path_of(path: Str) -> PathBuf {
+    // SAFETY: the caller vouches for the bytes.
+    PathBuf::from(OsStr::from_bytes(unsafe { path.read() }))
+}
 
 // Capabilities
 
@@ -36,11 +93,13 @@ pub extern "C" fn songcore_register_capability(capability: Str) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_unregister_capability(capability: Str) {
+    // SAFETY: the caller passes `len` readable bytes.
     CAPABILITIES.unregister(Capability::new(unsafe { capability.read_string() }));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_is_capability_registered(capability: Str) -> bool {
+    // SAFETY: the caller passes `len` readable bytes.
     CAPABILITIES.is_registered(&Capability::new(unsafe { capability.read_string() }))
 }
 
@@ -95,6 +154,7 @@ pub extern "C" fn songcore_disable_play_button(mod_id: Str, reason: Str) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_enable_play_button(mod_id: Str) {
+    // SAFETY: the caller passes `len` readable bytes.
     PLAY_BUTTON.enable(&unsafe { mod_id.read_string() });
 }
 
@@ -154,47 +214,6 @@ fn characteristic_c(info: &CharacteristicInfo) -> CharacteristicC {
     }
 }
 
-/// The il2cpp classes the ABI hands out by pointer alone. The C++ casts them
-/// to its bs_cordl types. See `shared/common.h`.
-#[repr(C)]
-pub struct songcore_il2cpp_string {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
-pub struct songcore_sprite {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
-pub struct songcore_beatmap_level {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
-pub struct songcore_beatmap_level_data {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
-pub struct songcore_beatmap_level_pack {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
-pub struct songcore_characteristic_so {
-    _opaque: [u8; 0],
-}
-
-/// A managed object as one of those opaque pointers.
-fn object<T, O>(object: Gc<T>) -> *mut O {
-    object.get_pointer().cast_mut().cast()
-}
-
-/// A user pointer handed back to the subscriber, on whatever thread the
-/// event runs.
-#[derive(Clone, Copy)]
-struct User(*mut c_void);
-
-// SAFETY: the subscriber promises its pointer may be used from any thread.
-unsafe impl Send for User {}
-unsafe impl Sync for User {}
-
 /// Registers a new characteristic. SongCore creates and keeps its
 /// `BeatmapCharacteristicSO`. Call at `late_load` at the latest.
 #[unsafe(no_mangle)]
@@ -209,6 +228,7 @@ pub extern "C" fn songcore_register_characteristic(
     contains_rotation_events: bool,
     sorting_order: i32,
 ) {
+    // SAFETY: the caller passes `len` readable bytes.
     let read = |text: Str| unsafe { text.read_string() };
     let icon = if icon.is_null() {
         Gc::null()
@@ -229,6 +249,7 @@ pub extern "C" fn songcore_register_characteristic(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_unregister_characteristic(serialized_name: Str) {
+    // SAFETY: the caller passes `len` readable bytes.
     let name = unsafe { serialized_name.read_string() };
     CHARACTERISTICS.unregister(&name);
 }
@@ -241,6 +262,7 @@ pub extern "C" fn songcore_characteristic_by_serialized_name(
     visit: extern "C" fn(*mut c_void, *const CharacteristicC),
     user: *mut c_void,
 ) -> bool {
+    // SAFETY: the caller passes `len` readable bytes.
     let name = unsafe { serialized_name.read_string() };
     visit_characteristic(CHARACTERISTICS.by_name(&name), visit, user)
 }
@@ -315,6 +337,7 @@ fn lend(levels: &[Arc<CustomLevel>], visit: impl FnOnce(*const *const CustomLeve
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_retain(level: *const CustomLevel) -> *const CustomLevel {
     if !level.is_null() {
+        // SAFETY: the caller vouches for `level`.
         unsafe { Arc::increment_strong_count(level) };
     }
     level
@@ -325,6 +348,7 @@ pub unsafe extern "C" fn songcore_level_retain(level: *const CustomLevel) -> *co
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_release(level: *const CustomLevel) {
     if !level.is_null() {
+        // SAFETY: the caller vouches for `level`.
         unsafe { Arc::decrement_strong_count(level) };
     }
 }
@@ -336,6 +360,7 @@ pub unsafe extern "C" fn songcore_level_release(level: *const CustomLevel) {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_path(level: *const CustomLevel) -> Str {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::path(&level.path))
 }
 
@@ -343,6 +368,7 @@ pub unsafe extern "C" fn songcore_level_path(level: *const CustomLevel) -> Str {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_id(level: *const CustomLevel) -> Str {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::of(&level.id))
 }
 
@@ -350,6 +376,7 @@ pub unsafe extern "C" fn songcore_level_id(level: *const CustomLevel) -> Str {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_hash(level: *const CustomLevel) -> Str {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::of(level.hash()))
 }
 
@@ -359,6 +386,7 @@ pub unsafe extern "C" fn songcore_level_hash(level: *const CustomLevel) -> Str {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_info(level: *const CustomLevel) -> Str {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }.map_or(Str::EMPTY, |level| Str::of(&level.info_text))
 }
 
@@ -366,6 +394,7 @@ pub unsafe extern "C" fn songcore_level_info(level: *const CustomLevel) -> Str {
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_is_wip(level: *const CustomLevel) -> bool {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }.is_some_and(|level| level.wip)
 }
 
@@ -375,6 +404,7 @@ pub unsafe extern "C" fn songcore_level_is_wip(level: *const CustomLevel) -> boo
 /// `level` is a live `songcore_level`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_info_version(level: *const CustomLevel) -> i32 {
+    // SAFETY: the caller vouches for `level`.
     match unsafe { level.as_ref() }.map(|level| level.info.version) {
         Some(song_load_rs::info::InfoVersion::V4) => 4,
         Some(_) => 2,
@@ -390,6 +420,7 @@ pub unsafe extern "C" fn songcore_level_info_version(level: *const CustomLevel) 
 pub unsafe extern "C" fn songcore_level_beatmap_level(
     level: *const CustomLevel,
 ) -> *mut songcore_beatmap_level {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }
         .map_or(null_mut(), |level| object(level.object.as_gc()))
 }
@@ -403,6 +434,7 @@ pub unsafe extern "C" fn songcore_level_beatmap_level(
 pub unsafe extern "C" fn songcore_level_beatmap_level_data(
     level: *const CustomLevel,
 ) -> *mut songcore_beatmap_level_data {
+    // SAFETY: the caller vouches for `level`.
     unsafe { level.as_ref() }.map_or(null_mut(), |level| object(level.data()))
 }
 
@@ -423,6 +455,7 @@ pub unsafe extern "C" fn songcore_library_retain(
     library: *const Library<CustomLevel>,
 ) -> *const Library<CustomLevel> {
     if !library.is_null() {
+        // SAFETY: the caller vouches for `library`.
         unsafe { Arc::increment_strong_count(library) };
     }
     library
@@ -434,6 +467,7 @@ pub unsafe extern "C" fn songcore_library_retain(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_library_release(library: *const Library<CustomLevel>) {
     if !library.is_null() {
+        // SAFETY: the caller vouches for `library`.
         unsafe { Arc::decrement_strong_count(library) };
     }
 }
@@ -448,6 +482,7 @@ pub unsafe extern "C" fn songcore_library_levels(
     visit: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
     user: *mut c_void,
 ) {
+    // SAFETY: the caller vouches for `library`.
     let levels = unsafe { library.as_ref() }.map_or(&[][..], Library::all);
     lend(levels, |levels, count| visit(user, levels, count));
 }
@@ -461,8 +496,9 @@ unsafe fn find(
     text: Str,
     find: impl for<'a> FnOnce(&'a Library<CustomLevel>, &str) -> Option<&'a Arc<CustomLevel>>,
 ) -> *const CustomLevel {
-    let (library, text) = unsafe { (library.as_ref(), text.read()) };
-    let found = library.and_then(|library| find(library, &String::from_utf8_lossy(text)));
+    // SAFETY: the caller vouches for both.
+    let (library, text) = unsafe { (library.as_ref(), text.read_string()) };
+    let found = library.and_then(|library| find(library, &text));
     found.map_or(null(), Arc::as_ptr)
 }
 
@@ -473,6 +509,7 @@ pub unsafe extern "C" fn songcore_library_by_id(
     library: *const Library<CustomLevel>,
     id: Str,
 ) -> *const CustomLevel {
+    // SAFETY: the caller vouches for the arguments.
     unsafe { find(library, id, |library, id| library.by_id(id)) }
 }
 
@@ -483,6 +520,7 @@ pub unsafe extern "C" fn songcore_library_by_hash(
     library: *const Library<CustomLevel>,
     hash: Str,
 ) -> *const CustomLevel {
+    // SAFETY: the caller vouches for the arguments.
     unsafe { find(library, hash, |library, hash| library.by_hash(hash)) }
 }
 
@@ -493,6 +531,7 @@ pub unsafe extern "C" fn songcore_library_by_path(
     library: *const Library<CustomLevel>,
     path: Str,
 ) -> *const CustomLevel {
+    // SAFETY: the caller vouches for the arguments.
     unsafe { find(library, path, |library, path| library.by_path(Path::new(path))) }
 }
 
@@ -537,6 +576,7 @@ pub unsafe extern "C" fn songcore_refresh_folders(
     done: Done,
     user: *mut c_void,
 ) {
+    // SAFETY: the caller vouches for the arguments.
     let paths = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(paths, count) } };
     let paths = paths.iter().map(|path| unsafe { path_of(*path) }).collect();
     with_songs("refresh songs", done, user, |songs, done| songs.refresh(Scope::Folders(paths), done));
@@ -689,12 +729,6 @@ pub unsafe extern "C" fn songcore_remove_level_pack(pack: *mut songcore_beatmap_
 
 // Folders
 
-/// # Safety
-/// `path` holds `len` readable bytes.
-unsafe fn path_of(path: Str) -> PathBuf {
-    PathBuf::from(OsStr::from_bytes(unsafe { path.read() }))
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_preferred_level_path(visit: extern "C" fn(*mut c_void, Str), user: *mut c_void) {
     let config = CONFIG.read().expect("the config lock is never poisoned");
@@ -727,6 +761,7 @@ pub extern "C" fn songcore_root_wip_level_paths(visit: extern "C" fn(*mut c_void
 /// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_add_level_path(path: Str, wip: bool) {
+    // SAFETY: the caller vouches for the arguments.
     let path = unsafe { path_of(path) };
     let mut config = CONFIG.write().expect("the config lock is never poisoned");
     if config.add_level_path(&path, wip) {
@@ -738,6 +773,7 @@ pub unsafe extern "C" fn songcore_add_level_path(path: Str, wip: bool) {
 /// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_remove_level_path(path: Str, wip: bool) {
+    // SAFETY: the caller vouches for the arguments.
     let path = unsafe { path_of(path) };
     let mut config = CONFIG.write().expect("the config lock is never poisoned");
     if config.remove_level_path(&path, wip) {

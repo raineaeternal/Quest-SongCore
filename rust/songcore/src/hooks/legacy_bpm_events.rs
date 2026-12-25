@@ -3,12 +3,12 @@
 use bs_cordl::BeatmapSaveDataVersion2_6_0AndEarlier::{BeatmapSaveData, EventData};
 use quest_hook::hook;
 
+const LEGACY_BPM_EVENT: i32 = 10;
+const PLACEHOLDER_EVENT: i32 = 999;
+
 pub fn install() {
     install!(convert_pre_v2_5,);
 }
-
-const LEGACY_BPM_EVENT: i32 = 10;
-const PLACEHOLDER_EVENT: i32 = 999;
 
 /// Swaps `_type` on every event in `_events` from `from` to `to`.
 fn retype_events(save_data: &mut BeatmapSaveData, from: i32, to: i32) {

@@ -25,6 +25,12 @@ mod zenject;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+/// What the game and the C++ name levels with.
+pub const CUSTOM_LEVEL_PREFIX: &str = "custom_level_";
+
+/// As [`CUSTOM_LEVEL_PREFIX`], for level packs.
+pub const CUSTOM_PACK_PREFIX: &str = "custom_levelPack_";
+
 /// What `LevelSelect.cpp` used to hand the events, and what the C ABI hands
 /// mods: a UTF-8 text and its length. Read it before the callback returns.
 #[repr(C)]
@@ -75,6 +81,3 @@ impl Str {
         String::from_utf8_lossy(unsafe { self.read() }).into_owned()
     }
 }
-
-/// What the game and the C++ name levels with.
-pub const CUSTOM_LEVEL_PREFIX: &str = "custom_level_";

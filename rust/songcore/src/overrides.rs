@@ -25,17 +25,6 @@ pub struct OneSaberOverride {
 }
 unsafe_impl_reference_type!(in quest_hook::libil2cpp for OneSaberOverride.object => "SongCore::Overrides"."OneSaberOverride");
 
-#[repr(C)]
-pub struct RotationSpawnLinesOverride {
-    object: Il2CppObject,
-    hide: bool,
-}
-unsafe_impl_reference_type!(in quest_hook::libil2cpp for RotationSpawnLinesOverride.object => "SongCore::Overrides"."RotationSpawnLinesOverride");
-
-// The C++ asserts the same.
-const _: () = assert!(size_of::<OneSaberOverride>() == 24);
-const _: () = assert!(size_of::<RotationSpawnLinesOverride>() == 24);
-
 impl OneSaberOverride {
     /// Reads the level that `container`, a GameCore one, is for.
     pub fn init(&mut self, container: NonNullGc<DiContainer>) {
@@ -56,6 +45,17 @@ impl OneSaberOverride {
         self.active.then_some(self.one_saber)
     }
 }
+
+#[repr(C)]
+pub struct RotationSpawnLinesOverride {
+    object: Il2CppObject,
+    hide: bool,
+}
+unsafe_impl_reference_type!(in quest_hook::libil2cpp for RotationSpawnLinesOverride.object => "SongCore::Overrides"."RotationSpawnLinesOverride");
+
+// The C++ asserts the same.
+const _: () = assert!(size_of::<OneSaberOverride>() == 24);
+const _: () = assert!(size_of::<RotationSpawnLinesOverride>() == 24);
 
 impl RotationSpawnLinesOverride {
     /// As [`OneSaberOverride::init`].

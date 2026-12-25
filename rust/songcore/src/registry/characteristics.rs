@@ -1,16 +1,22 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
+use anyhow::Result;
 use bs_cordl::GlobalNamespace::{
     BeatmapCharacteristic, BeatmapCharacteristicExtensions, BeatmapCharacteristicSO,
 };
 use bs_cordl::UnityEngine::{HideFlags, ScriptableObject, Sprite, TextureWrapMode};
-use log::warn;
+use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr, write_barrier};
 
 use super::EventKind;
 use crate::event::Event;
 use crate::types::Characteristic;
+use crate::utils::ExceptionText;
+
+/// Static, because mods register before the game starts, and stay registered through a
+/// soft restart.
+pub static CHARACTERISTICS: CharacteristicRegistry = CharacteristicRegistry::new();
 
 #[derive(Clone)]
 pub struct CharacteristicInfo {
@@ -33,27 +39,6 @@ impl std::fmt::Debug for CharacteristicInfo {
             .field("sorting_order", &self.sorting_order)
             .finish_non_exhaustive()
     }
-}
-
-fn clamp_icon(mut icon: NonNullGc<Sprite>) {
-    if let Some(mut texture) = icon
-        .get_texture()
-        .ok()
-        .and_then(|texture| texture.as_nonnull())
-    {
-        let _ = texture.set_wrapMode(TextureWrapMode::Clamp);
-    }
-}
-
-/// A `BeatmapCharacteristicSO` that a mod, not the content loader, owns. Null if it cannot
-/// be made.
-fn new_characteristic_so() -> Gc<BeatmapCharacteristicSO> {
-    let mut so = ScriptableObject::CreateInstance_1::<Gc<BeatmapCharacteristicSO>>().unwrap_or_default();
-    if let Some(so) = so.as_mut() {
-        // A new object has no other flags to keep.
-        let _ = so.set_hideFlags(HideFlags::DontUnloadUnusedAsset);
-    }
-    so
 }
 
 impl CharacteristicInfo {
@@ -95,10 +80,15 @@ impl CharacteristicInfo {
         contains_rotation_events: bool,
         sorting_order: i32,
     ) -> Self {
-        if let Some(icon) = icon.as_nonnull() {
-            clamp_icon(icon);
+        if let Some(icon) = icon.as_nonnull()
+            && let Err(error) = clamp_icon(icon)
+        {
+            error!("Cannot clamp the icon of '{serialized_name}': {error:#}");
         }
-        let mut so = new_characteristic_so();
+        let mut so = new_characteristic_so().unwrap_or_else(|error| {
+            error!("Cannot create the characteristic object of '{serialized_name}': {error:#}");
+            Gc::null()
+        });
         if let Some(characteristic) = so.as_mut() {
             characteristic._icon = icon;
             write_barrier(&mut characteristic._icon);
@@ -148,10 +138,6 @@ pub struct CharacteristicRegistry {
     pub updated: Event<(CharacteristicInfo, EventKind)>,
 }
 
-/// Static, because mods register before the game starts, and stay registered through a
-/// soft restart.
-pub static CHARACTERISTICS: CharacteristicRegistry = CharacteristicRegistry::new();
-
 impl CharacteristicRegistry {
     const fn new() -> Self {
         Self { registered: Mutex::new(BTreeMap::new()), updated: Event::new() }
@@ -196,4 +182,23 @@ impl CharacteristicRegistry {
         };
         self.updated.invoke(&(info, EventKind::Unregistered));
     }
+}
+
+fn clamp_icon(mut icon: NonNullGc<Sprite>) -> Result<()> {
+    let texture = icon.get_texture().exception_text()?;
+    if let Some(mut texture) = texture.as_nonnull() {
+        texture.set_wrapMode(TextureWrapMode::Clamp).exception_text()?;
+    }
+    Ok(())
+}
+
+/// A `BeatmapCharacteristicSO` that a mod, not the content loader, owns.
+fn new_characteristic_so() -> Result<Gc<BeatmapCharacteristicSO>> {
+    let mut so =
+        ScriptableObject::CreateInstance_1::<Gc<BeatmapCharacteristicSO>>().exception_text()?;
+    if let Some(so) = so.as_mut() {
+        // A new object has no other flags to keep.
+        so.set_hideFlags(HideFlags::DontUnloadUnusedAsset).exception_text()?;
+    }
+    Ok(so)
 }

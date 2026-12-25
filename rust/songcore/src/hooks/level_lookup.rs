@@ -17,6 +17,7 @@ use lapiz_rs::zenject::DiContainer;
 use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppString};
 
+use crate::CUSTOM_LEVEL_PREFIX;
 use crate::hooks::{completed_task, custom_id};
 use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 
@@ -29,8 +30,6 @@ pub fn install(container: &mut DiContainer) {
         load_level_data,
     );
 }
-
-const CUSTOM_PREFIX: &str = "custom_level_";
 
 fn custom_level(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Option<Arc<CustomLevel>> {
     SongLoader::of(loader)?.level_by_id(&id.to_string_lossy())
@@ -68,7 +67,7 @@ fn get_level_by_id(
     ignore_case: bool,
 ) -> Gc<BeatmapLevel> {
     let result = get_level_by_id.original(this, level_id, ignore_case);
-    if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
+    if !result.is_null() || !custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         return result;
     }
     level_object(get_level_by_id.injected(), level_id)
@@ -82,7 +81,7 @@ fn get_level(
     ignore_case: bool,
 ) -> Gc<BeatmapLevel> {
     let result = get_level.original(this, level_id, ignore_case);
-    if !result.is_null() || !custom_id(level_id, CUSTOM_PREFIX) {
+    if !result.is_null() || !custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         return result;
     }
     level_object(get_level.injected(), level_id)
@@ -96,7 +95,7 @@ fn level_data_exists(
     version: BeatmapLevelDataVersion,
     token: CancellationToken,
 ) -> Gc<Task_1<bool>> {
-    if custom_id(level_id, CUSTOM_PREFIX) {
+    if custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         // The C++ answered this on a StartTask worker. The library read is a
         // map lookup, so the answer can go straight back.
         return completed_task(custom_level(level_data_exists.injected(), level_id).is_some());
@@ -112,7 +111,7 @@ fn load_level_data(
     version: BeatmapLevelDataVersion,
     mut token: CancellationToken,
 ) -> Gc<Task_1<LoadBeatmapLevelDataResult>> {
-    if !custom_id(level_id, CUSTOM_PREFIX) {
+    if !custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         return load_level_data.original(this, level_id, version, token);
     }
 

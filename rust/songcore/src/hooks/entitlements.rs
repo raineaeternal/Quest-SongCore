@@ -8,6 +8,7 @@ use quest_hook::hook;
 use quest_hook::libil2cpp::{Gc, Il2CppString};
 
 use crate::hooks::{completed_task, custom_id};
+use crate::{CUSTOM_LEVEL_PREFIX, CUSTOM_PACK_PREFIX};
 
 pub fn install() {
     install!(level_entitlement, pack_entitlement,);
@@ -19,7 +20,7 @@ fn level_entitlement(
     level_id: Gc<Il2CppString>,
     token: CancellationToken,
 ) -> Gc<Task_1<EntitlementStatus>> {
-    if custom_id(level_id, "custom_level_") {
+    if custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         return completed_task(EntitlementStatus::Owned);
     }
     level_entitlement.original(this, level_id, token)
@@ -31,7 +32,7 @@ fn pack_entitlement(
     pack_id: Gc<Il2CppString>,
     token: CancellationToken,
 ) -> Gc<Task_1<EntitlementStatus>> {
-    if custom_id(pack_id, "custom_levelPack_") {
+    if custom_id(pack_id, CUSTOM_PACK_PREFIX) {
         return completed_task(EntitlementStatus::Owned);
     }
     pack_entitlement.original(this, pack_id, token)

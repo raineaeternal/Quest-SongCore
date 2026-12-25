@@ -15,6 +15,22 @@ use fearless_simd::aarch64::Neon;
 use fearless_simd::prelude::*;
 use fearless_simd::{u8x16, u32x4};
 
+/// `SHA1_ROUND`: four rounds of `round_function`.
+macro_rules! four_rounds {
+    ($hash_abcd:ident, $hash_e:ident, $round_function:ident, $message:expr, $round_constant:expr) => {{
+        let next_e = next_hash_e($hash_abcd[0]);
+        $hash_abcd = $round_function($hash_abcd, $hash_e, $message + $round_constant);
+        $hash_e = next_e;
+    }};
+}
+
+/// Replaces `oldest` with the next four words of the message schedule.
+macro_rules! advance {
+    ($oldest:ident, $second:ident, $third:ident, $newest:ident) => {
+        $oldest = next_message($oldest, $second, $third, $newest)
+    };
+}
+
 type Words = u32x4<Neon>;
 
 /// `vsha1cq_u32`: four rounds with the choose function, rounds 0 to 19.
@@ -61,22 +77,6 @@ fn next_message(oldest: Words, second: Words, third: Words, newest: Words) -> Wo
 fn load_quarter(neon: Neon, block: &[u8; 64], quarter: usize) -> Words {
     let bytes = u8x16::from_slice(neon, &block[quarter * 16..][..16]);
     Words::from_bytes(bytes).swap_bytes()
-}
-
-/// `SHA1_ROUND`: four rounds of `round_function`.
-macro_rules! four_rounds {
-    ($hash_abcd:ident, $hash_e:ident, $round_function:ident, $message:expr, $round_constant:expr) => {{
-        let next_e = next_hash_e($hash_abcd[0]);
-        $hash_abcd = $round_function($hash_abcd, $hash_e, $message + $round_constant);
-        $hash_e = next_e;
-    }};
-}
-
-/// Replaces `oldest` with the next four words of the message schedule.
-macro_rules! advance {
-    ($oldest:ident, $second:ident, $third:ident, $newest:ident) => {
-        $oldest = next_message($oldest, $second, $third, $newest)
-    };
 }
 
 /// # Safety

@@ -74,35 +74,6 @@ pub struct LevelLoader {
     cancelled: CancellationToken,
 }
 
-#[derive(Default)]
-struct State {
-    /// `None` until the first refresh. Not changed while levels load, so the threads
-    /// read it without a lock.
-    cache: Option<Arc<Cache>>,
-    /// The stamps of the levels that did not load. Each is logged once, until its files
-    /// change, because WIP levels are refreshed over and over.
-    failed: HashMap<PathBuf, Vec<Stamp>>,
-}
-
-/// One level to compare and maybe load.
-struct Job<T> {
-    found: Found,
-    known: Option<Arc<T>>,
-    /// Whether to look for changes in the known level.
-    check: bool,
-}
-
-/// What became of a [`Job`].
-struct Done<T> {
-    path: PathBuf,
-    /// The level, and whether it is another one than before.
-    level: Result<(Arc<T>, bool)>,
-    /// What to remember in the cache.
-    cached: Option<CachedLevel>,
-    /// The stamps that were taken.
-    stamps: Vec<Stamp>,
-}
-
 impl LevelLoader {
     /// The first refresh reads `cache_file`. Zips are unpacked in `unpack_folder`.
     /// `threads` is how many levels or folders to work on at once, each with one thread
@@ -250,6 +221,35 @@ impl LevelLoader {
         });
         Some(refreshed.await.expect("making the library does not panic"))
     }
+}
+
+#[derive(Default)]
+struct State {
+    /// `None` until the first refresh. Not changed while levels load, so the threads
+    /// read it without a lock.
+    cache: Option<Arc<Cache>>,
+    /// The stamps of the levels that did not load. Each is logged once, until its files
+    /// change, because WIP levels are refreshed over and over.
+    failed: HashMap<PathBuf, Vec<Stamp>>,
+}
+
+/// One level to compare and maybe load.
+struct Job<T> {
+    found: Found,
+    known: Option<Arc<T>>,
+    /// Whether to look for changes in the known level.
+    check: bool,
+}
+
+/// What became of a [`Job`].
+struct Done<T> {
+    path: PathBuf,
+    /// The level, and whether it is another one than before.
+    level: Result<(Arc<T>, bool)>,
+    /// What to remember in the cache.
+    cached: Option<CachedLevel>,
+    /// The stamps that were taken.
+    stamps: Vec<Stamp>,
 }
 
 /// Keeps the known level if it did not change, or else loads it.

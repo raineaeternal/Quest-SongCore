@@ -20,6 +20,5 @@ pub mod queue;
 pub mod refresh;
 pub mod scan;
 pub mod text;
-pub mod version;
 
 pub use level::Level;

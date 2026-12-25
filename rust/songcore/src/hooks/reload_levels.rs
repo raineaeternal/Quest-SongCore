@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use bs_cordl::GlobalNamespace::{BeatmapLevelsModel, BeatmapLevelsRepository};
-use bs_cordl::System::Threading::{CancellationToken, CancellationTokenSource};
 use bs_cordl::System::Threading::Tasks::Task_1;
+use bs_cordl::System::Threading::{CancellationToken, CancellationTokenSource};
 use lapiz_rs::affinity_hook;
 use lapiz_rs::coroutine::yield_now;
 use lapiz_rs::task::IntoIl2CppTask;

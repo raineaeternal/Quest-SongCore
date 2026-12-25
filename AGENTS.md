@@ -204,6 +204,10 @@ the mirrors of C++ classes. Elsewhere it should be rare. Keep each block small, 
 - Many tools write map files, so a missing or mistyped member takes its default.
 - Level hashes must match PC SongCore. They are part of the level ID, which playlists and
   leaderboards use.
+- Order a file like this: module docs, `mod`, imports, macros, constants, statics, types, functions,
+  tests. Each type is followed by its `impl`s, and `install` is the first function. Imports are in
+  three sorted groups: `std`, other crates, and this crate. In files with `// Section` comments, such
+  as `api.rs`, this holds for each section. A macro that modules use goes before their `mod`.
 - Prefer concrete structs to type aliases, and to traits with one implementation.
 - Keep comments short, and say why rather than what.
 - If you change `shared`, change `rust/songcore_ui/src/api.rs` with it. Other mods depend on it.

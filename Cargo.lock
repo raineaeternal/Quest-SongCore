@@ -1059,7 +1059,6 @@ dependencies = [
  "log",
  "paper2_log",
  "quest_hook",
- "regex",
  "serde",
  "serde_json",
  "song_load_rs",

@@ -5,14 +5,14 @@
 //! NEON rounds as the C++. Other CPUs, such as a PC that runs the tests, use a
 //! portable version with the same output.
 
+#[cfg(target_arch = "aarch64")]
+mod neon;
+mod soft;
+
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::slice;
-
-#[cfg(target_arch = "aarch64")]
-mod neon;
-mod soft;
 
 const INITIAL_STATE: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
 const CHUNK_SIZE: usize = 64 * 1024;

@@ -9,8 +9,8 @@ use log::error;
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "/sdcard/ModData/com.beatgames.beatsaber/Configs/SongCore.json";
-
 const LEVEL_PATH: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
+
 const WIP_LEVEL_PATH: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels";
 

@@ -9,6 +9,9 @@ use smallvec::SmallVec;
 
 use crate::color::Color;
 
+/// What the game takes a level that does not say as.
+const DEFAULT_LOUDNESS: f32 = -6.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InfoVersion {
     /// Of V2 and V3 maps.
@@ -37,6 +40,29 @@ pub struct ColorScheme {
     pub environment_0_boost: Color,
     pub environment_1_boost: Color,
     pub obstacles: Color,
+}
+
+impl From<v2::ColorScheme> for ColorScheme {
+    fn from(scheme: v2::ColorScheme) -> Self {
+        // The game takes an absent color as clear.
+        let color = |color: Option<v2::Color>| {
+            let v2::Color { r, g, b, a } = color?;
+            Some(Color { r, g, b, a })
+        };
+        let color = |value| color(value).unwrap_or_default();
+        ColorScheme {
+            name: scheme.color_scheme_id,
+            override_notes: true,
+            override_lights: true,
+            saber_a: color(scheme.saber_a_color),
+            saber_b: color(scheme.saber_b_color),
+            environment_0: color(scheme.environment_color0),
+            environment_1: color(scheme.environment_color1),
+            environment_0_boost: color(scheme.environment_color0_boost),
+            environment_1_boost: color(scheme.environment_color1_boost),
+            obstacles: color(scheme.obstacles_color),
+        }
+    }
 }
 
 /// One playable map. An absent file name is empty.
@@ -82,9 +108,6 @@ pub struct Info {
     pub color_schemes: Vec<ColorScheme>,
     pub difficulties: Vec<DifficultyInfo>,
 }
-
-/// What the game takes a level that does not say as.
-const DEFAULT_LOUDNESS: f32 = -6.0;
 
 impl From<v2::Info> for Info {
     fn from(info: v2::Info) -> Self {
@@ -187,26 +210,29 @@ impl From<v4::Info> for Info {
     }
 }
 
-impl From<v2::ColorScheme> for ColorScheme {
-    fn from(scheme: v2::ColorScheme) -> Self {
-        // The game takes an absent color as clear.
-        let color = |color: Option<v2::Color>| {
-            let v2::Color { r, g, b, a } = color?;
-            Some(Color { r, g, b, a })
-        };
-        let color = |value| color(value).unwrap_or_default();
-        ColorScheme {
-            name: scheme.color_scheme_id,
-            override_notes: true,
-            override_lights: true,
-            saber_a: color(scheme.saber_a_color),
-            saber_b: color(scheme.saber_b_color),
-            environment_0: color(scheme.environment_color0),
-            environment_1: color(scheme.environment_color1),
-            environment_0_boost: color(scheme.environment_color0_boost),
-            environment_1_boost: color(scheme.environment_color1_boost),
-            obstacles: color(scheme.obstacles_color),
+impl Info {
+    /// The files that a level needs, each once. An empty name is a missing file.
+    pub fn files(&self) -> Vec<&str> {
+        let mut files = vec![&*self.song_file, &*self.cover_file];
+        for file in self.hashed_files() {
+            if !files.contains(&file) {
+                files.push(file);
+            }
         }
+        files
+    }
+
+    /// The files that are hashed after the Info.dat, in this order. A file can be
+    /// there more than once.
+    pub fn hashed_files(&self) -> Vec<&str> {
+        let mut files = Vec::with_capacity(1 + 2 * self.difficulties.len());
+        files.extend(self.audio_data_file.as_deref());
+        for map in &self.difficulties {
+            files.push(&map.beatmap);
+            // Most difficulties have no lightshow.
+            files.extend(Some(&*map.lightshow).filter(|name| !name.is_empty()));
+        }
+        files
     }
 }
 
@@ -258,32 +284,6 @@ pub fn is_v4(info: &str) -> bool {
     let numbers: Result<SmallVec<[i32; 4]>, _> =
         numbers.map(|number| number.as_str().parse()).collect();
     numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
-}
-
-impl Info {
-    /// The files that a level needs, each once. An empty name is a missing file.
-    pub fn files(&self) -> Vec<&str> {
-        let mut files = vec![&*self.song_file, &*self.cover_file];
-        for file in self.hashed_files() {
-            if !files.contains(&file) {
-                files.push(file);
-            }
-        }
-        files
-    }
-
-    /// The files that are hashed after the Info.dat, in this order. A file can be
-    /// there more than once.
-    pub fn hashed_files(&self) -> Vec<&str> {
-        let mut files = Vec::with_capacity(1 + 2 * self.difficulties.len());
-        files.extend(self.audio_data_file.as_deref());
-        for map in &self.difficulties {
-            files.push(&map.beatmap);
-            // Most difficulties have no lightshow.
-            files.extend(Some(&*map.lightshow).filter(|name| !name.is_empty()));
-        }
-        files
-    }
 }
 
 #[cfg(test)]
