@@ -66,6 +66,9 @@ levels are found or read.
 | `library` | `song_load_rs` | The immutable library and its lookups. |
 | `queue` | `song_load_rs` | The scopes, and which refresh runs next. |
 | `loader` | `song_load_rs` | `LevelLoader`: scans, compares and loads in parallel. |
+| `open_folder` | `song_load_rs` | Lists a folder, and finds files in it while it is open. |
+| `parallel` | `song_load_rs` | `run_all`, which runs the jobs on the threads. |
+| `progress` | `song_load_rs` | How many levels are done. |
 | `refresh` | `song_load_rs` | `Refreshed`: a new library and what changed. |
 | `LevelFactory` | `songcore` | Creates the game's objects. |
 | `Packs` | `songcore` | Prepares and publishes the level packs. |
@@ -154,8 +157,10 @@ stamps match.
   update hashes every level once.
 - A refresh forgets the levels that are gone from what it scanned. It keeps those in folders that
   could not be read.
-- It is saved only if it changed, to a temporary file that is then renamed, so a crash cannot damage
-  it. If that fails, the next refresh tries again.
+- It is saved only if it changed, to a temporary file that is then renamed, so a crash of the game
+  cannot damage it. If that fails, the next refresh tries again.
+- Saving does not wait until the file is on the disk (`fsync`), which takes longer than most refreshes. A
+  headset that loses power may lose the file, and then hashes the levels again.
 - An unknown length is remembered as 0, until a file of the level changes.
 - It does not change while levels load, so the threads read it without a lock. The refresh adds the
   new entries at the end.
@@ -200,13 +205,20 @@ menu does not show loading. Only `library_changed` runs, if there is a change.
 
 ### Threads
 
-Levels and folders are worked on in parallel, as many at once as `thread_count` says: the cores that
-the game may use, less 2 for its main and render threads, but at least 2. Each has one thread at a
-time.
+A refresh has two layers:
 
-The work is async. Files are read with `tokio::fs`, and hashing, parsing and creating run in
-`spawn_blocking`. Both use the blocking threads of the loader's own Tokio runtime, which lapiz attaches
-to il2cpp. `futures-util` limits how many run at once.
+| Layer | Does | Code |
+| --- | --- | --- |
+| Async | Decides what runs, waits for it, and can be cancelled | `LevelLoader::refresh`, `scan`, `run_all` |
+| Blocking | One job from start to end, on one thread, with `std::fs`, and `rustix` for files in an open folder | A folder, from listing it to creating its level. Reading and saving the cache, making the library, deleting |
+
+`run_all` in `parallel.rs` connects them. It starts up to 8 threads, and each takes the next folder when it is
+done with one. That is more threads than the game has cores, because they mostly wait for files. They are the
+blocking threads of the loader's own Tokio runtime, which lapiz attaches to il2cpp.
+
+- Below the async layer, nothing is async. `tokio::fs` would change the thread for every request, which
+  takes longer than most requests. The target has [the reasons](song-loading-target.md#async-and-blocking) and
+  [the numbers](song-loading-target.md#performance-findings).
 
 The threads share only what does not change, and return their results. The one exception is the
 progress, a single `AtomicU64` with both the levels done and the total, so that the two always fit
@@ -225,8 +237,12 @@ together.
   are kept.
 - Zips are not levels yet. See [the target](song-loading-target.md#zips).
 
-The scan ends before loading starts. Overlapping them would save little, and the progress bar needs
-the total.
+Each level is compared and loaded right after its folder is listed, on the same thread and while the rest
+is still being scanned. The folder stays open for that, and its files are looked up in it. With full paths,
+FUSE may look up every folder of the path again for each file.
+
+The progress starts with the number of folders that could be levels, which listing the root shows. Folders
+that turn out not to be levels are taken off, so the total can go down a little.
 
 ### Compare
 
@@ -241,7 +257,7 @@ the total.
 If a characteristic was registered or removed that a kept level uses, the level is created again from
 its `Level`, without reading files.
 
-Comparing and loading a level are one job, so the source's stamps are used for both.
+Listing, comparing and loading a level are one job, so the source's stamps are used for both.
 
 ### Load
 

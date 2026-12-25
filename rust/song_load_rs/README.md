@@ -10,7 +10,8 @@ There are two ways in:
 | Load folders full of levels, and keep them up to date | `LevelLoader` |
 | Read one level | `BeatmapSource` and `Level::load` |
 
-The async functions need a Tokio runtime.
+`LevelLoader::refresh` is async and needs a Tokio runtime. Everything else blocks, so call it from a blocking
+thread, such as with `spawn_blocking`.
 
 ## Loading a library
 
@@ -75,7 +76,8 @@ has `all`, `by_path`, `by_id` and `by_hash`.
 one with the game's objects. Return it from the first closure. If the second closure returns `false`
 for a level, it is made again without reading its files.
 
-**While it runs.** `LevelLoader::progress` has the finished and total number of levels.
+**While it runs.** `LevelLoader::progress` has the finished and total number of levels. The total can go
+down, as folders without a level only drop out when they are listed.
 `LevelLoader::cancel` stops this refresh and all later ones, and `refresh` then returns `None`.
 
 **Several requests.** `RefreshQueue` decides what to run when refreshes are requested during another
@@ -88,11 +90,10 @@ A `BeatmapSource` reads files by the names in the level's `Info.dat`, from a fol
 
 ```rust,no_run
 use song_load_rs::cache::Cache;
-use song_load_rs::{BeatmapSource, Found, Level};
+use song_load_rs::{BeatmapSource, FoundLevel, Level};
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let found = Found {
+fn main() -> anyhow::Result<()> {
+    let found = FoundLevel {
         path: "CustomLevels/My Song".into(),
         wip: false,
         // `None` for a zip.
@@ -100,12 +101,11 @@ async fn main() -> anyhow::Result<()> {
     };
     let mut source = BeatmapSource::new(&found);
     // An empty cache, so the level is always hashed.
-    let (level, _) =
-        Level::load(&mut source, &found, &Cache::default(), "Unpacked".as_ref()).await?;
+    let (level, _) = Level::load(&mut source, &found, &Cache::default(), "Unpacked".as_ref())?;
     println!("{} by {}, {} s", level.info.song_name, level.info.song_author, level.duration);
 
     for map in &level.info.difficulties {
-        let contents = source.read(&map.beatmap).await?;
+        let contents = source.read(&map.beatmap)?;
         println!("{} {:?}: {} bytes", map.characteristic, map.difficulty, contents.len());
     }
     Ok(())
@@ -125,7 +125,7 @@ The scan of `LevelLoader` does not find zips yet, because the game cannot read t
 | `RefreshQueue`, `Requested` | Which refresh runs next |
 | `Level` | All that a level's files say |
 | `LevelDetails`, `CharacteristicDetails` | The custom data in its `Info.dat` that SongCore reads |
-| `BeatmapSource`, `BeatmapFile`, `Found` | The files of one level |
+| `BeatmapSource`, `BeatmapFile`, `FoundLevel` | The files of one level |
 | `delete_level`, `hash_from_level_id`, `Color` | Helpers |
 | `info` | The `Info.dat`, the same for every format |
 | `cache` | The stamps, hashes and lengths of levels |

@@ -1,36 +1,38 @@
 //! Where a level's files come from. Only this knows whether they are files at all:
 //! loading, comparing and the cache use what a [`BeatmapSource`] tells them.
 //!
-//! The functions are async, because a source may have to wait.
+//! All of this blocks, but only for the disk. See "Network: a hybrid" in
+//! docs/song-loading-target.md for what comes from a server.
 
 use std::fs::{self, File};
 use std::io::{self, BufReader, Cursor, ErrorKind, Read, Seek};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
 
+use rustix::fs::{FileType, Stat, stat};
 use sha1_neon::Sha1Neon;
-use tokio::task::spawn_blocking;
 use zip::ZipArchive;
 
 use crate::cache::{Stamp, Version};
-use crate::scan::Found;
+use crate::open_folder::OpenFolder;
+use crate::scan::FoundLevel;
 
+/// What an Info.dat can be called. The first takes priority.
+pub(crate) const INFO_NAMES: [&str; 2] = ["info.dat", "Info.dat"];
 /// The most memory to reserve for a zipped file before reading it.
 const MAX_RESERVED: u64 = 16 * 1024 * 1024;
 
 /// An open file. Finding an Ogg file's length needs to seek.
-pub trait BeatmapFile: Read + Seek + Send {}
+pub trait BeatmapFile: Read + Seek {}
 
-impl<T: Read + Seek + Send> BeatmapFile for T {}
+impl<T: Read + Seek> BeatmapFile for T {}
 
 /// Names are relative to the level, as its Info.dat spells them.
 ///
 /// Make a new one for each refresh, because it takes each stamp only once. Take the
 /// stamp of a file before reading it. If the file changes meanwhile, the stamp does
 /// not match the next time.
-// TODO: Add a variant for levels on a server, such as FTP. `unpack` would download them.
+// TODO: Add a variant for levels that were downloaded to memory.
 pub enum BeatmapSource {
     /// Has a stamp for each file.
     Folder(Folder),
@@ -40,19 +42,24 @@ pub enum BeatmapSource {
 
 impl BeatmapSource {
     /// Reads nothing yet.
-    pub fn new(found: &Found) -> Self {
+    pub fn new(found: &FoundLevel) -> Self {
+        Self::with_folder(found, None)
+    }
+
+    /// With the folder that was listed to find the level, so that it is not opened again.
+    pub(crate) fn with_folder(found: &FoundLevel, opened: Option<OpenFolder>) -> Self {
         let path = found.path.clone();
         match &found.info {
             Some(info) => {
                 let info = info.clone();
-                BeatmapSource::Folder(Folder { path, info, stamps: Vec::new() })
+                BeatmapSource::Folder(Folder { path, opened, info, stamps: Vec::new() })
             }
             None => BeatmapSource::Zip(Zip { path, stamp: None, archive: None }),
         }
     }
 
     /// Whether the level still has these stamps, from an earlier [`Self::check`].
-    pub async fn is_unchanged(&mut self, old: &[Stamp]) -> bool {
+    pub fn is_unchanged(&mut self, old: &[Stamp]) -> bool {
         let Some(first) = old.first() else {
             return false;
         };
@@ -60,46 +67,45 @@ impl BeatmapSource {
             // The Info.dat comes first. Another one may have appeared.
             BeatmapSource::Folder(folder) => {
                 let names: Vec<_> = old.iter().map(|stamp| &*stamp.name).collect();
-                *first.name == folder.info && folder.stamps(&names).await == old
+                *first.name == folder.info && folder.stamps(&names) == old
             }
-            BeatmapSource::Zip(zip) => old.len() == 1 && zip.stamp().await == *first,
+            BeatmapSource::Zip(zip) => old.len() == 1 && zip.stamp() == *first,
         }
     }
 
     /// The Info.dat's name and contents. Takes its stamp first.
-    pub async fn read_info(&mut self) -> io::Result<(String, Vec<u8>)> {
+    pub fn read_info(&mut self) -> io::Result<(String, Vec<u8>)> {
         let name = match self {
             BeatmapSource::Folder(folder) => {
                 let name = folder.info.clone();
-                folder.stamps(&[&name]).await;
+                folder.stamps(&[&name]);
                 name
             }
             BeatmapSource::Zip(zip) => {
-                zip.stamp().await;
-                let archive = zip.archive().await?;
-                let has = |name: &&str| archive.lock().index_for_name(name).is_some();
-                ["info.dat", "Info.dat"].into_iter().find(has).ok_or(ErrorKind::NotFound)?.to_owned()
+                zip.stamp();
+                let archive = zip.archive()?;
+                let has = |name: &&str| archive.index_for_name(name).is_some();
+                INFO_NAMES.into_iter().find(has).ok_or(ErrorKind::NotFound)?.to_owned()
             }
         };
-        let contents = self.read(&name).await?;
+        let contents = self.read(&name)?;
         Ok((name, contents))
     }
 
     /// The stamps of a level that uses the files in `names`, and the first of those that
     /// is missing.
-    pub async fn check<'a>(&mut self, names: &[&'a str]) -> io::Result<(Vec<Stamp>, Option<&'a str>)> {
+    pub fn check<'a>(&mut self, names: &[&'a str]) -> io::Result<(Vec<Stamp>, Option<&'a str>)> {
         match self {
             BeatmapSource::Folder(folder) => {
-                let stamps = folder.stamps(names).await;
+                let stamps = folder.stamps(names);
                 let missing = stamps.iter().position(|stamp| stamp.version.is_none());
                 Ok((stamps, missing.map(|index| names[index])))
             }
             BeatmapSource::Zip(zip) => {
-                let stamp = zip.stamp().await;
+                let stamp = zip.stamp();
                 let mut missing = None;
                 if !names.is_empty() {
-                    let archive = zip.archive().await?;
-                    let archive = archive.lock();
+                    let archive = zip.archive()?;
                     missing = names.iter().copied().find(|name| {
                         name.is_empty() || name.ends_with('/') || archive.index_for_name(name).is_none()
                     });
@@ -119,52 +125,62 @@ impl BeatmapSource {
 
     /// For files that need not be read whole. A zip's is unpacked to memory, because
     /// compressed data cannot be seeked.
-    pub async fn open(&mut self, name: &str) -> io::Result<Box<dyn BeatmapFile>> {
+    pub fn open(&mut self, name: &str) -> io::Result<Box<dyn BeatmapFile>> {
         match self {
-            BeatmapSource::Folder(folder) => {
-                let file = tokio::fs::File::open(folder.path.join(name)).await?;
-                Ok(Box::new(file.into_std().await))
-            }
-            BeatmapSource::Zip(zip) => Ok(Box::new(Cursor::new(zip.read(name).await?))),
+            BeatmapSource::Folder(folder) => Ok(Box::new(folder.opened()?.open_file(name)?)),
+            BeatmapSource::Zip(zip) => Ok(Box::new(Cursor::new(zip.read(name)?))),
         }
     }
 
-    pub async fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
+    pub fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
         match self {
-            BeatmapSource::Folder(folder) => tokio::fs::read(folder.path.join(name)).await,
-            BeatmapSource::Zip(zip) => zip.read(name).await,
+            BeatmapSource::Folder(folder) => {
+                let mut contents = Vec::new();
+                folder.opened()?.open_file(name)?.read_to_end(&mut contents)?;
+                Ok(contents)
+            }
+            BeatmapSource::Zip(zip) => zip.read(name),
         }
     }
 
     /// A folder with the files, only because the game needs real ones. A zip is unpacked
     /// to one of its own in `parent`, or reuses that of an earlier call if it has not
     /// changed.
-    pub async fn unpack(&mut self, parent: &Path) -> io::Result<PathBuf> {
+    pub fn unpack(&mut self, parent: &Path) -> io::Result<PathBuf> {
         let zip = match self {
             BeatmapSource::Folder(folder) => return Ok(folder.path.clone()),
             BeatmapSource::Zip(zip) => zip,
         };
         let mut hasher = Sha1Neon::new();
         hasher.update(zip.path.as_os_str().as_bytes());
-        hasher.update(&serde_json::to_vec(&zip.stamp().await)?);
-        let (archive, parent) = (zip.archive().await?, parent.to_owned());
-        spawn_blocking(move || unpack(&archive, &parent, hasher.finalize())).await?
+        hasher.update(&serde_json::to_vec(&zip.stamp())?);
+        unpack(zip.archive()?, parent, hasher.finalize())
     }
 }
 
 pub struct Folder {
     path: PathBuf,
+    /// Opened by the first use, if the scan did not.
+    opened: Option<OpenFolder>,
     info: String,
     /// Those taken so far.
     stamps: Vec<Stamp>,
 }
 
 impl Folder {
+    fn opened(&mut self) -> io::Result<&OpenFolder> {
+        Ok(match &mut self.opened {
+            Some(opened) => opened,
+            none => none.insert(OpenFolder::open(&self.path)?),
+        })
+    }
+
     /// In the order of `names`. Looks up only those that it has not yet.
-    async fn stamps(&mut self, names: &[&str]) -> Vec<Stamp> {
+    fn stamps(&mut self, names: &[&str]) -> Vec<Stamp> {
         for &name in names {
             if !self.stamps.iter().any(|stamp| stamp.name == name) {
-                let version = file_version(&self.path.join(name)).await;
+                let details = self.opened().and_then(|folder| folder.details(name));
+                let version = details.ok().and_then(file_version);
                 self.stamps.push(Stamp { name: name.to_owned(), version });
             }
         }
@@ -177,58 +193,40 @@ pub struct Zip {
     path: PathBuf,
     stamp: Option<Stamp>,
     /// Opened by the first use.
-    archive: Option<Archive>,
+    archive: Option<ZipArchive<BufReader<File>>>,
 }
 
 impl Zip {
-    async fn stamp(&mut self) -> Stamp {
+    fn stamp(&mut self) -> Stamp {
         if let Some(stamp) = &self.stamp {
             return stamp.clone();
         }
-        let version = file_version(&self.path).await;
+        let version = stat(&self.path).ok().and_then(file_version);
         self.stamp.insert(Stamp { name: String::new(), version }).clone()
     }
 
-    async fn archive(&mut self) -> io::Result<Archive> {
-        if let Some(archive) = &self.archive {
-            return Ok(archive.clone());
-        }
-        let file = BufReader::new(tokio::fs::File::open(&self.path).await?.into_std().await);
-        let archive = spawn_blocking(move || ZipArchive::new(file)).await??;
-        let archive = Archive(Arc::new(Mutex::new(archive)));
-        Ok(self.archive.insert(archive).clone())
-    }
-
-    async fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
-        let (archive, name) = (self.archive().await?, name.to_owned());
-        spawn_blocking(move || {
-            let mut archive = archive.lock();
-            let mut file = archive.by_name(&name)?;
-            // The size is only what the zip claims, so do not trust a huge one.
-            let mut contents = Vec::with_capacity(file.size().min(MAX_RESERVED) as usize);
-            file.read_to_end(&mut contents)?;
-            Ok(contents)
+    fn archive(&mut self) -> io::Result<&mut ZipArchive<BufReader<File>>> {
+        Ok(match &mut self.archive {
+            Some(archive) => archive,
+            none => none.insert(ZipArchive::new(BufReader::new(File::open(&self.path)?))?),
         })
-        .await?
     }
-}
 
-/// Reading an entry moves the archive's file position.
-#[derive(Clone)]
-struct Archive(Arc<Mutex<ZipArchive<BufReader<File>>>>);
-
-impl Archive {
-    fn lock(&self) -> MutexGuard<'_, ZipArchive<BufReader<File>>> {
-        self.0.lock().expect("the zip lock is never poisoned")
+    fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
+        let mut file = self.archive()?.by_name(name)?;
+        // The size is only what the zip claims, so do not trust a huge one.
+        let mut contents = Vec::with_capacity(file.size().min(MAX_RESERVED) as usize);
+        file.read_to_end(&mut contents)?;
+        Ok(contents)
     }
 }
 
 /// Deletes a level: a file, or a folder and all that is in it. Fine if it does not exist.
 // TODO: Delete on the server, or refuse to, once levels can be remote.
-pub async fn delete_level(path: &Path) -> io::Result<()> {
-    let deleted = match tokio::fs::symlink_metadata(path).await {
-        Ok(metadata) if metadata.is_dir() => tokio::fs::remove_dir_all(path).await,
-        Ok(_) => tokio::fs::remove_file(path).await,
+pub fn delete_level(path: &Path) -> io::Result<()> {
+    let deleted = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
         Err(error) => Err(error),
     };
     match deleted {
@@ -237,17 +235,16 @@ pub async fn delete_level(path: &Path) -> io::Result<()> {
     }
 }
 
-/// `None` if there is no such file.
-async fn file_version(path: &Path) -> Option<Version> {
-    let file = tokio::fs::metadata(path).await.ok().filter(|file| file.is_file())?;
-    let seconds = file.mtime().wrapping_mul(1_000_000_000);
-    Some(Version::File {
-        size: file.size(),
-        modified: seconds.wrapping_add(file.mtime_nsec()),
+/// `None` if it is not a file.
+fn file_version(details: Stat) -> Option<Version> {
+    let seconds = details.st_mtime.wrapping_mul(1_000_000_000);
+    FileType::from_raw_mode(details.st_mode).is_file().then(|| Version::File {
+        size: details.st_size as u64,
+        modified: seconds.wrapping_add(details.st_mtime_nsec as i64),
     })
 }
 
-fn unpack(archive: &Archive, parent: &Path, name: String) -> io::Result<PathBuf> {
+fn unpack(archive: &mut ZipArchive<BufReader<File>>, parent: &Path, name: String) -> io::Result<PathBuf> {
     let folder = parent.join(&name);
     if folder.is_dir() {
         return Ok(folder);
@@ -261,7 +258,7 @@ fn unpack(archive: &Archive, parent: &Path, name: String) -> io::Result<PathBuf>
     // TODO: Test on a headset with a zip made on Linux or macOS. This also applies the
     // zip's Unix permissions and fails if it cannot, which a `parent` on `/sdcard` may
     // not allow.
-    let unpacked = archive.lock().extract(&partial).map_err(io::Error::from);
+    let unpacked = archive.extract(&partial).map_err(io::Error::from);
     if let Err(error) = unpacked.and_then(|()| fs::rename(&partial, &folder)) {
         let _ = fs::remove_dir_all(&partial);
         return Err(error);

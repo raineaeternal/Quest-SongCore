@@ -10,7 +10,7 @@ mod neon;
 mod soft;
 
 use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 use std::slice;
 
@@ -69,22 +69,22 @@ impl Sha1Neon {
     }
 
     /// `updateFile` for any reader, in 64 KiB chunks. The bytes read before an
-    /// error stay in the hash. Returns false on an error.
-    pub fn update_reader(&mut self, mut reader: impl Read) -> bool {
+    /// error stay in the hash.
+    pub fn update_reader(&mut self, mut reader: impl Read) -> io::Result<()> {
         let mut chunk = vec![0; CHUNK_SIZE];
         loop {
             match reader.read(&mut chunk) {
-                Ok(0) => return true,
+                Ok(0) => return Ok(()),
                 Ok(read) => self.update(&chunk[..read]),
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(_) => return false,
+                Err(error) => return Err(error),
             }
         }
     }
 
     /// `updateFile`: returns false if the file cannot be opened or read.
     pub fn update_file(&mut self, path: impl AsRef<Path>) -> bool {
-        File::open(path).is_ok_and(|file| self.update_reader(file))
+        File::open(path).is_ok_and(|file| self.update_reader(file).is_ok())
     }
 
     /// The 20-byte digest.
@@ -247,11 +247,11 @@ mod tests {
     fn reader_keeps_bytes_before_an_error() {
         let data = noise(CHUNK_SIZE + 100);
         let mut hasher =Sha1Neon::new();
-        assert!(!hasher.update_reader(Failing { unread: &data }));
+        assert!(hasher.update_reader(Failing { unread: &data }).is_err());
         assert_eq!(hasher.digest(), reference(&data));
 
         let mut hasher =Sha1Neon::new();
-        assert!(hasher.update_reader(&data[..]));
+        assert!(hasher.update_reader(&data[..]).is_ok());
         assert_eq!(hasher.digest(), reference(&data));
     }
 

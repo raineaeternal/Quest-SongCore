@@ -15,9 +15,11 @@ serde.workspace = true
 serde_json.workspace = true
 sha1_neon = { path = "../sha1_neon" }
 regex = { version = "1", default-features = false, features = ["std"] }
+# To look up files in an open folder, which std cannot do yet.
+rustix = { version = "1", features = ["fs"] }
 smallvec = "1.16.7"
 # Any runtime will do, the caller brings it.
-tokio = { version = "1", default-features = false, features = ["fs", "io-util", "rt", "sync"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
 # For its `CancellationToken`.
 tokio-util = { version = "0.7", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

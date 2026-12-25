@@ -141,7 +141,7 @@ BSML calls back.
 | --- | --- |
 | Needs the main thread: Unity objects, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
 | Background work | `songs.background.spawn`, on the loader's Tokio runtime from lapiz |
-| Files | `tokio::fs`. Make few requests for a level's files, see [song-loading.md](docs/song-loading.md#file-requests) |
+| Files | One `spawn_blocking` with `std::fs` for all requests that belong together, as `tokio::fs` changes the thread for each one. Make few requests for a level's files, and look them up in the open folder, see [song-loading.md](docs/song-loading.md#file-requests) |
 | Blocking or heavy work, such as hashing | `spawn_blocking` from Tokio |
 | A C# `Task` for the game | `.into_il2cpp_task()`, or `completed_task` if the value is ready |
 

@@ -2,11 +2,9 @@
 //! service that owns it.
 
 use std::mem;
-use std::num::NonZero;
 use std::ptr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::thread;
 
 use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
@@ -30,6 +28,12 @@ use crate::zenject;
 
 const CACHE_FILE: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/LevelCache.json";
+
+/// How many levels to load at once. More than there are cores, because the threads mostly
+/// wait for files.
+// TODO: Check on a headset that this does not drop frames, above all while a first start
+// hashes every level.
+const THREADS: usize = 8;
 
 /// For the C ABI, which has no loader to pass. Everything else gets the loader from
 /// Zenject.
@@ -100,7 +104,7 @@ impl SongLoader {
         drop(config);
         Ok(Arc::new(SongLoader {
             library: RwLock::default(),
-            loader: LevelLoader::new(CACHE_FILE.into(), unpack_folder, thread_count()),
+            loader: LevelLoader::new(CACHE_FILE.into(), unpack_folder, THREADS),
             queue: Mutex::default(),
             events: Events::new(),
             packs: Packs::new().context("cannot make the level packs")?,
@@ -208,13 +212,4 @@ impl SongLoader {
         let mut current = self.library.write().expect("the library lock is never poisoned");
         mem::replace(&mut *current, library)
     }
-}
-
-/// How many threads may load levels at once. At least 2, because a thread often waits
-/// for a file.
-fn thread_count() -> usize {
-    // The game's main and render threads need a core each.
-    const RESERVED: usize = 2;
-    let cores = thread::available_parallelism().map_or(1, NonZero::get);
-    cores.saturating_sub(RESERVED).max(2)
 }

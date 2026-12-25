@@ -104,7 +104,7 @@ async fn compares_the_disk_with_the_library() {
         let old = setup.library.clone();
 
         setup.add("songs/added");
-        setup.delete("songs/gone").await;
+        setup.delete("songs/gone");
         for name in ["songs/edited", "wip/edited"] {
             setup.write(&format!("{name}/map"), "edited");
         }
@@ -140,8 +140,8 @@ async fn refreshes_only_the_given_folders() {
         setup.add(name);
     }
     setup.refresh(Scope::New).await;
-    setup.delete("songs/pack/a").await;
-    setup.delete("songs/c").await;
+    setup.delete("songs/pack/a");
+    setup.delete("songs/c");
     setup.add("songs/pack/d");
     setup.add("songs/e");
     let refreshed = setup.refresh(setup.folders(&["songs/pack/", "outside", "songs/../wip"])).await;
@@ -164,7 +164,7 @@ async fn keeps_levels_in_folders_that_cannot_be_read() {
     fs::set_permissions(&pack, Permissions::from_mode(0)).unwrap();
     // The superuser can read everything.
     let unreadable = fs::read_dir(&pack).is_err();
-    setup.delete("songs/b").await;
+    setup.delete("songs/b");
     let refreshed = setup.refresh(Scope::Changed).await;
     fs::set_permissions(&pack, Permissions::from_mode(0o755)).unwrap();
     if unreadable {
@@ -213,7 +213,7 @@ async fn steps_give_the_same_as_loading_from_nothing() {
     }
     setup.refresh(Scope::New).await;
     for step in 0..4 {
-        setup.delete(&format!("songs/{step}")).await;
+        setup.delete(&format!("songs/{step}"));
         setup.write(&format!("songs/{}/map", step + 4), "edited");
         fs::remove_file(setup.path(&format!("wip/{step}/cover"))).unwrap();
         setup.add(&format!("songs/new/{step}"));
@@ -309,7 +309,7 @@ async fn refreshes_only_the_wip_folder() {
     for name in ["songs/a", "songs/b", "wip/a", "wip/b", "wip/broken"] {
         setup.add(name);
     }
-    setup.delete("wip/broken/map").await;
+    setup.delete("wip/broken/map");
     let wip = setup.folders(&["wip"]);
     setup.refresh(Scope::New).await;
 
@@ -321,7 +321,7 @@ async fn refreshes_only_the_wip_folder() {
     setup.write("wip/a/map", "edited");
     setup.write("wip/broken/map", "fixed");
     setup.add("wip/new");
-    setup.delete("wip/b").await;
+    setup.delete("wip/b");
     let refreshed = setup.refresh(wip).await;
     assert_eq!(setup.names(&refreshed.added), ["wip/a", "wip/broken", "wip/new"]);
     assert_eq!(setup.names(&refreshed.removed), ["wip/a", "wip/b"]);
@@ -332,8 +332,8 @@ async fn refreshes_only_the_wip_folder() {
 async fn deletes_files_and_folders() {
     let setup = Setup::new();
     setup.add("songs/a");
-    setup.delete("songs/a").await;
+    setup.delete("songs/a");
     assert!(!setup.path("songs/a").exists());
     // Already gone.
-    song_load_rs::delete_level("/nonexistent/level".as_ref()).await.unwrap();
+    song_load_rs::delete_level("/nonexistent/level".as_ref()).unwrap();
 }
