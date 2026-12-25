@@ -594,17 +594,13 @@ impl Difficulties<'_> {
         }
         let difficulty = difficulty as i32;
 
+        // `level_id` has checked that both files exist.
         let beatmap_path = self.folder.join(&beatmap);
-        if !beatmap_path.is_file() {
-            return skip(format!("no file '{beatmap}'"));
-        }
-        let mut lightshow_path = PathBuf::new();
-        if !lightshow.is_empty() {
-            lightshow_path = self.folder.join(&lightshow);
-            if !lightshow_path.is_file() {
-                return skip(format!("no file '{lightshow}'"));
-            }
-        }
+        let lightshow_path = if lightshow.is_empty() {
+            PathBuf::new()
+        } else {
+            self.folder.join(&lightshow)
+        };
 
         let key = DifficultyKey {
             characteristic,

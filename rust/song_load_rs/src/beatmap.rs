@@ -4,6 +4,8 @@
 //! of source is a new variant here and nothing there. File names are relative
 //! to the beatmap, as Info.dat spells them.
 
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, BufReader, Cursor, ErrorKind, Read, Seek};
 use std::os::unix::ffi::OsStrExt;
@@ -24,7 +26,11 @@ pub trait BeatmapFile: Read + Seek {}
 impl<T: Read + Seek> BeatmapFile for T {}
 
 pub enum BeatmapSource {
+    /// Every question goes to the filesystem.
     Directory(PathBuf),
+    /// A directory listed once, for asking several questions. Files changed
+    /// since then keep the old fingerprint, so nothing stale is cached as new.
+    Listed { path: PathBuf, listing: Listing },
     /// A zip with Info.dat at its top.
     Zip {
         path: PathBuf,
@@ -34,14 +40,46 @@ pub enum BeatmapSource {
     },
 }
 
+/// What a directory held when it was listed. Not recursive.
+#[derive(Default)]
+pub struct Listing {
+    files: HashSet<OsString>,
+    fingerprint: Option<i32>,
+}
+
+impl Listing {
+    fn of(directory: &Path) -> io::Result<Self> {
+        let mut listing = Listing::default();
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            // Cheaper than looking up the whole path, but does not follow
+            // symlinks.
+            let mut file = entry.metadata()?;
+            if file.is_symlink() {
+                file = fs::metadata(entry.path())?;
+            }
+            if !file.is_dir() {
+                let value = file.size() as i32 ^ file.mtime() as i32;
+                listing.fingerprint = Some(listing.fingerprint.unwrap_or(0) ^ value);
+            }
+            if file.is_file() {
+                listing.files.insert(entry.file_name());
+            }
+        }
+        Ok(listing)
+    }
+}
+
 impl BeatmapSource {
-    /// Opens a directory, or a file as a zip.
+    /// Lists a directory, or opens a file as a zip.
     pub fn from_path(path: impl Into<PathBuf>) -> io::Result<Self> {
         let path = path.into();
-        let metadata = fs::metadata(&path)?;
-        if metadata.is_dir() {
-            return Ok(BeatmapSource::Directory(path));
+        match Listing::of(&path) {
+            Ok(listing) => return Ok(BeatmapSource::Listed { path, listing }),
+            Err(error) if error.kind() == ErrorKind::NotADirectory => {}
+            Err(error) => return Err(error),
         }
+        let metadata = fs::metadata(&path)?;
         let archive = ZipArchive::new(BufReader::new(File::open(&path)?))?;
         Ok(BeatmapSource::Zip {
             path,
@@ -53,7 +91,9 @@ impl BeatmapSource {
     /// The directory or zip. This is the beatmap's key in the cache.
     pub fn get_real_path(&self) -> &Path {
         match self {
-            BeatmapSource::Directory(path) | BeatmapSource::Zip { path, .. } => path,
+            BeatmapSource::Directory(path)
+            | BeatmapSource::Listed { path, .. }
+            | BeatmapSource::Zip { path, .. } => path,
         }
     }
 
@@ -62,23 +102,8 @@ impl BeatmapSource {
     /// there are no files or they cannot be listed.
     pub fn get_fingerprint(&self) -> Option<i32> {
         match self {
-            BeatmapSource::Directory(path) => {
-                let mut hash = None;
-                for entry in fs::read_dir(path).ok()? {
-                    let entry = entry.ok()?;
-                    // Cheaper than looking up the whole path, but does not
-                    // follow symlinks.
-                    let mut file = entry.metadata().ok()?;
-                    if file.is_symlink() {
-                        file = fs::metadata(entry.path()).ok()?;
-                    }
-                    if !file.is_dir() {
-                        let value = file.size() as i32 ^ file.mtime() as i32;
-                        hash = Some(hash.unwrap_or(0) ^ value);
-                    }
-                }
-                hash
-            }
+            BeatmapSource::Directory(path) => Listing::of(path).ok()?.fingerprint,
+            BeatmapSource::Listed { listing, .. } => listing.fingerprint,
             BeatmapSource::Zip { fingerprint, .. } => Some(*fingerprint),
         }
     }
@@ -87,6 +112,11 @@ impl BeatmapSource {
     pub fn has_file(&self, name: &Path) -> bool {
         match self {
             BeatmapSource::Directory(directory) => directory.join(name).is_file(),
+            // Not listed may still be there: in a subfolder, or spelled
+            // differently where case is ignored, as on /sdcard.
+            BeatmapSource::Listed { path, listing } => {
+                listing.files.contains(name.as_os_str()) || path.join(name).is_file()
+            }
             BeatmapSource::Zip { archive, .. } => name.to_str().is_some_and(|name| {
                 !name.ends_with('/')
                     && archive
@@ -102,7 +132,9 @@ impl BeatmapSource {
     /// cannot be seeked.
     pub fn open_file(&self, name: &Path) -> io::Result<Box<dyn BeatmapFile>> {
         match self {
-            BeatmapSource::Directory(directory) => Ok(Box::new(File::open(directory.join(name))?)),
+            BeatmapSource::Directory(path) | BeatmapSource::Listed { path, .. } => {
+                Ok(Box::new(File::open(path.join(name))?))
+            }
             BeatmapSource::Zip { archive, .. } => {
                 let name = name.to_str().ok_or(ErrorKind::InvalidFilename)?;
                 let mut archive = archive.lock().expect("the zip lock is never poisoned");
@@ -122,10 +154,16 @@ impl BeatmapSource {
 
     /// `info.dat` takes priority over `Info.dat`.
     pub fn get_info_dat_name(&self) -> Option<&'static Path> {
-        ["info.dat", "Info.dat"]
-            .into_iter()
-            .map(Path::new)
-            .find(|name| self.has_file(name))
+        let names = ["info.dat", "Info.dat"].map(Path::new);
+        if let BeatmapSource::Listed { listing, .. } = self {
+            // Where case is ignored, a listed `Info.dat` is also the `info.dat`
+            // that looking it up would find.
+            let listed = |name: &&Path| listing.files.contains(name.as_os_str());
+            if let Some(name) = names.into_iter().find(listed) {
+                return Some(name);
+            }
+        }
+        names.into_iter().find(|name| self.has_file(name))
     }
 
     /// A directory with the files, for the game to open. A zip is unpacked to one
@@ -133,7 +171,9 @@ impl BeatmapSource {
     /// changed.
     pub fn unpack(&self, parent: &Path) -> io::Result<PathBuf> {
         let (path, fingerprint, archive) = match self {
-            BeatmapSource::Directory(directory) => return Ok(directory.clone()),
+            BeatmapSource::Directory(path) | BeatmapSource::Listed { path, .. } => {
+                return Ok(path.clone());
+            }
             BeatmapSource::Zip {
                 path,
                 fingerprint,

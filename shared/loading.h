@@ -12,6 +12,12 @@ extern "C" {
 
 // Returns a completion that is already done if the loader has not started.
 songcore_completion* songcore_refresh_songs(bool full_refresh);
+// Loads the levels in these folders again, and forgets those that are gone,
+// without searching for others. Use it after adding, changing or removing a few
+// levels. Each path is a level's folder, or a folder of them, in one of the root
+// level paths and spelled like it. The events are those of any refresh, and
+// songs_loaded still gets every level.
+songcore_completion* songcore_update_levels(SongCoreStr const* paths, size_t count);
 void songcore_refresh_level_packs(void);
 songcore_completion* songcore_delete_song(SongCoreStr level_path);
 songcore_completion* songcore_delete_level(songcore_level const* level);

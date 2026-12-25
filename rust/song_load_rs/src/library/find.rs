@@ -6,7 +6,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use tokio::runtime::Builder;
@@ -33,52 +33,95 @@ const MAX_LISTINGS: usize = 8;
 /// other folder, and what could not be read.
 ///
 /// Symlinked folders can be levels, but are not searched.
-pub fn find_levels(
+pub fn read_level_paths_in_root(
     root: &Path,
     skipped: &mut impl FnMut(&Path, Skipped),
 ) -> io::Result<Vec<PathBuf>> {
-    find(root, FIND_ZIPS, skipped)
+    read_root(root, FIND_ZIPS, skipped)
 }
 
-fn find(
+/// As [`read_level_paths_in_root`], but `folder` itself can be a level too. Nothing
+/// is found if there is no such folder.
+pub fn read_level_paths_in_folder(
+    folder: &Path,
+    skipped: &mut impl FnMut(&Path, Skipped),
+) -> io::Result<Vec<PathBuf>> {
+    let kind = match fs::symlink_metadata(folder) {
+        Ok(metadata) => metadata.file_type(),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    if kind.is_file() {
+        let is_level = FIND_ZIPS && folder.file_name().is_some_and(is_zip);
+        return Ok(is_level.then(|| folder.to_owned()).into_iter().collect());
+    }
+    let subfolder = Subfolder {
+        path: folder.to_owned(),
+        is_symlink: kind.is_symlink(),
+    };
+    let Some(contents) = read_folder(subfolder, false, FIND_ZIPS) else {
+        return Ok(Vec::new());
+    };
+    read_queued_folders(FIND_ZIPS, skipped, |search, skipped| {
+        search.update_from_folder(contents, skipped);
+    })
+}
+
+fn read_root(
     root: &Path,
     find_zips: bool,
     skipped: &mut impl FnMut(&Path, Skipped),
 ) -> io::Result<Vec<PathBuf>> {
-    let listing = list(root, find_zips)?;
+    let listing = read_listing(root, find_zips)?;
+    read_queued_folders(find_zips, skipped, |search, skipped| {
+        search.create_subfolder_jobs(root, false, listing, skipped);
+    })
+}
+
+/// Searches every folder that `start` queues, and those in them.
+fn read_queued_folders<S: FnMut(&Path, Skipped)>(
+    find_zips: bool,
+    skipped: &mut S,
+    start: impl FnOnce(&mut FolderSearch, &mut S),
+) -> io::Result<Vec<PathBuf>> {
     let runtime = Builder::new_current_thread()
         .max_blocking_threads(MAX_LISTINGS)
         .build()?;
     runtime.block_on(async {
-        let mut search = Search {
+        let mut search = FolderSearch {
             find_zips,
             jobs: JoinSet::new(),
             levels: Vec::new(),
         };
-        search.enter(root, false, listing, skipped);
-        while let Some(visited) = search.jobs.join_next().await {
-            if let Some(visited) = visited.expect("listing a folder does not panic") {
-                search.add(visited, skipped);
+        start(&mut search, skipped);
+        while let Some(contents) = search.jobs.join_next().await {
+            if let Some(contents) = contents.expect("listing a folder does not panic") {
+                search.update_from_folder(contents, skipped);
             }
         }
         Ok(search.levels)
     })
 }
 
-struct Search {
+struct FolderSearch {
     find_zips: bool,
-    jobs: JoinSet<Option<Visited>>,
+    jobs: JoinSet<Option<FolderContents>>,
     levels: Vec<PathBuf>,
 }
 
-impl Search {
-    fn add(&mut self, visited: Visited, skipped: &mut impl FnMut(&Path, Skipped)) {
-        let Visited {
+impl FolderSearch {
+    /// Notes whether the folder is a level, and queues those in it.
+    fn update_from_folder(
+        &mut self,
+        contents: FolderContents,
+        skipped: &mut impl FnMut(&Path, Skipped),
+    ) {
+        let FolderContents {
             path,
             in_level,
             has_info,
             listing,
-        } = visited;
+        } = contents;
         // Editors' backups. Their subfolders are still searched.
         let is_autosaves = path.as_os_str().as_encoded_bytes().ends_with(b"autosaves");
         if !is_autosaves {
@@ -89,14 +132,16 @@ impl Search {
             }
         }
         match listing {
-            Ok(listing) => self.enter(&path, in_level || has_info, listing, skipped),
+            Ok(listing) => {
+                self.create_subfolder_jobs(&path, in_level || has_info, listing, skipped);
+            }
             Err(error) => skipped(&path, Skipped::Unreadable(error)),
         }
     }
 
     /// `in_level` is whether `folder` is, or is inside, a level. Editors leave
     /// zips there, and those are not separate levels.
-    fn enter(
+    fn create_subfolder_jobs(
         &mut self,
         folder: &Path,
         in_level: bool,
@@ -112,7 +157,7 @@ impl Search {
         let find_zips = self.find_zips;
         for subfolder in listing.folders {
             self.jobs
-                .spawn_blocking(move || visit(subfolder, in_level, find_zips));
+                .spawn_blocking(move || read_folder(subfolder, in_level, find_zips));
         }
     }
 }
@@ -122,7 +167,7 @@ struct Subfolder {
     is_symlink: bool,
 }
 
-struct Visited {
+struct FolderContents {
     path: PathBuf,
     /// Whether a folder around this one is a level.
     in_level: bool,
@@ -131,12 +176,12 @@ struct Visited {
 }
 
 /// `None` if the folder is gone, for example because it was just deleted.
-fn visit(subfolder: Subfolder, in_level: bool, find_zips: bool) -> Option<Visited> {
+fn read_folder(subfolder: Subfolder, in_level: bool, find_zips: bool) -> Option<FolderContents> {
     let Subfolder { path, is_symlink } = subfolder;
     let listing = if is_symlink {
         Ok(Listing::default())
     } else {
-        list(&path, find_zips)
+        read_listing(&path, find_zips)
     };
     if listing.is_err() && !path.is_dir() {
         return None;
@@ -150,7 +195,7 @@ fn visit(subfolder: Subfolder, in_level: bool, find_zips: bool) -> Option<Visite
                 .get_info_dat_name()
                 .is_some()
         });
-    Some(Visited {
+    Some(FolderContents {
         path,
         in_level,
         has_info,
@@ -169,7 +214,7 @@ struct Listing {
     errors: Vec<io::Error>,
 }
 
-fn list(folder: &Path, find_zips: bool) -> io::Result<Listing> {
+fn read_listing(folder: &Path, find_zips: bool) -> io::Result<Listing> {
     let mut listing = Listing::default();
     let mut found_info = false;
     let mut is_unsure = false;
@@ -227,7 +272,7 @@ mod tests {
             path: temp.path().join("deleted"),
             is_symlink: false,
         };
-        assert!(visit(subfolder, false, false).is_none());
+        assert!(read_folder(subfolder, false, false).is_none());
     }
 
     /// Tested here because `FIND_ZIPS` is off.
@@ -251,7 +296,7 @@ mod tests {
         }
         fs::create_dir(root.join("folder.zip")).unwrap();
 
-        let mut found = find(root, true, &mut |_, _| {}).unwrap();
+        let mut found = read_root(root, true, &mut |_, _| {}).unwrap();
         found.sort();
         assert_eq!(
             found,

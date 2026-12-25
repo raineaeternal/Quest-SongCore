@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use song_load_rs::refresh::{Scope, Search};
 use songcore_core::bridge;
 use songcore_core::config::CONFIG;
 use songcore_core::level_select::{self, LevelWasSelected};
@@ -474,12 +475,31 @@ pub unsafe extern "C" fn songcore_level_beatmap_level_data(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_refresh_songs(full: bool) -> *mut CompletionC {
-    completion(songs::refresh_remembered(full))
+    let search = if full { Search::All } else { Search::New };
+    completion(songs::update_levels_on_last_host(Scope::every_folder(search)))
+}
+
+/// # Safety
+/// `paths` is null or `count` paths that hold valid UTF-8 bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_update_levels(
+    paths: *const Str,
+    count: usize,
+) -> *mut CompletionC {
+    let paths = if paths.is_null() || count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(paths, count) }
+    };
+    let scope = Scope::only_folders(paths.iter().map(|path| {
+        PathBuf::from(String::from_utf8_lossy(unsafe { path.read() }).into_owned())
+    }));
+    completion(songs::update_levels_on_last_host(scope))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_refresh_level_packs() {
-    songs::refresh_level_packs();
+    songs::update_level_packs();
 }
 
 /// # Safety
@@ -487,7 +507,7 @@ pub extern "C" fn songcore_refresh_level_packs() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_delete_song(path: Str) -> *mut CompletionC {
     let path = PathBuf::from(String::from_utf8_lossy(unsafe { path.read() }).into_owned());
-    completion(songs::delete_remembered(path))
+    completion(songs::delete_level_on_last_host(path))
 }
 
 /// # Safety
@@ -495,7 +515,7 @@ pub unsafe extern "C" fn songcore_delete_song(path: Str) -> *mut CompletionC {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_delete_level(level: *const LevelHandle) -> *mut CompletionC {
     match unsafe { level_ref(level) } {
-        Some(level) => completion(songs::delete_remembered(level.path.clone())),
+        Some(level) => completion(songs::delete_level_on_last_host(level.path.clone())),
         None => completion(Completion::done()),
     }
 }
@@ -648,12 +668,12 @@ pub extern "C" fn songcore_are_songs_refreshing() -> bool {
 
 /// Asks the `RuntimeSongLoader`, which is where the answer lives.
 fn asked<R: Default>(ask: impl FnOnce(Gc<RuntimeSongLoader>) -> R) -> R {
-    songs::owner().map_or(R::default(), ask)
+    songs::read_owner().map_or(R::default(), ask)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_are_songs_loaded() -> bool {
-    // SAFETY: `owner()` hands the loader that keeps itself alive.
+    // SAFETY: `read_owner()` hands the loader that keeps itself alive.
     unsafe { asked(|owner| bridge::sc_are_songs_loaded(owner)) }
 }
 
@@ -679,7 +699,7 @@ pub extern "C" fn songcore_all_levels(
     visit: extern "C" fn(*mut c_void, *const *const LevelHandle, usize),
     user: *mut c_void,
 ) {
-    with_levels(&songs::all(),|levels, count| visit(user, levels, count));
+    with_levels(&songs::read_levels(),|levels, count| visit(user, levels, count));
 }
 
 /// The custom levels' `BeatmapLevelPack`, or null before the loader starts.
@@ -706,7 +726,7 @@ pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut songcore_b
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const LevelHandle {
     let text = String::from_utf8_lossy(unsafe { path.read() }).into_owned();
-    owned(songs::by_path(Path::new(&text)))
+    owned(songs::read_level_by_path(Path::new(&text)))
 }
 
 /// # Safety
@@ -714,7 +734,7 @@ pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const LevelHandle
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const LevelHandle {
     let id = String::from_utf8_lossy(unsafe { level_id.read() }).into_owned();
-    owned(songs::by_id(&id))
+    owned(songs::read_level_by_id(&id))
 }
 
 /// # Safety
@@ -722,7 +742,7 @@ pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const LevelHand
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_by_hash(hash: Str) -> *const LevelHandle {
     let hash = String::from_utf8_lossy(unsafe { hash.read() }).into_owned();
-    owned(songs::by_hash(&hash))
+    owned(songs::read_level_by_hash(&hash))
 }
 
 /// The first level `predicate` accepts, held, or null.
@@ -734,7 +754,7 @@ pub extern "C" fn songcore_level_by_function(
     let found = std::sync::Mutex::new(None);
     // Look each level up once, hand the callback a temporary handle, and keep
     // the first accepted one as a held handle.
-    let levels = songs::all();
+    let levels = songs::read_levels();
     for level in &levels {
         let handle = borrowed(level);
         let accepted = predicate(user, handle);

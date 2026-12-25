@@ -4,8 +4,11 @@ use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use song_load_rs::library::{Level, Library, Skipped, find_levels, hash_from_level_id};
-use song_load_rs::refresh::{Refresh, RefreshQueue};
+use song_load_rs::library::{
+    Level, Library, Skipped, read_level_paths_in_folder, read_level_paths_in_root, hash_from_level_id,
+    resolve_in_roots,
+};
+use song_load_rs::refresh::{Refresh, RefreshQueue, Scope, Search};
 use tempfile::tempdir;
 
 fn level(id: &str, folder: &str, wip: bool) -> (PathBuf, Level<u32>) {
@@ -42,7 +45,7 @@ fn finds_folders_but_not_zips() {
     std::os::unix::fs::symlink(root.join("a"), root.join("link")).unwrap();
 
     let mut without_info = Vec::new();
-    let mut found = find_levels(root, &mut |path, reason| {
+    let mut found = read_level_paths_in_root(root, &mut |path, reason| {
         assert!(matches!(reason, Skipped::NoInfo));
         without_info.push(path.to_owned());
     })
@@ -55,14 +58,14 @@ fn finds_folders_but_not_zips() {
         paths(&["a", "a/autosaves/old", "link", "pack/b"])
     );
     assert_eq!(without_info, paths(&["a/nested", "empty", "pack"]));
-    assert!(find_levels(&root.join("missing"), &mut |_, _| {}).is_err());
+    assert!(read_level_paths_in_root(&root.join("missing"), &mut |_, _| {}).is_err());
 }
 
 /// What was found and what was skipped, relative to `root` and sorted.
 fn search(root: &Path) -> (Vec<String>, Vec<String>) {
     let name = |path: &Path| path.strip_prefix(root).unwrap().display().to_string();
     let mut skips = Vec::new();
-    let found = find_levels(root, &mut |path, reason| {
+    let found = read_level_paths_in_root(root, &mut |path, reason| {
         let reason = match reason {
             Skipped::NoInfo => "no info",
             Skipped::Unreadable(_) => "unreadable",
@@ -193,24 +196,24 @@ fn looks_levels_up() {
     let folder =
         |level: Option<(&Path, &Level<u32>)>| level.map(|(_, level)| level.folder.clone());
 
-    assert_eq!(folder(library.by_id("CUSTOM_LEVEL_ab")), Some("/b".into()));
+    assert_eq!(folder(library.read_by_id("CUSTOM_LEVEL_ab")), Some("/b".into()));
     // The WIP copy wins, until it is gone.
-    assert_eq!(folder(library.by_hash("ab")), Some("/a".into()));
-    assert!(library.remove(Path::new("/a")).is_some());
-    assert_eq!(folder(library.by_hash("ab")), Some("/b".into()));
-    assert!(library.by_id("custom_level_AB WIP").is_none());
+    assert_eq!(folder(library.read_by_hash("ab")), Some("/a".into()));
+    assert!(library.delete(Path::new("/a")).is_some());
+    assert_eq!(folder(library.read_by_hash("ab")), Some("/b".into()));
+    assert!(library.read_by_id("custom_level_AB WIP").is_none());
 
     // A zip is found under its own path, not that of its unpacked files.
-    for found in [library.by_id("custom_level_cd"), library.by_hash("cd")] {
+    for found in [library.read_by_id("custom_level_cd"), library.read_by_hash("cd")] {
         assert_eq!(found.unwrap().0, Path::new("/c.zip"));
     }
     // Both of a zip's paths find it, under the zip's own.
     for path in ["/c.zip", "/unpacked/c"] {
-        let (key, _) = library.by_path(Path::new(path)).unwrap();
+        let (key, _) = library.read_by_path(Path::new(path)).unwrap();
         assert_eq!(key, Path::new("/c.zip"));
     }
     assert!(!library.contains(Path::new("/unpacked/c")));
-    assert!(library.by_path(Path::new("/a")).is_none());
+    assert!(library.read_by_path(Path::new("/a")).is_none());
 }
 
 #[test]
@@ -224,21 +227,118 @@ fn lists_wip_levels_last() {
 
 #[test]
 fn refreshes_requested_meanwhile_are_merged() {
-    let refresh = |full, target, done: &[i32]| {
+    let refresh = |scope, target, done: &[i32]| {
         Some(Refresh {
-            full,
+            scope,
             target,
             done: done.to_vec(),
         })
     };
+    let [new, all] = [Search::New, Search::All].map(Scope::every_folder);
     let mut queue = RefreshQueue::new();
-    assert_eq!(queue.request(false, 'a', 1), refresh(false, 'a', &[1]));
-    assert_eq!(queue.request(true, 'b', 2), None);
-    assert_eq!(queue.request(false, 'c', 3), None);
-    assert_eq!(queue.finish(), refresh(true, 'c', &[2, 3]));
+    assert_eq!(
+        queue.create_refresh(new.clone(), 'a', 1),
+        refresh(new.clone(), 'a', &[1])
+    );
+    assert_eq!(queue.create_refresh(all.clone(), 'b', 2), None);
+    assert_eq!(queue.create_refresh(new.clone(), 'c', 3), None);
+    assert_eq!(queue.update_to_next(), refresh(all, 'c', &[2, 3]));
     // That one is now running.
-    assert_eq!(queue.request(false, 'd', 4), None);
-    assert_eq!(queue.finish(), refresh(false, 'd', &[4]));
-    assert_eq!(queue.finish(), None);
-    assert_eq!(queue.request(false, 'e', 5), refresh(false, 'e', &[5]));
+    assert_eq!(queue.create_refresh(new.clone(), 'd', 4), None);
+    assert_eq!(queue.update_to_next(), refresh(new.clone(), 'd', &[4]));
+    assert_eq!(queue.update_to_next(), None);
+    assert_eq!(
+        queue.create_refresh(new.clone(), 'e', 5),
+        refresh(new.clone(), 'e', &[5])
+    );
+
+    // A search for new levels skips the loaded ones, so it must not swallow
+    // the folders that were asked for.
+    let folder = |name: &str| Scope::only_folders([name.into()]);
+    assert_eq!(queue.create_refresh(folder("/a"), 'f', 6), None);
+    assert_eq!(queue.create_refresh(new, 'g', 7), None);
+    assert_eq!(queue.create_refresh(folder("/b"), 'h', 8), None);
+    let merged = Scope {
+        search: Search::New,
+        paths: ["/a", "/b"].map(PathBuf::from).into(),
+    };
+    assert_eq!(queue.update_to_next(), refresh(merged, 'h', &[6, 7, 8]));
+}
+
+#[test]
+fn finds_levels_in_a_folder() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    for file in [
+        "pack/a/info.dat",
+        "pack/a/nested/Info.dat",
+        "pack/b/Info.dat",
+        "other/info.dat",
+        "empty/readme.txt",
+    ] {
+        let file = root.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "").unwrap();
+    }
+    symlink(root.join("pack"), root.join("pack_link")).unwrap();
+    symlink(root.join("other"), root.join("link")).unwrap();
+
+    let find = |name: &str| {
+        let mut found = read_level_paths_in_folder(&root.join(name), &mut |_, _| {}).unwrap();
+        found.sort();
+        found
+    };
+    let paths = |names: &[&str]| names.iter().map(|name| root.join(name)).collect::<Vec<_>>();
+    assert_eq!(find("pack/a"), paths(&["pack/a", "pack/a/nested"]));
+    assert_eq!(find("pack"), paths(&["pack/a", "pack/a/nested", "pack/b"]));
+    // As in a search, a symlink can be a level but is not searched.
+    assert_eq!(find("link"), paths(&["link"]));
+    for nothing in ["pack_link", "empty", "missing", "other/info.dat"] {
+        assert_eq!(find(nothing), paths(&[]), "{nothing}");
+    }
+}
+
+#[test]
+fn resolves_folders_in_the_roots() {
+    let roots = [("/songs", false), ("/songs/wip", true), ("/wip", true)]
+        .map(|(root, wip)| (PathBuf::from(root), wip));
+    let resolved =|path: &str| {
+        let (path, wip) = resolve_in_roots(&roots, Path::new(path))?;
+        Some((path.to_str().unwrap().to_owned(), wip))
+    };
+    let some = |path: &str, wip| Some((path.to_owned(), wip));
+    assert_eq!(resolved("/songs/a"), some("/songs/a", false));
+    assert_eq!(resolved("/songs//a/./b/"), some("/songs/a/b", false));
+    assert_eq!(resolved("/wip/a"), some("/wip/a", true));
+    assert_eq!(resolved("/songs/"), some("/songs", false));
+    // The first root wins, as when searching all of them.
+    assert_eq!(resolved("/songs/wip/a"), some("/songs/wip/a", false));
+    for outside in ["/songs2/a", "/", "songs/a", "/songs/../etc", ""] {
+        assert_eq!(resolved(outside), None, "{outside}");
+    }
+}
+
+#[test]
+fn replaces_only_outdated_levels() {
+    let mut library: Library<u32> = [
+        level("custom_level_A", "/a", false),
+        level("custom_level_B", "/b", false),
+        level("custom_level_C", "/c", false),
+    ]
+    .into_iter()
+    .collect();
+    // `/a` was edited, `/b` deleted and `/d` added.
+    library.update_levels(
+        |path| path != Path::new("/c"),
+        [
+            level("custom_level_A2", "/a", false),
+            level("custom_level_D", "/d", false),
+        ],
+    );
+    let ids: Vec<_> = library.iter().map(|(_, level)| level.id.as_str()).collect();
+    assert_eq!(ids, ["custom_level_A2", "custom_level_C", "custom_level_D"]);
+    for gone in ["a", "b"] {
+        assert!(library.read_by_hash(gone).is_none(), "{gone}");
+    }
+    assert!(library.read_by_hash("a2").is_some());
 }

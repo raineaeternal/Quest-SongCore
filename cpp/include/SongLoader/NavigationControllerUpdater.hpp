@@ -11,7 +11,10 @@
 #include "GlobalNamespace/LevelCollectionNavigationController.hpp"
 #include "GlobalNamespace/SelectLevelCategoryViewController.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
+#include "GlobalNamespace/BeatmapLevel.hpp"
+#include "System/Collections/Generic/IReadOnlyList_1.hpp"
 #include "SongLoader/RuntimeSongLoader.hpp"
+#include <optional>
 #include <vector>
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, NavigationControllerUpdater, System::Object, System::IDisposable*, Zenject::IInitializable*) {
@@ -24,9 +27,15 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, NavigationControllerUpdat
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::LevelCollectionNavigationController*, _levelCollectionNavigationController);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::LevelCollectionViewController*, _levelCollectionViewController);
 
-    DECLARE_CTOR(ctor, GlobalNamespace::BeatmapLevelsModel* beatmapLevelsModel, RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::LevelFilteringNavigationController* levelFilteringNavigationController, GlobalNamespace::LevelCollectionNavigationController* levelCollectionNavigationViewController, GlobalNamespace::LevelCollectionViewController* levelCollectionViewController);
+    // What the list showed before the refresh whose selection is still to be restored.
+    DECLARE_INSTANCE_FIELD_PRIVATE(System::Collections::Generic::IReadOnlyList_1<GlobalNamespace::BeatmapLevel*>*, _previousLevels);
+    DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::BeatmapLevel*, _previousSelection);
+
+    DECLARE_CTOR(ctor,GlobalNamespace::BeatmapLevelsModel* beatmapLevelsModel, RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::LevelFilteringNavigationController* levelFilteringNavigationController, GlobalNamespace::LevelCollectionNavigationController* levelCollectionNavigationViewController, GlobalNamespace::LevelCollectionViewController* levelCollectionViewController);
 
     private:
         void SongsWillRefresh();
         void SongsLoaded(std::span<SongLoader::CustomBeatmapLevel* const> levels);
+        bool IsListReplaced();
+        void UpdateSelection(std::optional<float> scrollPosition);
 };

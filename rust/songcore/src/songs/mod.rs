@@ -21,14 +21,17 @@ mod library;
 mod refresh;
 
 pub use completion::{Completion, Done};
-pub use delete::{delete, delete_remembered};
+pub use delete::{delete_level, delete_level_on_last_host};
 pub use events::{
     CUSTOM_LEVEL_PACKS_REFRESHED, CUSTOM_LEVEL_PACKS_WILL_REFRESH, Repository, SONG_DELETED,
     SONG_WILL_BE_DELETED, SONGS_LOADED, SONGS_WILL_REFRESH, packs_refreshed, packs_will_refresh,
 };
-pub use host::{Host, RuntimeSongLoader, owner, refresh_level_packs};
-pub use library::{all, by_hash, by_id, by_path, clear};
-pub use refresh::{are_songs_refreshing, refresh, refresh_remembered};
+pub use host::{Host, RuntimeSongLoader, read_owner, update_level_packs};
+pub use library::{
+    delete_levels_from_memory, read_level_by_hash, read_level_by_id, read_level_by_path,
+    read_levels,
+};
+pub use refresh::{are_songs_refreshing, update_levels, update_levels_on_last_host};
 
 /// The game object of a loaded level, and what the C ABI reads from it. The
 /// GC does not see Rust's heap, so keep objects only in a `SafePtr`.

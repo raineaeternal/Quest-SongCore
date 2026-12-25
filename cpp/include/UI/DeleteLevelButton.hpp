@@ -40,6 +40,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object
         DECLARE_INSTANCE_METHOD(void, CommitDelete);
     private:
         std::future<void> _songDeleteFuture;
+        std::filesystem::path _deletedLevelPath;
         void UpdateButtonState();
 
         void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);

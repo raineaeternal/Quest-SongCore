@@ -29,23 +29,23 @@ pub struct Host {
 /// owner of their own, like the C ABI and the Refresh button's C++ class.
 static HOST: RwLock<Option<Host>> = RwLock::new(None);
 
-pub(super) fn remember(host: Host) {
+pub(super) fn update_last_host(host: Host) {
     *HOST.write().expect("the host lock is never poisoned") = Some(host);
 }
 
-pub(super) fn last_host() -> Option<Host> {
+pub(super) fn read_last_host() -> Option<Host> {
     HOST.read().expect("the host lock is never poisoned").clone()
 }
 
 /// The last `RuntimeSongLoader`, for the queries that C++ answers, like the
 /// load progress.
-pub fn owner() -> Option<Gc<RuntimeSongLoader>> {
-    last_host().map(|host| host.owner.as_gc())
+pub fn read_owner() -> Option<Gc<RuntimeSongLoader>> {
+    read_last_host().map(|host| host.owner.as_gc())
 }
 
 /// `RuntimeSongLoader::RefreshLevelPacks`, for the C ABI.
-pub fn refresh_level_packs() {
-    if let Some(host) = last_host() {
+pub fn update_level_packs() {
+    if let Some(host) = read_last_host() {
         // SAFETY: `host` keeps the loader alive through the call.
         unsafe { sc_refresh_level_packs(host.owner.as_gc()) };
     }

@@ -377,6 +377,10 @@ inline Subscription on_characteristics_updated(detail::CharacteristicChanged cal
 // Levels and loading
 
 inline Completion refresh_songs(bool full_refresh) { return Completion(songcore_refresh_songs(full_refresh)); }
+/// Refreshes only the levels in these folders.
+inline Completion update_levels(std::span<SongCoreStr const> paths) {
+    return Completion(songcore_update_levels(paths.data(), paths.size()));
+}
 inline void refresh_level_packs() { songcore_refresh_level_packs(); }
 inline Completion delete_song(std::string_view path) { return Completion(songcore_delete_song(path)); }
 inline Completion delete_level(Level const& level) { return Completion(songcore_delete_level(level.get())); }

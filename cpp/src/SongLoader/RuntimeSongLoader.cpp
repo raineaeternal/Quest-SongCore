@@ -83,6 +83,14 @@ namespace SongCore::SongLoader {
     }
 
     std::shared_future<void> RuntimeSongLoader::RefreshSongs(bool fullRefresh) {
+        return CreateRefresh(fullRefresh, nullptr);
+    }
+
+    std::shared_future<void> RuntimeSongLoader::UpdateLevels(std::filesystem::path const& path) {
+        return CreateRefresh(false, path.c_str());
+    }
+
+    std::shared_future<void> RuntimeSongLoader::CreateRefresh(bool fullRefresh, char const* path) {
         auto loader = _levelLoader->RustLoader();
         auto promise = std::make_unique<std::promise<void>>();
         auto future = promise->get_future().share();
@@ -90,7 +98,7 @@ namespace SongCore::SongLoader {
         // The newest request finishes last, so its future tells whether any is running.
         std::unique_lock<std::shared_mutex> lock(_currentRefreshMutex);
         _currentlyLoadingFuture = future;
-        songcore_rs_songs_refresh(this, &loader, fullRefresh, Fulfill, promise.release());
+        songcore_rs_songs_refresh(this, &loader, fullRefresh, path, Fulfill, promise.release());
         return future;
     }
 

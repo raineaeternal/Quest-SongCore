@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use log::warn;
 
-use super::host::{Host, last_host};
+use super::host::{Host, read_last_host};
 
 /// Runs when the work is done, on the thread that did it.
 pub type Done = Box<dyn FnOnce() + Send>;
@@ -17,7 +17,7 @@ impl Completion {
     /// Runs `start` with the last `RuntimeSongLoader` and what it has to call
     /// when done. Without one, there is nothing to wait for.
     pub(super) fn of(work: &str, start: impl FnOnce(Host, Done)) -> Self {
-        let Some(host) = last_host() else {
+        let Some(host) = read_last_host() else {
             warn!("Cannot {work}, no song loader has started yet");
             return Self::done();
         };

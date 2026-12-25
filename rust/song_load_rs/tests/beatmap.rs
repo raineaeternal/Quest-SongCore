@@ -127,6 +127,40 @@ fn directory_without_files_has_no_fingerprint() {
 }
 
 #[test]
+fn listed_directory_answers_like_the_filesystem() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("folder")).unwrap();
+    for name in ["Info.dat", "a", "folder/b"] {
+        fs::write(root.join(name), name).unwrap();
+    }
+    std::os::unix::fs::symlink(root.join("a"), root.join("link")).unwrap();
+
+    let live = BeatmapSource::Directory(root.to_owned());
+    let listed = BeatmapSource::from_path(root).unwrap();
+    assert_eq!(listed.get_fingerprint(), live.get_fingerprint());
+    assert_eq!(listed.get_info_dat_name(), Some(Path::new("Info.dat")));
+    for name in ["a", "./a", "A", "link", "folder/b", "folder", "a/", "", "missing"] {
+        let name = Path::new(name);
+        assert_eq!(listed.has_file(name), live.has_file(name), "{name:?}");
+    }
+    assert_eq!(listed.get_file_text(Path::new("a")).unwrap(), "a");
+}
+
+/// What is read after a change must not be cached as if it were current.
+#[test]
+fn listed_directory_keeps_its_fingerprint() {
+    let temp = tempdir().unwrap();
+    fs::write(temp.path().join("info.dat"), "old").unwrap();
+    let listed = BeatmapSource::from_path(temp.path()).unwrap();
+    let before = listed.get_fingerprint();
+    fs::write(temp.path().join("info.dat"), "changed").unwrap();
+    assert_eq!(listed.get_fingerprint(), before);
+    let again = BeatmapSource::from_path(temp.path()).unwrap();
+    assert_ne!(again.get_fingerprint(), before);
+}
+
+#[test]
 fn rejects_files_that_are_not_zips() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("level.zip");

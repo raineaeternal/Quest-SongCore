@@ -97,10 +97,12 @@ SongCore::SongLoader::CustomBeatmapLevel* songcore_rs_load_level_v4(songcore_rs_
 
 // The loaded levels. `done` is called once with `context`, from another thread.
 typedef void (*songcore_rs_done)(void* context);
-// Loads new levels, or all of them again if `full`. Runs after a refresh that is
-// already running, together with others requested meanwhile. `owner` must keep
-// what is in `loader` alive. Rust runs the public song events around the work.
-void songcore_rs_songs_refresh(SongCore::SongLoader::RuntimeSongLoader* owner, songcore_rs_loader const* loader, bool full, songcore_rs_done done, void* context);
+// Loads new levels, or all of them again if `full`. If `path` is not null, this
+// instead reloads only the levels in that folder and forgets those that are gone.
+// Runs after a refresh that is already running, together with others requested
+// meanwhile. `owner` must keep what is in `loader` alive. Rust runs the public
+// song events around the work.
+void songcore_rs_songs_refresh(SongCore::SongLoader::RuntimeSongLoader* owner, songcore_rs_loader const* loader, bool full, char const* path, songcore_rs_done done, void* context);
 // Deletes the level loaded from `path`, or whose folder it is, and its files.
 void songcore_rs_song_delete(SongCore::SongLoader::RuntimeSongLoader* owner, char const* path, songcore_rs_done done, void* context);
 // Forgets every level, without deleting any files.

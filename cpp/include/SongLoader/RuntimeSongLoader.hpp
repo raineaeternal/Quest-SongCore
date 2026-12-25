@@ -66,6 +66,10 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         /// @return shared future which you may await for when the songs are finished refreshing. if you want an onFinished use the `LevelsLoaded` event
         std::shared_future<void> RefreshSongs(bool fullRefresh = false);
 
+        /// @brief reloads only the levels in one folder, and forgets those that are gone from it
+        /// @param path a level's folder, or a folder of them, that is in one of the level paths
+        std::shared_future<void> UpdateLevels(std::filesystem::path const& path);
+
         /// @brief refreshes the level packs in the beatmaplevelsmodel
         void RefreshLevelPacks();
 
@@ -201,6 +205,9 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::SongLoader, RuntimeSongLoader, System
         // The functions above read these fields inline, in mods that are already built,
         // so the fields up to _allLoadedLevels must keep their order and types.
         friend struct RuntimeSongLoaderBridge;
+
+        /// @param path the only folder to refresh, or null to search all of them
+        std::shared_future<void> CreateRefresh(bool fullRefresh, char const* path);
 
         /// @brief constructs the color schemes from the savedata
         /// @param colorSchemeDatas the save data color schemes

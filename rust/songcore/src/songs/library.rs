@@ -24,25 +24,25 @@ fn to_located((path, level): (&Path, &Level)) -> Located {
 }
 
 /// The loaded levels, with those that are not WIP first.
-pub fn all() -> Vec<Located> {
+pub fn read_levels() -> Vec<Located> {
     read_library().iter().map(to_located).collect()
 }
 
 /// The level loaded from `path`, or whose files are there.
-pub fn by_path(path: &Path) -> Option<Located> {
-    read_library().by_path(path).map(to_located)
+pub fn read_level_by_path(path: &Path) -> Option<Located> {
+    read_library().read_by_path(path).map(to_located)
 }
 
-/// Ignores case, as does [`by_hash`].
-pub fn by_id(id: &str) -> Option<Located> {
-    read_library().by_id(id).map(to_located)
+/// Ignores case, as does [`read_level_by_hash`].
+pub fn read_level_by_id(id: &str) -> Option<Located> {
+    read_library().read_by_id(id).map(to_located)
 }
 
-pub fn by_hash(hash: &str) -> Option<Located> {
-    read_library().by_hash(hash).map(to_located)
+pub fn read_level_by_hash(hash: &str) -> Option<Located> {
+    read_library().read_by_hash(hash).map(to_located)
 }
 
 /// Forgets every level, without deleting any files.
-pub fn clear() {
+pub fn delete_levels_from_memory() {
     *write_library() = Library::default();
 }
