@@ -43,8 +43,15 @@ This still assumes a disk, and stays so until there is a second real source:
 - **The game reads from `Level::folder`.** So a zip is unpacked when it is loaded. With the custom types
   for [zips](#zips), the game would ask the source instead.
 - **Deleting** removes the files at the level's path.
+- **One refresh runs at a time**, so a slow server would hold up the local levels.
 
-Do not add a trait for sources or for scanning before that.
+A remote root, such as FTP, must report a lost connection as a folder that could not be listed. An empty
+folder would make the library forget all of its levels. The level ID needs the hash of the map files, so
+a level cannot be listed before those are downloaded. For now, download the levels to a local folder,
+make that a root, and refresh what arrived with `Scope::Folders`. The code has a `TODO` at the
+main places that this touches.
+
+Do not add a trait for sources or for scanning before there is a second real source.
 
 ## To measure on a headset
 

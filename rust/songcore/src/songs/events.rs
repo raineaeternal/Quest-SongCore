@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use song_load_rs::refresh::Refreshed;
+use song_load_rs::Refreshed;
 
 use super::CustomLevel;
 use crate::event::Event;

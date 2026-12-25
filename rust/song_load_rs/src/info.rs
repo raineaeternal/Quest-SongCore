@@ -1,5 +1,5 @@
 //! What a level's Info.dat says, the same for every version of the format.
-//! [`crate::details`] has what it says to mods.
+//! [`LevelDetails`](crate::LevelDetails) has what it says to mods.
 
 use std::sync::LazyLock;
 
@@ -212,7 +212,7 @@ impl From<v4::Info> for Info {
 
 impl Info {
     /// The files that a level needs, each once. An empty name is a missing file.
-    pub fn files(&self) -> Vec<&str> {
+    pub(crate) fn files(&self) -> Vec<&str> {
         let mut files = vec![&*self.song_file, &*self.cover_file];
         for file in self.hashed_files() {
             if !files.contains(&file) {
@@ -224,7 +224,7 @@ impl Info {
 
     /// The files that are hashed after the Info.dat, in this order. A file can be
     /// there more than once.
-    pub fn hashed_files(&self) -> Vec<&str> {
+    pub(crate) fn hashed_files(&self) -> Vec<&str> {
         let mut files = Vec::with_capacity(1 + 2 * self.difficulties.len());
         files.extend(self.audio_data_file.as_deref());
         for map in &self.difficulties {
@@ -271,7 +271,7 @@ fn has_legacy_color_overrides(version: &str) -> bool {
 ///
 /// Like the game, this looks only at the first 50 bytes and allows a single
 /// digit for the patch. Without a patch, `4.0` is older than `4.0.0`.
-pub fn is_v4(info: &str) -> bool {
+pub(crate) fn is_v4(info: &str) -> bool {
     static VERSION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#""_?version"(?-u:\s)*:(?-u:\s)*"([0-9]+)\.([0-9]+)(?:\.([0-9]?))?""#)
             .expect("the pattern is valid")

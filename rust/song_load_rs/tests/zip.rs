@@ -6,10 +6,8 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 
-use song_load_rs::Level;
-use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::cache::Cache;
-use song_load_rs::scan::Found;
+use song_load_rs::{BeatmapSource, Found, Level};
 use tempfile::tempdir;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -25,7 +23,7 @@ fn zipped(path: &Path, files: &[(&str, &[u8])]) {
 }
 
 fn found(path: &Path, info: Option<&str>) -> Found {
-    Found { path: path.to_owned(), wip: false, info: info.map(str::to_owned), files: Vec::new() }
+    Found { path: path.to_owned(), wip: false, info: info.map(str::to_owned) }
 }
 
 fn source(found: &Found) -> BeatmapSource {

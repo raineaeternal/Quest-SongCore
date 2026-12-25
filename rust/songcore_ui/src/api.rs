@@ -13,8 +13,7 @@ use std::sync::Arc;
 
 use log::warn;
 use quest_hook::libil2cpp::Gc;
-use song_load_rs::library::Library;
-use song_load_rs::queue::Scope;
+use song_load_rs::{Library, Scope};
 use songcore_core::Str;
 use songcore_core::config::CONFIG;
 use songcore_core::level_select::{self, LevelWasSelected};

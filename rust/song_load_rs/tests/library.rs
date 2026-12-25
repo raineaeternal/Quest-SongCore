@@ -5,10 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use beatmap_models::v2;
-use song_load_rs::Level;
-use song_load_rs::details::LevelDetails;
-use song_load_rs::library::{Library, hash_from_level_id};
-use song_load_rs::queue::{RefreshQueue, Requested, Scope};
+use song_load_rs::{
+    Level, LevelDetails, Library, RefreshQueue, Requested, Scope, hash_from_level_id,
+};
 
 fn level(id: &str, path: &str, wip: bool) -> Level {
     Level {

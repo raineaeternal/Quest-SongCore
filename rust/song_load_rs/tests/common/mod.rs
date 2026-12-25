@@ -9,12 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use sha1::{Digest, Sha1};
-use song_load_rs::Level;
-use song_load_rs::library::Library;
-use song_load_rs::loader::LevelLoader;
-use song_load_rs::queue::Scope;
-use song_load_rs::refresh::Refreshed;
-use song_load_rs::scan::Root;
+use song_load_rs::{Level, LevelLoader, Library, Refreshed, Root, Scope};
 use tempfile::{TempDir, tempdir};
 
 /// Silence: 8-bit mono at 1000 Hz.
@@ -97,7 +92,7 @@ impl Setup {
     }
 
     pub async fn delete(&self, name: &str) {
-        song_load_rs::beatmap::delete(&self.path(name)).await.unwrap();
+        song_load_rs::delete_level(&self.path(name)).await.unwrap();
     }
 
     /// Changes only the modification time.

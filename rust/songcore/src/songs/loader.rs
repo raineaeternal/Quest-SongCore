@@ -15,9 +15,7 @@ use bs_cordl::GlobalNamespace::{
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
-use song_load_rs::library::Library;
-use song_load_rs::loader::LevelLoader;
-use song_load_rs::queue::{RefreshQueue, Scope};
+use song_load_rs::{LevelLoader, Library, RefreshQueue, Scope};
 
 use super::events::Events;
 use super::level::{CustomLevel, LevelFactory};

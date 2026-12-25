@@ -14,6 +14,7 @@ pub struct Library<T> {
     /// Sorted by path, with those that are not WIP first.
     all: Vec<Arc<T>>,
     /// By the path they were loaded from.
+    // TODO: A level that is not on disk needs another key, also in the C ABI.
     // TODO: Consider a binary search in a sorted `all` instead, to save memory. It
     // is only fast if paths are compared as bytes, which needs one spelling of each.
     by_path: HashMap<PathBuf, Arc<T>>,

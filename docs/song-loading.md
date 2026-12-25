@@ -19,7 +19,7 @@ difference.
 
 | Step | Input | Output |
 | --- | --- | --- |
-| Scan | Folders | Where levels are, and the names of their files |
+| Scan | Folders | Where levels are, and the names of their `Info.dat`s |
 | Compare | The scan and the current library | Which levels to keep, load and forget |
 | Load | New and changed levels | A `Level` for each. No game objects. |
 | Create | Each `Level` | A `CustomLevel`, with the game's objects |
@@ -73,6 +73,9 @@ levels are found or read.
 | `SongLoader` | `songcore` | Owns all of this for one run of the game, runs the refreshes and commits them. |
 | `RuntimeSongLoader` | C++ | The Zenject service that owns the `SongLoader`. |
 | `api.rs` | `songcore_ui` | The interface for mods. |
+
+Other crates use `song_load_rs` from its root, not by these modules. Its
+[README](../rust/song_load_rs/README.md) has an overview with examples.
 
 `song_load_rs` has no settings of its own. `songcore` reads the config, and passes the folders, the
 cache file and the thread count.

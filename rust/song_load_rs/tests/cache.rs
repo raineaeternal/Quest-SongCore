@@ -5,8 +5,8 @@ mod common;
 use std::fs;
 
 use common::Setup;
+use song_load_rs::Scope;
 use song_load_rs::cache::{Cache, CachedLevel, Stamp, Version};
-use song_load_rs::queue::Scope;
 use tempfile::tempdir;
 
 /// Nothing here is a file: the cache only compares what a source says.

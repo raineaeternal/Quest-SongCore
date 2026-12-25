@@ -6,8 +6,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 
 use common::{INFO, Setup};
-use song_load_rs::queue::Scope;
-use song_load_rs::scan::Root;
+use song_load_rs::{Root, Scope};
 
 #[tokio::test]
 async fn finds_levels_at_any_depth() {
