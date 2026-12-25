@@ -8,7 +8,6 @@ use std::sync::LazyLock;
 
 use log::{info, warn};
 use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
-
 use songcore_core::bridge::sc_install;
 use songcore_core::config::{CONFIG, Config};
 use songcore_core::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};

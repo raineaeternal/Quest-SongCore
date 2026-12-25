@@ -23,6 +23,7 @@ const MAX_RESERVED: u64 = 16 * 1024 * 1024;
 
 /// An open file. Finding an Ogg file's length needs to seek.
 pub trait BeatmapFile: Read + Seek + Send {}
+
 impl<T: Read + Seek + Send> BeatmapFile for T {}
 
 /// Names are relative to the level, as its Info.dat spells them.
@@ -36,26 +37,6 @@ pub enum BeatmapSource {
     /// Has the Info.dat at its top, and one stamp for all of it.
     Zip(Zip),
 }
-
-pub struct Folder {
-    disk: Arc<Disk>,
-    path: PathBuf,
-    info: String,
-    /// Those taken so far.
-    stamps: Vec<Stamp>,
-}
-
-pub struct Zip {
-    disk: Arc<Disk>,
-    path: PathBuf,
-    stamp: Option<Stamp>,
-    /// Opened by the first use.
-    archive: Option<Archive>,
-}
-
-/// Reading an entry moves the archive's file position.
-#[derive(Clone)]
-struct Archive(Arc<Mutex<ZipArchive<BufReader<File>>>>);
 
 impl BeatmapSource {
     /// Reads nothing yet.
@@ -171,6 +152,14 @@ impl BeatmapSource {
     }
 }
 
+pub struct Folder {
+    disk: Arc<Disk>,
+    path: PathBuf,
+    info: String,
+    /// Those taken so far.
+    stamps: Vec<Stamp>,
+}
+
 impl Folder {
     /// In the order of `names`. Looks up only those that it has not yet.
     async fn stamps(&mut self, names: &[&str]) -> Vec<Stamp> {
@@ -183,6 +172,14 @@ impl Folder {
         let taken = |name: &&str| self.stamps.iter().find(|stamp| stamp.name == **name).cloned();
         names.iter().filter_map(taken).collect()
     }
+}
+
+pub struct Zip {
+    disk: Arc<Disk>,
+    path: PathBuf,
+    stamp: Option<Stamp>,
+    /// Opened by the first use.
+    archive: Option<Archive>,
 }
 
 impl Zip {
@@ -217,6 +214,10 @@ impl Zip {
         .await?
     }
 }
+
+/// Reading an entry moves the archive's file position.
+#[derive(Clone)]
+struct Archive(Arc<Mutex<ZipArchive<BufReader<File>>>>);
 
 impl Archive {
     fn lock(&self) -> MutexGuard<'_, ZipArchive<BufReader<File>>> {

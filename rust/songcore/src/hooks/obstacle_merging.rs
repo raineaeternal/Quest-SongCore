@@ -1,28 +1,25 @@
 //! Stops the game merging the obstacles of custom levels.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering::Relaxed;
 
 use bs_cordl::GlobalNamespace::{
     BeatmapKey, BeatmapLevel, EnvironmentInfoSO, GameplayModifiers, IReadonlyBeatmapData,
     PlayerSpecificSettings,
 };
-use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppString};
+use lapiz_rs::affinity_hook;
+use lapiz_rs::zenject::DiContainer;
+use quest_hook::libil2cpp::Gc;
 
-pub fn install() {
-    install!(create_transformed_beatmap_data, create_merged_obstacles,);
+use crate::CUSTOM_LEVEL_PREFIX;
+use crate::hooks::custom_id;
+use crate::songs::{RuntimeSongLoader, SongLoader};
+
+pub fn install(container: &mut DiContainer) {
+    install_in!(container, create_transformed_beatmap_data, create_merged_obstacles);
 }
 
-static BYPASS_OBSTACLE_MERGING: AtomicBool = AtomicBool::new(false);
-
-fn is_custom_level(level: Gc<BeatmapLevel>) -> bool {
-    level
-        .as_ref()
-        .and_then(|level| Option::<&Il2CppString>::from(level.levelID))
-        .is_some_and(|id| id.to_string_lossy().starts_with("custom_level_"))
-}
-
-#[hook("", "BeatmapDataTransformHelper", "CreateTransformedBeatmapData")]
+#[affinity_hook("", "BeatmapDataTransformHelper", "CreateTransformedBeatmapData")]
+#[inject(RuntimeSongLoader)]
 fn create_transformed_beatmap_data(
     data: Gc<IReadonlyBeatmapData>,
     key: BeatmapKey,
@@ -32,7 +29,10 @@ fn create_transformed_beatmap_data(
     environment: Gc<EnvironmentInfoSO>,
     screen_displacement: bool,
 ) -> Gc<IReadonlyBeatmapData> {
-    BYPASS_OBSTACLE_MERGING.store(is_custom_level(level), Ordering::Relaxed);
+    if let Some(songs) = SongLoader::of(create_transformed_beatmap_data.injected()) {
+        let is_custom = level.as_ref().is_some_and(|level| custom_id(level.levelID, CUSTOM_LEVEL_PREFIX));
+        songs.keep_obstacles.store(is_custom, Relaxed);
+    }
     create_transformed_beatmap_data.original(
         data,
         key,
@@ -44,9 +44,13 @@ fn create_transformed_beatmap_data(
     )
 }
 
-#[hook("", "BeatmapDataObstaclesMergingTransform", "CreateTransformedData")]
+/// The hook above calls this, which does not get the level. Final, because it skips the
+/// original, see `note_spawn_lines`.
+#[affinity_hook("", "BeatmapDataObstaclesMergingTransform", "CreateTransformedData", final)]
+#[inject(RuntimeSongLoader)]
 fn create_merged_obstacles(data: Gc<IReadonlyBeatmapData>) -> Gc<IReadonlyBeatmapData> {
-    if BYPASS_OBSTACLE_MERGING.load(Ordering::Relaxed) {
+    let songs = SongLoader::of(create_merged_obstacles.injected());
+    if songs.is_some_and(|songs| songs.keep_obstacles.load(Relaxed)) {
         return data;
     }
     create_merged_obstacles.original(data)

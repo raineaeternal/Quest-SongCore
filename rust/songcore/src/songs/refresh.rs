@@ -38,10 +38,6 @@ pub(super) enum Waiting {
     Delete(Arc<CustomLevel>, OnDone),
 }
 
-fn is_for_player(waiting: &[Waiting]) -> bool {
-    waiting.iter().any(|waiting| !matches!(waiting, Waiting::Timer))
-}
-
 /// What a refresh found. `None` if the game ended.
 type Found = Option<(Refreshed<CustomLevel>, Option<Contents>)>;
 
@@ -291,6 +287,10 @@ impl SongLoader {
         let mut scenes = self.scenes.as_ref().context("there is no GameScenesManager")?.as_weak();
         scenes.IsSceneInStack(Il2CppString::new("GameCore")).exception_text()
     }
+}
+
+fn is_for_player(waiting: &[Waiting]) -> bool {
+    waiting.iter().any(|waiting| !matches!(waiting, Waiting::Timer))
 }
 
 /// Tells those who waited. `outcome` gets the level that they deleted.

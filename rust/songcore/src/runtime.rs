@@ -8,7 +8,8 @@ use lapiz_rs::task::tokio_builder;
 
 /// A Tokio runtime whose threads are attached to il2cpp. Make it once il2cpp has started.
 pub struct Runtime(
-    /// `None` only while it is dropped.
+    /// An `Option` only so that `drop` can move it out: shutting down without waiting
+    /// takes it by value.
     Option<tokio::runtime::Runtime>,
 );
 

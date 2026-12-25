@@ -11,70 +11,81 @@
 //! computed static `BeatmapCharacteristicExtensions` method), so the override
 //! goes through overrides.rs and hooks/one_saber.rs instead.
 
+use anyhow::Result;
 use bs_cordl::GlobalNamespace::{
     BeatmapLevel, BeatmapObjectSpawnController_InitData, GameplayCoreInstaller,
-    VariableMovementDataProvider,
+    GameplayCoreSceneSetupData, VariableMovementDataProvider,
 };
+use bs_cordl::Zenject::DiContainer;
 use log::error;
 use quest_hook::hook;
-use quest_hook::libil2cpp::Gc;
+use quest_hook::libil2cpp::{Gc, NonNullGc};
+
+use crate::utils::ExceptionText;
 
 pub fn install() {
-    install!(install_bindings,);
+    install!(install_bindings);
 }
 
 #[hook("", "GameplayCoreInstaller", "InstallBindings")]
 fn install_bindings(this: &mut GameplayCoreInstaller) {
     install_bindings.original(this);
 
-    // Copy what is needed out first: reading a field of the base Installer
-    // borrows the whole installer, so nothing else can be read while the
-    // container is borrowed mutably.
-    let (mut level, gameplay_type, characteristic, difficulty) = {
-        let Some(setup) = this._sceneSetupData.as_ref() else {
-            return;
-        };
-        (
-            setup.beatmapLevel,
-            setup.beatmapKey.gameplayType,
-            setup.beatmapKey.characteristic,
-            setup.beatmapKey.difficulty,
-        )
-    };
-    // The container is a property of the installer base, MonoInstallerBase.
-    let Some(container) = this._Container_k__BackingField.as_mut() else {
-        error!("GameplayCoreInstaller::InstallBindings ran without a container");
+    let Some(setup) = this._sceneSetupData.as_nonnull() else {
         return;
     };
-
-    // The level's own speed, when it is negative past the game's minimum.
-    if let Some(level_ref) = level.as_mut() {
-        let speed = match level_ref
-            .GetDifficultyBeatmapData_GameplayType_BeatmapCharacteristic_BeatmapDifficulty1(
-                gameplay_type,
-                characteristic,
-                difficulty,
-            ) {
-            Ok(basic) if !basic.is_null() => Some(basic.noteJumpMovementSpeed),
-            Ok(_) => None,
-            Err(error) => {
-                error!("GetDifficultyBeatmapData threw: {error:?}");
-                None
-            }
-        };
-        if let Some(speed) =
-            speed.filter(|speed| *speed <= -VariableMovementDataProvider::kMinNoteJumpMovementSpeed)
-            && let Ok(mut init) = container.Resolve_2::<Gc<BeatmapObjectSpawnController_InitData>>()
-            && !init.is_null()
-        {
-            init.noteJumpMovementSpeed = speed;
-        }
+    // The container is a property of the installer base, MonoInstallerBase.
+    let Some(container) = this._Container_k__BackingField.as_nonnull() else {
+        return error!("GameplayCoreInstaller.InstallBindings ran without a container");
+    };
+    if let Err(error) = keep_negative_speed(setup, container) {
+        error!("Cannot keep the level's note jump speed: {error:#}");
     }
+    if let Err(error) = bind_level(setup.beatmapLevel, container) {
+        error!("Cannot bind the BeatmapLevel: {error:#}");
+    }
+}
 
-    // Bind the level itself, as PC SongCore's BindBeatmapLevelHook did.
-    if let Ok(mut binder) = container.Bind_0::<Gc<BeatmapLevel>>()
-        && let Ok(mut scope) = binder.FromInstance(level)
-        && let Err(error) = scope.AsSingle() {
-            error!("Binding the BeatmapLevel threw: {error:?}");
-        }
+/// Restores the level's own speed, if it is negative past the game's minimum.
+fn keep_negative_speed(
+    setup: NonNullGc<GameplayCoreSceneSetupData>,
+    mut container: NonNullGc<DiContainer>,
+) -> Result<()> {
+    let Some(mut level) = setup.beatmapLevel.as_nonnull() else {
+        return Ok(());
+    };
+    let key = &setup.beatmapKey;
+    let data = level
+        .GetDifficultyBeatmapData_GameplayType_BeatmapCharacteristic_BeatmapDifficulty1(
+            key.gameplayType,
+            key.characteristic,
+            key.difficulty,
+        )
+        .exception_text()?;
+    let Some(data) = data.as_ref() else {
+        return Ok(());
+    };
+    let speed = data.noteJumpMovementSpeed;
+    if speed > -VariableMovementDataProvider::kMinNoteJumpMovementSpeed {
+        return Ok(());
+    }
+    let mut init = container
+        .Resolve_2::<Gc<BeatmapObjectSpawnController_InitData>>()
+        .exception_text()?;
+    if let Some(init) = init.as_mut() {
+        init.noteJumpMovementSpeed = speed;
+    }
+    Ok(())
+}
+
+/// As PC SongCore's BindBeatmapLevelHook did.
+fn bind_level(level: Gc<BeatmapLevel>, mut container: NonNullGc<DiContainer>) -> Result<()> {
+    container
+        .Bind_0::<Gc<BeatmapLevel>>()
+        .exception_text()?
+        .FromInstance(level)
+        .exception_text()?
+        .AsSingle()
+        .exception_text()?;
+    Ok(())
 }

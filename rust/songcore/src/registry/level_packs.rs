@@ -6,15 +6,15 @@ use quest_hook::libil2cpp::{NonNullGc, SafePtr};
 
 use crate::songs::SongLoader;
 
+/// Static, because mods can add packs before the game starts, and they stay through a
+/// soft restart.
+pub static LEVEL_PACKS: LevelPackRegistry = LevelPackRegistry::new();
+
 /// The level packs that mods added.
 pub struct LevelPackRegistry {
     /// Shown in this order.
     packs: Mutex<Vec<SafePtr<BeatmapLevelPack>>>,
 }
-
-/// Static, because mods can add packs before the game starts, and they stay through a
-/// soft restart.
-pub static LEVEL_PACKS: LevelPackRegistry = LevelPackRegistry::new();
 
 impl LevelPackRegistry {
     const fn new() -> Self {

@@ -6,6 +6,10 @@ use log::warn;
 use super::EventKind;
 use crate::event::Event;
 
+/// Static, because mods register before the game starts, and stay registered through a
+/// soft restart.
+pub static CAPABILITIES: CapabilityRegistry = CapabilityRegistry::new();
+
 /// The name of a capability, as a mod wrote it. Two are equal if they only differ in
 /// whitespace and case.
 #[derive(Clone, Debug)]
@@ -51,10 +55,6 @@ pub struct CapabilityRegistry {
     registered: Mutex<Vec<Capability>>,
     pub updated: Event<(Capability, EventKind)>,
 }
-
-/// Static, because mods register before the game starts, and stay registered through a
-/// soft restart.
-pub static CAPABILITIES: CapabilityRegistry = CapabilityRegistry::new();
 
 impl CapabilityRegistry {
     const fn new() -> Self {

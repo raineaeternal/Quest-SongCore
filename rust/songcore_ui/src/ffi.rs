@@ -9,15 +9,14 @@ use beatmap_models::CustomColor;
 use bs_cordl::Zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
-
+use songcore_core::Str;
 use songcore_core::config::{CONFIG, Config};
+use songcore_core::level_select;
 use songcore_core::overrides::{OneSaberOverride, RotationSpawnLinesOverride};
 use songcore_core::registry::capabilities::{CAPABILITIES, Capability};
-use songcore_core::registry::play_button::PLAY_BUTTON;
+use songcore_core::registry::play_button::{self, PLAY_BUTTON};
 use songcore_core::songs::{RuntimeSongLoader, SongLoader};
 use songcore_core::types::BeatmapKey;
-use songcore_core::level_select;
-use songcore_core::Str;
 
 use crate::api;
 
@@ -60,6 +59,7 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
     if length == 0 {
         return &[];
     }
+    // SAFETY: the caller vouches for the bytes.
     unsafe { std::slice::from_raw_parts(text, length) }
 }
 
@@ -97,6 +97,7 @@ pub unsafe extern "C" fn songcore_rs_song_loader_start(songs: *const SongLoader)
 /// As [`songcore_rs_song_loader_start`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_song_loader_stop(songs: *const SongLoader) {
+    // SAFETY: C++ still owns its reference.
     unsafe { &*songs }.stop();
 }
 
@@ -104,7 +105,7 @@ pub unsafe extern "C" fn songcore_rs_song_loader_stop(songs: *const SongLoader) 
 /// As [`songcore_rs_song_loader_start`]. C++ must not use `songs` again.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_song_loader_free(songs: *const SongLoader) {
-    // Work in the background may have its own reference.
+    // SAFETY: C++ gives up its reference. Work in the background may have its own.
     unsafe { Arc::decrement_strong_count(songs) };
 }
 
@@ -132,6 +133,7 @@ pub unsafe extern "C" fn songcore_rs_refresh_progress(
     finished: *mut usize,
     total: *mut usize,
 ) {
+    // SAFETY: the caller vouches for both pointers.
     unsafe { (*finished, *total) = SongLoader::of(loader).map_or((0, 0), |songs| songs.progress()) };
 }
 
@@ -159,6 +161,7 @@ pub unsafe extern "C" fn songcore_rs_capability_is_registered(
     capability: *const u8,
     length: usize,
 ) -> bool {
+    // SAFETY: the caller vouches for the bytes.
     let capability = String::from_utf8_lossy(unsafe { bytes(capability, length) });
     CAPABILITIES.is_registered(&Capability::new(capability.into_owned()))
 }
@@ -175,9 +178,8 @@ pub struct DisablingMod {
 
 type DisablingModSink = extern "C" fn(context: *mut c_void, mods: *const DisablingMod, count: usize);
 
-fn with_disabling_mods(context: *mut c_void, sink: DisablingModSink) {
-    let mods = PLAY_BUTTON.disabling_mods();
-    let entries: Vec<DisablingMod> = mods
+fn with_disabling_mods(mods: &[play_button::DisablingMod], context: *mut c_void, sink: DisablingModSink) {
+    let mods: Vec<DisablingMod> = mods
         .iter()
         .map(|info| DisablingMod {
             mod_id: info.id.as_ptr(),
@@ -186,12 +188,12 @@ fn with_disabling_mods(context: *mut c_void, sink: DisablingModSink) {
             reason_length: info.reason.len(),
         })
         .collect();
-    sink(context, entries.as_ptr(), entries.len());
+    sink(context, mods.as_ptr(), mods.len());
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_play_button_disabling_mods(sink: DisablingModSink, context: *mut c_void) {
-    with_disabling_mods(context, sink);
+    with_disabling_mods(&PLAY_BUTTON.disabling_mods(), context, sink);
 }
 
 /// # Safety
@@ -204,22 +206,14 @@ pub unsafe extern "C" fn songcore_rs_on_play_button_disabling_mods_changed(
     struct Context(*mut c_void);
     // SAFETY: the caller's context may be used from any thread until unsubscribed.
     unsafe impl Send for Context {}
+    // SAFETY: as for `Send`.
     unsafe impl Sync for Context {}
     let context = Context(context);
     PLAY_BUTTON.changed.subscribe(move |mods| {
-        let mods: Vec<DisablingMod> = mods
-            .iter()
-            .map(|info| DisablingMod {
-                mod_id: info.id.as_ptr(),
-                mod_id_length: info.id.len(),
-                reason: info.reason.as_ptr(),
-                reason_length: info.reason.len(),
-            })
-            .collect();
         // Name the wrapper whole: the closure must capture it, not its
         // bare pointer field, which is neither `Send` nor `Sync`.
         let context = &context;
-        callback(context.0, mods.as_ptr(), mods.len());
+        with_disabling_mods(mods, context.0, callback);
     })
 }
 

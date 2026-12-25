@@ -5,12 +5,12 @@
 //! member that is missing, null or has the wrong type is its default, and an
 //! array leaves such items out.
 
+pub mod v2;
+pub mod v4;
+
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-
-pub mod v2;
-pub mod v4;
 
 /// A name that is none of these does not deserialize.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]

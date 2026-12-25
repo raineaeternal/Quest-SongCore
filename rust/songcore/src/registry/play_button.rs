@@ -4,6 +4,10 @@ use log::warn;
 
 use crate::event::Event;
 
+/// Static, because mods can disable the button before the game starts, and it stays
+/// disabled through a soft restart.
+pub static PLAY_BUTTON: PlayButtonRegistry = PlayButtonRegistry::new();
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisablingMod {
     pub id: String,
@@ -16,10 +20,6 @@ pub struct PlayButtonRegistry {
     /// Has all that disable it now.
     pub changed: Event<Vec<DisablingMod>>,
 }
-
-/// Static, because mods can disable the button before the game starts, and it stays
-/// disabled through a soft restart.
-pub static PLAY_BUTTON: PlayButtonRegistry = PlayButtonRegistry::new();
 
 impl PlayButtonRegistry {
     const fn new() -> Self {

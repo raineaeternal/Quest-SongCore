@@ -9,7 +9,6 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 log = "0.4"
-regex = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 beatmap_models = { path = "../beatmap_models" }
@@ -48,6 +47,7 @@ features = [
     "BeatmapCharacteristicSegmentedControlController",
     "BeatmapCharacteristicSO",
     "BeatmapDataItem",
+    "BeatmapDataLoader",
     "BeatmapBasicData",
     "BeatmapCharacteristic",
     "BeatmapDifficulty",
@@ -97,13 +97,17 @@ features = [
     "NoteData",
     "NoteLineLayer",
     "PlatformLeaderboardViewController",
+    "PlayerData",
     "PlayerSpecificSettings",
+    "PracticeSettings",
     "SaberManager",
     "SaberManager+InitData",
+    "SettingsManager",
     "SpriteAsyncLoader",
     "SliderData",
     "SliderData+Type",
     "StandardLevelDetailView",
+    "System+Collections+Generic+HashSet_1",
     "System+Collections+Generic+List_1",
     "System+DateTime",
     "System+Threading+CancellationToken",

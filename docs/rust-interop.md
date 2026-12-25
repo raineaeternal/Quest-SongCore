@@ -30,8 +30,8 @@ Hooks use [quest-hook-rs](https://github.com/QuestPackageManager/quest-hook-rs) 
 installs. A mismatch logs `Failed to install Rust hook <name>` and leaves the method
 alone, so check the log after a game update.
 
-A hook types only what it reads, plus interface parameters. Forwarded classes, strings and
-arrays are `Il2CppObject`, which the check accepts for them.
+A hook gives every parameter its `bs_cordl` type, also those that it only forwards, so that the
+check covers the whole signature.
 
 A hook that needs state is an `#[affinity_hook]` from lapiz_rs instead, with the Zenject
 service that has the state in `#[inject]`. It works the same, but lapiz installs it when
@@ -74,7 +74,6 @@ Statics are only for the mod API, which mods use before the App container exists
 restarts: what mods register (`registry`), their event subscriptions (`MOD_EVENTS` in `api.rs`, and
 those in `registry` and `level_select.rs`), the config with the level paths that mods add, and
 `SongLoader::current()`, a weak reference to the running loader for the C ABI, which has none to pass.
-The obstacle merging hooks still keep a flag in one, as the C++ did.
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.

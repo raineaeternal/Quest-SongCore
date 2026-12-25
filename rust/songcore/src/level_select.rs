@@ -5,16 +5,18 @@
 
 use std::sync::Arc;
 
-use log::warn;
-
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack};
+use log::warn;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
 use song_load_rs::library;
 
+use crate::CUSTOM_LEVEL_PREFIX;
 use crate::event::Event;
 use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 use crate::types::BeatmapKey;
-use crate::CUSTOM_LEVEL_PREFIX;
+
+/// Static because only the C ABI uses it, and mods subscribe before the game starts.
+pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 
 /// What a mod's `songcore_on_level_was_selected` callback receives.
 #[derive(Clone)]
@@ -32,9 +34,6 @@ pub struct LevelWasSelected {
     /// details for the selected difficulty. Otherwise `None`.
     pub characteristic_name: Option<String>,
 }
-
-/// Static because only the C ABI uses it, and mods subscribe before the game starts.
-pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 
 /// `LevelSelect::StartLevelWasSelectedInvoke` and
 /// `HandleCustomLevelWasSelected`, from what the C++ watcher can see.

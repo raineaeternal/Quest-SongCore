@@ -1,5 +1,7 @@
 //! Reading levels from zips, which the scan does not find yet.
 
+mod common;
+
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -12,8 +14,6 @@ use song_load_rs::disk::Disk;
 use song_load_rs::scan::Found;
 use tempfile::tempdir;
 use zip::write::{SimpleFileOptions, ZipWriter};
-
-mod common;
 
 fn zipped(path: &Path, files: &[(&str, &[u8])]) {
     let options = SimpleFileOptions::default();

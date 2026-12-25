@@ -6,12 +6,6 @@ use std::sync::Arc;
 
 use crate::level::Level;
 
-/// The hash in a custom level's ID. Any other ID is returned as it is.
-pub fn hash_from_level_id(id: &str) -> &str {
-    id.strip_prefix("custom_level_")
-        .map_or(id, |rest| rest.split(' ').next().unwrap_or(rest))
-}
-
 /// The levels at one moment. Never changed, only replaced by a new one, so the
 /// answers of one library always fit together. `T` is a [`Level`] and what the caller
 /// keeps with it.
@@ -78,4 +72,10 @@ impl<T: AsRef<Level>> Library<T> {
         let id = format!("custom_level_{hash}").to_ascii_lowercase();
         self.by_id.get(&format!("{id} wip")).or_else(|| self.by_id.get(&id))
     }
+}
+
+/// The hash in a custom level's ID. Any other ID is returned as it is.
+pub fn hash_from_level_id(id: &str) -> &str {
+    id.strip_prefix("custom_level_")
+        .map_or(id, |rest| rest.split(' ').next().unwrap_or(rest))
 }

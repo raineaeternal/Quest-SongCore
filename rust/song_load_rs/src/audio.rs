@@ -22,10 +22,6 @@ pub enum ScanError {
     SeekFailed = 6,
 }
 
-fn bytes<const N: usize>(buffer: &[u8], offset: usize) -> [u8; N] {
-    std::array::from_fn(|i| buffer[offset + i])
-}
-
 struct Page {
     flags: u8,
     granule: i64,
@@ -49,6 +45,10 @@ impl Page {
             body_size: table.iter().map(|&size| size as usize).sum(),
         })
     }
+}
+
+fn bytes<const N: usize>(buffer: &[u8], offset: usize) -> [u8; N] {
+    std::array::from_fn(|i| buffer[offset + i])
 }
 
 fn vorbis_sample_rate(payload: &[u8]) -> Result<u32, ScanError> {

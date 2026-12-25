@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use beatmap_models::{Difficulty, v2, v4};
 use beatmap_models::v4::{Contributor, DifficultyCustomData};
+use beatmap_models::{Difficulty, v2, v4};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CharacteristicDetails {

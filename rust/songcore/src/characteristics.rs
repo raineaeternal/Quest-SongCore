@@ -3,18 +3,18 @@
 //! This keeps the two lists and keeps the game's collection in step, while
 //! `registry` owns what mods register, which outlives a run of the game.
 
-use log::{error, warn};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use bs_cordl::GlobalNamespace::{
     AppStaticSettingsSO, BeatmapCharacteristic, BeatmapCharacteristicCollection,
 };
 use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
-
-use crate::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
-use crate::registry::EventKind;
-use crate::types::Characteristic;
+use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr};
+
+use crate::registry::EventKind;
+use crate::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
+use crate::types::Characteristic;
 
 /// The characteristics of one run of the game, which has its own collection.
 pub struct Characteristics {
@@ -23,43 +23,6 @@ pub struct Characteristics {
     lists: Mutex<Lists>,
     /// To `updated` of [`CHARACTERISTICS`].
     subscription: u64,
-}
-
-struct Lists {
-    enabled: Vec<CharacteristicInfo>,
-    disabled: Vec<CharacteristicInfo>,
-}
-
-fn game_list(
-    mut collection: NonNullGc<BeatmapCharacteristicCollection>,
-    list: Gc<IReadOnlyList_1<BeatmapCharacteristic>>,
-    what: &str,
-) -> Vec<CharacteristicInfo> {
-    // The same C# list, with the enum as a plain integer.
-    let list = match list.cast::<List_1<Characteristic>>() {
-        Ok(list) => list.as_nonnull(),
-        Err(error) => {
-            error!("{what}: {error}");
-            return Vec::new();
-        }
-    };
-    let Some(list) = list else {
-        error!("{what} is null!");
-        return Vec::new();
-    };
-    list._items.as_slice()[..list._size as usize]
-        .iter()
-        .filter_map(|characteristic| {
-            let Some(characteristic) = characteristic.declared() else {
-                warn!("{what} has an unknown characteristic: {}", characteristic.0);
-                return None;
-            };
-            let icon = collection
-                .GetBeatmapCharacteristicIcon(characteristic)
-                .unwrap_or_default();
-            Some(CharacteristicInfo::from_game(characteristic, icon))
-        })
-        .collect()
 }
 
 impl Characteristics {
@@ -149,8 +112,9 @@ impl Characteristics {
         let mut collection = self.collection.as_weak();
         if removed.characteristic_so.is_some()
             && let Some(map) = collection._beatmapCharacteristicsBySerializedName.as_mut()
+            && let Err(error) = map.Remove_TKey0(Il2CppString::new(name))
         {
-            let _ = map.Remove_TKey0(Il2CppString::new(name));
+            error!("Failed to remove characteristic {name} from the collection: {error:?}");
         }
     }
 
@@ -183,4 +147,41 @@ impl Drop for Characteristics {
     fn drop(&mut self) {
         CHARACTERISTICS.updated.unsubscribe(self.subscription);
     }
+}
+
+struct Lists {
+    enabled: Vec<CharacteristicInfo>,
+    disabled: Vec<CharacteristicInfo>,
+}
+
+fn game_list(
+    mut collection: NonNullGc<BeatmapCharacteristicCollection>,
+    list: Gc<IReadOnlyList_1<BeatmapCharacteristic>>,
+    what: &str,
+) -> Vec<CharacteristicInfo> {
+    // The same C# list, with the enum as a plain integer.
+    let list = match list.cast::<List_1<Characteristic>>() {
+        Ok(list) => list.as_nonnull(),
+        Err(error) => {
+            error!("{what}: {error}");
+            return Vec::new();
+        }
+    };
+    let Some(list) = list else {
+        error!("{what} is null!");
+        return Vec::new();
+    };
+    list._items.as_slice()[..list._size as usize]
+        .iter()
+        .filter_map(|characteristic| {
+            let Some(characteristic) = characteristic.declared() else {
+                warn!("{what} has an unknown characteristic: {}", characteristic.0);
+                return None;
+            };
+            let icon = collection
+                .GetBeatmapCharacteristicIcon(characteristic)
+                .unwrap_or_default();
+            Some(CharacteristicInfo::from_game(characteristic, icon))
+        })
+        .collect()
 }
