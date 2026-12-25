@@ -25,13 +25,16 @@ typedef enum {
     SONGCORE_CANCELLED = 2,
 } songcore_result;
 
-// Runs once on the main thread, after the game has the levels. If the game has not
-// started or has ended, it runs during the call, with SONGCORE_FAILED or
-// SONGCORE_CANCELLED.
+// Runs once on the main thread, after the game has the levels. If the game is ending, or a
+// level is deleted before it started, it runs during the call, with SONGCORE_CANCELLED or
+// SONGCORE_FAILED.
 typedef void (*songcore_done)(void* user, songcore_result result);
 
 // These work in the background, from any thread. `done` may be null. Requests during a
 // refresh become one refresh after it.
+//
+// You can refresh before the game starts, for example when your mod loads. `done` then runs
+// after the first refresh, which loads every level.
 void songcore_refresh(songcore_scope scope, songcore_done done, void* user);
 // Checks only these folders, which are levels or have some in them, for new, changed
 // and missing levels. The fastest way if you know what you changed. They must be in the

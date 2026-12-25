@@ -73,8 +73,9 @@ hooks. Both sides assert its size; keep the fields the same.
 
 Statics are only for the mod API, which mods use before the App container exists and across soft
 restarts: what mods register (`registry`), their event subscriptions (`MOD_EVENTS` in `api.rs`, and
-those in `registry` and `level_select.rs`), the config with the level paths that mods add, and
-`SongLoader::current()`, a weak reference to the running loader for the C ABI, which has none to pass.
+those in `registry` and `level_select.rs`), the config with the level paths that mods add,
+`SongLoader::current()`, a weak reference to the running loader for the C ABI, which has none to pass,
+and `EARLY` next to it, the mods that asked for a refresh before there was a loader.
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.

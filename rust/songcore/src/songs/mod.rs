@@ -12,6 +12,7 @@
 //! `api`, because mods subscribe before the game starts.
 
 mod events;
+mod game;
 mod level;
 mod loader;
 mod packs;

@@ -84,8 +84,8 @@ cache file and the thread count.
 
 1. Zenject creates `RuntimeSongLoader` in the App container. Its constructor makes the Rust
    `SongLoader`, which resolves the game's services and starts a Tokio runtime.
-2. `Initialize` makes it the current loader for the C ABI, requests the first refresh and starts
-   the [WIP timer](#wip-levels).
+2. `Initialize` makes it the current loader for the C ABI, requests the first refresh, also for
+   the mods that asked for one before, and starts the [WIP timer](#wip-levels).
 3. `Dispose` [cancels](#cancelling) the refreshes and forgets every level.
 4. The `SongLoader` is freed once the C++ object is collected and no work refers to it.
 
@@ -395,7 +395,8 @@ The events belong to the `SongLoader`. It passes them on to `MOD_EVENTS` in `api
 subscriptions of mods. That is a static, so mods can subscribe before the game starts, and their
 subscriptions survive a soft restart.
 
-Before the loader starts, refreshing and deleting fail at once, and there is no library.
+Before the loader starts, there is no library, and deleting fails at once. A refresh waits: its `done` is
+kept in a static, and the first refresh calls it. If the loader cannot be made, it fails.
 
 ## Known limits
 
