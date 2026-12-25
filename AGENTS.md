@@ -1,0 +1,224 @@
+# Developing SongCore
+
+SongCore is a Beat Saber mod for Quest that loads custom songs. It is written in Rust. C++ is
+only the glue for what Rust cannot do: `custom-types` classes and BSML UI.
+
+This file has the rules for changing the code. [docs/rust-interop.md](docs/rust-interop.md)
+explains the design in detail. Update it when you change the design.
+
+## Rules
+
+1. Write new code in Rust. Add C++ only for a `custom-types` class or BSML, and keep it a shim.
+2. Keep state in structs that Zenject owns, not in statics.
+3. Use an affinity hook when the hook needs state, and a plain hook when it does not.
+4. Use lapiz for async work. Never block the main thread.
+5. Call the game through `bs_cordl`. Avoid the raw IL2CPP API and `unsafe`.
+6. Create IL2CPP objects only when the game needs them.
+
+## Where code goes
+
+| Path | Put here |
+| --- | --- |
+| `rust/beatmap_models` | Serde structs for the `Info.dat` formats. Only data. |
+| `rust/song_load_rs` | Finding, loading, hashing and storing songs. No IL2CPP, so it is tested on a PC. |
+| `rust/songcore` | Everything that touches the game: hooks, services, level objects, events. |
+| `rust/songcore_ui` | The final library: entry points, the C ABI (`api.rs`) and the functions C++ calls (`ffi.rs`). |
+| `cpp` | `custom-types` classes, BSML UI and the bridge. |
+| `shared` | The public C ABI headers that other mods use. |
+
+If code does not need the game, put it in `song_load_rs` and test it. `songcore` then converts
+the result into what the game wants.
+
+## Hooks
+
+Hooks are in `rust/songcore/src/hooks`, one module per feature. Each module has an `install`
+function, which `hooks/mod.rs` calls.
+
+### Plain hooks
+
+Use `#[hook]` from quest-hook-rs when the hook needs only its arguments. It stays installed for
+the life of the process. Call the module's `install` from `hooks::install`.
+
+```rust
+pub fn install() {
+    install!(environment_by_serialized_name);
+}
+
+#[hook("", "EnvironmentsListModel", "GetEnvironmentInfoBySerializedName")]
+fn environment_by_serialized_name(
+    this: &mut EnvironmentsListModel,
+    serialized_name: Gc<Il2CppString>,
+) -> Gc<EnvironmentInfoSO> {
+    let found = environment_by_serialized_name.original(this, serialized_name);
+    // ...
+    found
+}
+```
+
+### Affinity hooks
+
+Use `#[affinity_hook]` from lapiz when the hook needs state. `#[inject]` names the Zenject
+service that has it. Lapiz installs the hook with the container and removes it when the container
+is disposed. Call the module's `install` from `hooks::install_app` or `hooks::install_game_core`,
+whichever container has the service.
+
+```rust
+pub fn install(container: &mut DiContainer) {
+    install_in!(container, note_was_spawned);
+}
+
+#[affinity_hook("", "BeatLineManager", "HandleNoteWasSpawned", final)]
+#[inject(RotationSpawnLinesOverride)]
+fn note_was_spawned(this: &mut BeatLineManager, note: Gc<NoteController>) {
+    let level = note_was_spawned.injected();
+    if !level.as_ref().is_some_and(RotationSpawnLinesOverride::hides) {
+        note_was_spawned.original(this, note);
+    }
+}
+```
+
+### For both
+
+- Give parameters and results their `bs_cordl` types. The signature is checked against the game
+  when the hook installs.
+- Call `original` unless the feature must replace the game's method. Skipping it also skips the
+  other mods' hooks that are closer to the original. If an affinity hook must skip it, make the
+  hook `final`, so that it is the closest one.
+- On an error, log it and fall back to `original` or its result where you can. Do not panic: a
+  panic aborts the game.
+- A plain hook that does not install is logged and left out. An affinity hook that flamingo
+  refuses stops the game. Check the log after a game update.
+
+## State and Zenject
+
+Do not add static singletons. A soft restart makes new Zenject containers, and state in a static
+would survive it. Put state in a struct that a Zenject service owns, and inject the service where
+it is needed.
+
+| Container | Lives for | Example |
+| --- | --- | --- |
+| App | One run of the game, until a soft restart | `RuntimeSongLoader`, which owns the Rust `SongLoader` |
+| Menu | The menu | The UI services |
+| GameCore | One play of a level | `OneSaberOverride` |
+
+- In an affinity hook, get the loader with `SongLoader::of(hook_name.injected())`.
+- `SongLoader::current()` is for the C ABI only, which has no container.
+- The few other statics (config, registries, events, the Tokio runtime) exist before the App
+  container or outlive it. A new static needs a reason like that, in a comment.
+
+## C++ glue
+
+Rust does not create game classes. C++ registers them with `custom-types`, and Rust has the
+logic and the state. A C++ method should do little more than call Rust.
+
+To add a service with state in Rust (`OneSaberOverride` is a small example to copy):
+
+1. Declare the class in `cpp/include` with `DECLARE_CLASS_CODEGEN`, and add a `static_assert` on
+   its size. Put `DEFINE_TYPE` and the shim methods in `cpp/src`, where the build finds every file.
+2. Mirror the class in `rust/songcore` as a `#[repr(C)]` struct that starts with an
+   `Il2CppObject`. Use `unsafe_impl_reference_type!` and assert the same size. The fields must
+   match the C++ ones exactly.
+3. Export what C++ calls as `songcore_rs_*` functions in `rust/songcore_ui/src/ffi.rs`, and
+   declare them in `cpp/include/songcore_rs.h`.
+4. Add the class to `Service` in `zenject.rs`, and bind it in `services.rs`. Zenject creates
+   and initializes services in binding order.
+
+A service whose state is not needed by Rust skips step 2.
+
+When Rust needs something that only C++ can do, add a small `sc_*` function. Its three places
+must agree: `cpp/include/songcore_bridge.h`, `cpp/src/RustBridge.cpp` and
+`rust/songcore/src/bridge.rs`. Do not hold a lock while calling one that runs UI code, because
+BSML calls back.
+
+## Async
+
+| Work | Run it with |
+| --- | --- |
+| Needs the main thread: Unity objects, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
+| Background work | `runtime::spawn`, on lapiz's Tokio runtime |
+| Blocking or heavy work, such as files | `spawn_blocking` from Tokio |
+| A C# `Task` for the game | `.into_il2cpp_task()`, or `completed_task` if the value is ready |
+
+```rust
+let songs = self.clone();
+self.main
+    .run(async move {
+        songs.publish_packs();
+        SONGS_LOADED.invoke(&levels);
+    })
+    .await?;
+```
+
+- Do not start threads yourself. A thread must be attached to IL2CPP before it uses the game,
+  and lapiz's runtime does that.
+- Never block the main thread on async work. That work may need the main thread, which would
+  deadlock.
+- To wait on the main thread, `.await` in a loop with `yield_now()`, which continues next frame.
+- Work on `songs.main` is cancelled by a soft restart. Treat that error as a normal end.
+- Do not hold a lock across an `.await`.
+
+## Using the game's types
+
+Use `bs_cordl` for the game's classes, fields and methods. With quest-hook-rs, it gives you typed
+and checked access. If you are about to look up a class by name, invoke a method by hand,
+transmute or do pointer arithmetic, look for the binding first.
+
+- Each class needs its feature in the `Cargo.toml` of the crate that names it. A missing type is
+  usually a missing feature.
+- A reference that may be null is a `Gc<T>`. One that is never null is a `NonNullGc<T>`. Do not
+  write `Option<NonNullGc<T>>`.
+- The garbage collector does not see Rust's heap. Keep an object there, or across an `.await`,
+  only in a `SafePtr`.
+- After you store a reference in a field of a game object, call `write_barrier` on that field.
+- In functions that return `anyhow::Result`, end every IL2CPP call with `.exception_text()?`.
+  A plain `?` also compiles, but keeps the exception where the collector may free it. Write one
+  call per line, without null checks between the links:
+
+```rust
+container
+    .BindInterfacesAndSelfTo_Type1(type_object(class)?)
+    .exception_text()?
+    .AsSingle()
+    .exception_text()?
+    .NonLazy()
+    .exception_text()?;
+```
+
+`unsafe` belongs at the C++ and C ABI boundary: `ffi.rs`, `api.rs`, calls to `sc_*` functions and
+the mirrors of C++ classes. Elsewhere it should be rare. Keep each block small, with a
+`// SAFETY:` comment that says why it is sound.
+
+## Data and style
+
+- Parse JSON with serde structs in `beatmap_models`. Do not pick members out of a
+  `serde_json::Value` by hand, and do not use Newtonsoft.
+- Many tools write map files, so a missing or mistyped member takes its default.
+- Level hashes must match PC SongCore. They are part of the level ID, which playlists and
+  leaderboards use.
+- Prefer concrete structs to type aliases, and to traits with one implementation.
+- Keep comments short, and say why rather than what.
+- If you change `shared`, change `rust/songcore_ui/src/api.rs` with it. Other mods depend on it.
+
+## Building and testing
+
+You need QPM2, `cargo ndk`, Python 3 and the nightly toolchain from `rust-toolchain.toml`.
+`qpm2 restore` fetches the C++ dependencies. See [README.md](README.md) for the first setup.
+
+```sh
+# On the PC
+cargo test --locked -p beatmap_models -p song_load_rs -p sha1_neon
+cargo check --locked --workspace
+
+# For the Quest
+qpm2 s build-debug   # quick build
+qpm2 s build         # release build
+qpm2 s copy          # debug build, copied to the headset
+qpm2 s log           # the mod's log
+qpm2 qmod zip        # the installable SongCore.qmod
+```
+
+After adding a dependency or a `bs_cordl` feature, run `cargo check` once without `--locked`.
+
+`cargo check` on a PC does not compile the C++. If you changed C++ or the bridge, also build for
+Android. Neither shows that a hook works: that needs a headset. If you did not test on one,
+say so in the pull request.
