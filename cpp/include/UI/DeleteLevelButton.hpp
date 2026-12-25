@@ -11,16 +11,15 @@
 
 
 #include "UI/ProgressBar.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "LevelSelect.hpp"
+#include "songcore.h"
 #include "IconCache.hpp"
 #include "ProgressBar.hpp"
 #include "bsml/BSML/Components/ModalView.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object, Zenject::IInitializable*, Zenject::ITickable*, System::IDisposable*) {
-        DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* standardLevelDetailViewController, LevelSelect* levelSelect, IconCache* iconCache, ProgressBar* progressBar);
-        DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
+        DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* standardLevelDetailViewController, LevelSelect* levelSelect, IconCache* iconCache, ProgressBar* progressBar);
         DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
         DECLARE_INSTANCE_FIELD_PRIVATE(LevelSelect*, _levelSelect);
         DECLARE_INSTANCE_FIELD_PRIVATE(IconCache*, _iconCache);
@@ -39,7 +38,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object
         DECLARE_INSTANCE_METHOD(void, AttemptDeleteCurrentlySelectedLevel);
         DECLARE_INSTANCE_METHOD(void, CommitDelete);
     private:
-        std::future<void> _songDeleteFuture;
+        /// @brief the deletion that is running, or null
+        songcore_completion* _songDelete = nullptr;
         void UpdateButtonState();
 
         void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);

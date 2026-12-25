@@ -1,7 +1,8 @@
 #include "UI/PlayButtonsUpdater.hpp"
 #include "CustomJSONData.hpp"
 #include "LevelSelect.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
+#include "Utils/Guard.hpp"
+#include "songcore.h"
 #include "logging.hpp"
 #include "hooking.hpp"
 
@@ -14,8 +15,7 @@ bool IsPracticeButtonInteractable = true;
 bool IsPlayButtonInteractable = true;
 
 namespace SongCore::UI {
-    void PlayButtonsUpdater::ctor(SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect) {
-        _runtimeSongLoader = runtimeSongLoader;
+    void PlayButtonsUpdater::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect) {
         _levelDetailViewController = levelDetailViewController;
         _levelSelect = levelSelect;
     }
@@ -24,10 +24,15 @@ namespace SongCore::UI {
         _playButton = _levelDetailViewController->_standardLevelDetailView->actionButton;
         _practiceButton = _levelDetailViewController->_standardLevelDetailView->practiceButton;
 
-        _isRefreshing = _runtimeSongLoader->AreSongsRefreshing;
+        _isRefreshing = songcore_are_songs_refreshing();
 
-        _runtimeSongLoader->SongsWillRefresh += {&PlayButtonsUpdater::SongsWillRefresh, this};
-        _runtimeSongLoader->SongsLoaded += {&PlayButtonsUpdater::SongsLoaded, this};
+        // Rust runs these, so nothing may be thrown out of them.
+        _songsWillRefreshSubscription = songcore_on_songs_will_refresh([](void* self) {
+            Guard("Updating the play buttons", [&] { static_cast<PlayButtonsUpdater*>(self)->SongsWillRefresh(); });
+        }, this);
+        _songsLoadedSubscription = songcore_on_songs_loaded([](void* self, songcore_level const* const*, size_t) {
+            Guard("Updating the play buttons", [&] { static_cast<PlayButtonsUpdater*>(self)->SongsLoaded(); });
+        }, this);
         _disablingModsSubscription = songcore_rs_on_play_button_disabling_mods_changed(&PlayButtonsUpdater::DisablingModsSink, this);
         _levelSelect->LevelWasSelected += {&PlayButtonsUpdater::LevelWasSelected, this};
 
@@ -35,8 +40,8 @@ namespace SongCore::UI {
     }
 
     void PlayButtonsUpdater::Dispose() {
-        _runtimeSongLoader->SongsWillRefresh += {&PlayButtonsUpdater::SongsWillRefresh, this};
-        _runtimeSongLoader->SongsLoaded += {&PlayButtonsUpdater::SongsLoaded, this};
+        songcore_off_songs_will_refresh(_songsWillRefreshSubscription);
+        songcore_off_songs_loaded(_songsLoadedSubscription);
         songcore_rs_off_play_button_disabling_mods_changed(_disablingModsSubscription);
         _levelSelect->LevelWasSelected -= {&PlayButtonsUpdater::LevelWasSelected, this};
 
@@ -70,7 +75,7 @@ namespace SongCore::UI {
         UpdatePlayButtonsState();
     }
 
-    void PlayButtonsUpdater::SongsLoaded(std::span<SongLoader::CustomBeatmapLevel* const> levels) {
+    void PlayButtonsUpdater::SongsLoaded() {
         _isRefreshing = false;
         UpdatePlayButtonsState();
     }
@@ -105,7 +110,7 @@ namespace SongCore::UI {
 
 // since the game decided to update button interactability more often, we also have to hook things
 // TODO: port to Rust. Blocked: it re-applies the interactability of the PlayButtonsUpdater Zenject
-// service, a C++ custom type driven by C++ events on RuntimeSongLoader and by the Rust play
+// service, a C++ custom type driven by the Rust song events and play
 // button state (rust/songcore/src/registry.rs). The service and its events stay C++ while custom
 // types and UI do (docs/rust-interop.md).
 MAKE_AUTO_HOOK_MATCH(

@@ -1,4 +1,4 @@
-//! Refreshing and deleting, with a stand-in for the game.
+//! Loading, refreshing and deleting levels.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,42 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Result, bail};
 use song_load_rs::details::SaveDataVersion;
 use song_load_rs::library::Level;
-use song_load_rs::load::{self, CheckedLevel, FileNames, Game, LevelInfo, Loaded};
+use song_load_rs::load::{self, FileNames, LevelData};
 use song_load_rs::loader::{Progress, SongLoader, Summary};
 use tempfile::{TempDir, tempdir};
-
-/// An `Info.dat` here is a list of file names: song, cover and beatmap. Its
-/// levels are their durations.
-struct FakeGame;
-
-impl Game for FakeGame {
-    type SaveData = Vec<String>;
-    type Object = f32;
-
-    fn parse(&self, info: &LevelInfo) -> Result<Vec<String>> {
-        Ok(serde_json::from_str(&info.text)?)
-    }
-
-    fn names(&self, data: &Vec<String>) -> Result<FileNames> {
-        let [song, cover, beatmap] = &data[..] else {
-            bail!("wrong number of files");
-        };
-        Ok(FileNames {
-            song: song.clone(),
-            cover: cover.clone(),
-            audio_data: None,
-            difficulties: vec![(beatmap.clone(), String::new())],
-        })
-    }
-
-    fn create(&self, _: Vec<String>, level: &CheckedLevel) -> Result<f32> {
-        assert!(level.folder.join(&level.names.song).is_file());
-        Ok(level.duration)
-    }
-}
 
 /// Silence: 8-bit mono at 1000 Hz.
 fn wav(seconds: f32) -> Vec<u8> {
@@ -61,7 +30,14 @@ fn wav(seconds: f32) -> Vec<u8> {
     file
 }
 
-type Songs = SongLoader<Arc<Loaded<f32>>>;
+const INFO: &str = r#"{
+    "_version": "2.0.0",
+    "_songFilename": "song",
+    "_coverImageFilename": "cover",
+    "_difficultyBeatmapSets": [{"_difficultyBeatmaps": [{"_beatmapFilename": "map"}]}]
+}"#;
+
+type Songs = SongLoader<Arc<LevelData>>;
 
 struct Setup {
     temp: TempDir,
@@ -90,7 +66,7 @@ impl Setup {
     fn add(&self, name: &str, seconds: f32) {
         let folder = self.path(name);
         fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("Info.dat"), r#"["song", "cover", "map"]"#).unwrap();
+        fs::write(folder.join("Info.dat"), INFO).unwrap();
         fs::write(folder.join("song"), wav(seconds)).unwrap();
         fs::write(folder.join("cover"), "").unwrap();
         // Hashed, so each level gets its own ID.
@@ -106,7 +82,7 @@ impl Setup {
                 vec![(self.path("songs"), false), (self.path("wip"), true)],
                 full,
                 move |path, wip| {
-                    Ok(load::load(&FakeGame, &cache, &unpack, path, wip)?.map(Arc::new))
+                    Ok(load::load(&cache, &unpack, path, wip)?.map(Arc::new))
                 },
                 |progress| self.progress.lock().unwrap().push(progress),
             )
@@ -133,12 +109,59 @@ async fn loads_levels_and_reports_progress() {
 
     let (path, level) = setup.songs.by_path(&setup.path("songs/a")).unwrap();
     assert_eq!(path, setup.path("songs/a"));
-    assert_eq!((level.object.object, level.wip), (12.5, false));
+    assert_eq!((level.object.duration, level.wip), (12.5, false));
     assert_eq!(level.object.version, SaveDataVersion::V3);
     let (_, wip) = setup.songs.by_path(&setup.path("wip/b")).unwrap();
     assert!(wip.id.starts_with("custom_level_") && wip.id.ends_with(" WIP"));
     assert!(setup.songs.by_id(&wip.id).is_some());
     assert!(setup.path("cache.json").is_file());
+}
+
+#[tokio::test]
+async fn loads_a_v4_level() {
+    let setup = Setup::new();
+    setup.add("songs/a", 2.0);
+    let folder = setup.path("songs/a");
+    // With a byte order mark, and entries that the game skips.
+    let info = r#"{
+        "version": "4.0.1",
+        "audio": {"songFilename": "song", "audioDataFilename": "audio"},
+        "coverImageFilename": "cover",
+        "difficultyBeatmaps": [
+            null,
+            {"beatmapDataFilename": "map", "lightshowDataFilename": "lights"},
+            {"beatmapDataFilename": "map"}
+        ]
+    }"#;
+    let info = format!("\u{feff}{info}");
+    fs::write(folder.join("Info.dat"), &info).unwrap();
+    fs::write(folder.join("audio"), "").unwrap();
+    // The level does not load without every file it names.
+    assert_eq!(setup.refresh(true).await, Summary { loaded: 0, total: 1 });
+    fs::write(folder.join("lights"), "").unwrap();
+    assert_eq!(setup.refresh(true).await, Summary { loaded: 1, total: 1 });
+
+    let level = &setup.songs.all()[0].1.object;
+    assert_eq!((level.version, &*level.info, level.duration), (SaveDataVersion::V4, &*info, 2.0));
+    assert!(level.details.is_some());
+    let names = |beatmap: &str, lightshow: &str| (beatmap.to_owned(), lightshow.to_owned());
+    assert_eq!(
+        level.files,
+        FileNames {
+            song: "song".into(),
+            cover: "cover".into(),
+            audio_data: Some("audio".into()),
+            difficulties: vec![names("map", "lights"), names("map", "")],
+        }
+    );
+}
+
+#[tokio::test]
+async fn skips_an_info_dat_that_is_not_json() {
+    let setup = Setup::new();
+    setup.add("songs/a", 1.0);
+    fs::write(setup.path("songs/a/Info.dat"), &INFO[1..]).unwrap();
+    assert_eq!(setup.refresh(true).await, Summary { loaded: 0, total: 1 });
 }
 
 #[tokio::test]
@@ -179,7 +202,7 @@ async fn uses_the_saved_cache() {
         ..setup
     };
     setup.refresh(true).await;
-    assert_eq!(setup.songs.all()[0].1.object.object, 4.0);
+    assert_eq!(setup.songs.all()[0].1.object.duration, 4.0);
 }
 
 #[tokio::test]
@@ -188,7 +211,7 @@ async fn an_unknown_length_is_0_and_not_remembered() {
     setup.add("songs/a", 1.0);
     fs::write(setup.path("songs/a/song"), "not audio").unwrap();
     setup.refresh(true).await;
-    assert_eq!(setup.songs.all()[0].1.object.object, 0.0);
+    assert_eq!(setup.songs.all()[0].1.object.duration, 0.0);
     let saved = fs::read_to_string(setup.path("cache.json")).unwrap();
     assert!(!saved.contains("songDuration"), "{saved}");
 }

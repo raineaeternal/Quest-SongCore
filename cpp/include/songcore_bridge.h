@@ -36,9 +36,6 @@ class CustomLevelInfoSaveDataV2;
 
 namespace SongCore::SongLoader {
 class CustomBeatmapLevel;
-class CustomBeatmapLevelsRepository;
-class CustomLevelPack;
-class RuntimeSongLoader;
 }
 
 /// The dictionary the BeatmapLevel constructor takes.
@@ -82,43 +79,18 @@ GlobalNamespace::IBeatmapLevelData* sc_custom_level_data(GlobalNamespace::Beatma
 // Startup: il2cpp helpers, custom-types registration and BSML.
 void sc_install() noexcept;
 
-// A loaded level. `path` is the folder or zip it came from, not NUL-terminated.
-struct sc_song {
-    char const* path;
-    size_t path_length;
-    bool wip;
-    SongCore::SongLoader::CustomBeatmapLevel* level;
-};
-
-using sc_owner = SongCore::SongLoader::RuntimeSongLoader;
-
-// What `owner` has to do at each step. Those marked "main thread" run events, and
-// must be called there.
-
-// Main thread.
-void sc_songs_will_refresh(sc_owner* owner);
-// `loaded` of the `total` levels are already loaded.
-void sc_songs_found(sc_owner* owner, size_t loaded, size_t total);
-// One more level was tried.
-void sc_song_loaded(sc_owner* owner);
-// Every level is loaded: fills the level packs. `songs` has the WIP ones last.
-// Slow with many levels, so not for the main thread.
-void sc_songs_loaded(sc_owner* owner, sc_song const* songs, size_t count);
-// The refresh is done: gives the game the packs. Main thread.
-void sc_songs_publish(sc_owner* owner);
-// Main thread, as is the next.
-void sc_song_will_be_deleted(sc_owner* owner, sc_song const* song);
-void sc_song_deleted(sc_owner* owner, sc_song const* song);
-
-// The loader's packs and repository, and what it is doing.
-// Main thread.
-void sc_refresh_level_packs(sc_owner* owner);
-SongCore::SongLoader::CustomLevelPack* sc_custom_level_pack(sc_owner* owner);
-SongCore::SongLoader::CustomLevelPack* sc_custom_wip_level_pack(sc_owner* owner);
-SongCore::SongLoader::CustomBeatmapLevelsRepository* sc_repository(sc_owner* owner);
-bool sc_are_songs_refreshing(sc_owner* owner);
-bool sc_are_songs_loaded(sc_owner* owner);
-float sc_load_progress(sc_owner* owner);
+// The level packs and their repositories. Main thread.
+// A CustomLevelPack without levels. Null after logging an error.
+GlobalNamespace::BeatmapLevelPack* sc_new_level_pack(StringW id, StringW name, UnityEngine::Sprite* cover);
+// An empty CustomBeatmapLevelsRepository. Null after logging an error.
+GlobalNamespace::BeatmapLevelsRepository* sc_new_repository();
+// These need a CustomBeatmapLevelsRepository, which the game's own is too, see
+// Hooks/SongLoadingHooks.cpp. The game sees added and removed packs after
+// sc_repository_update.
+void sc_repository_add(GlobalNamespace::BeatmapLevelsRepository* repository, GlobalNamespace::BeatmapLevelPack* pack);
+void sc_repository_remove(GlobalNamespace::BeatmapLevelsRepository* repository, GlobalNamespace::BeatmapLevelPack* pack);
+void sc_repository_clear(GlobalNamespace::BeatmapLevelsRepository* repository);
+void sc_repository_update(GlobalNamespace::BeatmapLevelsRepository* repository);
 
 // BSML::Lite::ArrayToSprite. Null on failure.
 UnityEngine::Sprite* sc_sprite_from_array(uint8_t const* data, size_t length);

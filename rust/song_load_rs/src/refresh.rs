@@ -2,10 +2,9 @@
 
 /// A refresh to run.
 #[derive(Debug, PartialEq)]
-pub struct Refresh<T, D> {
+pub struct Refresh<D> {
     /// Whether to reload every level, or only load new ones.
     pub full: bool,
-    pub target: T,
     /// Who to tell when it is done.
     pub done: Vec<D>,
 }
@@ -13,12 +12,12 @@ pub struct Refresh<T, D> {
 /// Runs one refresh at a time. Those requested meanwhile become a single one
 /// after it.
 #[derive(Debug)]
-pub struct RefreshQueue<T, D> {
+pub struct RefreshQueue<D> {
     running: bool,
-    next: Option<Refresh<T, D>>,
+    next: Option<Refresh<D>>,
 }
 
-impl<T, D> RefreshQueue<T, D> {
+impl<D> RefreshQueue<D> {
     pub const fn new() -> Self {
         RefreshQueue {
             running: false,
@@ -27,11 +26,10 @@ impl<T, D> RefreshQueue<T, D> {
     }
 
     /// Returns the refresh if the caller has to run it now, and then call
-    /// [`RefreshQueue::finish`]. A queued one uses the latest `target`.
-    pub fn request(&mut self, full: bool, target: T, done: D) -> Option<Refresh<T, D>> {
+    /// [`RefreshQueue::finish`].
+    pub fn request(&mut self, full: bool, done: D) -> Option<Refresh<D>> {
         let mut refresh = Refresh {
             full,
-            target,
             done: vec![done],
         };
         if !self.running {
@@ -53,14 +51,14 @@ impl<T, D> RefreshQueue<T, D> {
     }
 
     /// Ends the running refresh. Returns the next one, for the caller to run.
-    pub fn finish(&mut self) -> Option<Refresh<T, D>> {
+    pub fn finish(&mut self) -> Option<Refresh<D>> {
         let next = self.next.take();
         self.running = next.is_some();
         next
     }
 }
 
-impl<T, D> Default for RefreshQueue<T, D> {
+impl<D> Default for RefreshQueue<D> {
     fn default() -> Self {
         Self::new()
     }

@@ -80,6 +80,12 @@ pub struct BeatmapKey {
 unsafe_impl_value_type!(in quest_hook::libil2cpp for BeatmapKey => "" . "BeatmapKey");
 
 impl BeatmapKey {
+    /// The game's key, with values that its enums do not declare.
+    pub fn of(key: &bs_cordl::GlobalNamespace::BeatmapKey) -> Self {
+        // SAFETY: the same C# struct, and C# enums are integers.
+        unsafe { std::ptr::from_ref(key).cast::<Self>().read() }
+    }
+
     pub fn level_id(&self) -> String {
         self.level_id
             .as_ref()

@@ -2,9 +2,11 @@
 //! in the order they made them, now that only the classes are still C++.
 
 use lapiz_rs::Zenjector;
+use lapiz_rs::task::UnityExecutor;
+use lapiz_rs::zenject::DiContainer;
 use log::error;
 
-use crate::runtime;
+use crate::hooks;
 use crate::zenject::{self, Container, Location, Service};
 
 /// `id` and `version` are the ones the mod gives scotland2.
@@ -13,20 +15,29 @@ pub fn install(id: &str, version: &str) {
         Ok(zenjector) => zenjector,
         Err(e) => return error!("Cannot get the zenjector: {e}"),
     };
-    // First, because the song loader starts a refresh as soon as it can.
-    if let Err(e) = zenjector.install(Location::APP, runtime::install) {
-        return error!("Cannot install the main-thread executor: {e}");
-    }
+    // First, because the song loader needs it.
+    install_in(zenjector, Location::APP, |container| {
+        if let Err(e) = UnityExecutor::install(container) {
+            error!("Cannot bind the main-thread executor: {e}");
+        }
+    });
     zenject::install(zenjector, Location::APP, bind_app);
     zenject::install(zenjector, Location::MENU, bind_menu);
     zenject::install(zenjector, Location::GAME_CORE, bind_game_core);
+    // After the services they inject.
+    install_in(zenjector, Location::APP, hooks::install_app);
+    install_in(zenjector, Location::GAME_CORE, hooks::install_game_core);
 }
 
-/// Capabilities and the play button are module state now, so the classes the
-/// C++ bound for them are gone; `Characteristics` state moved to
-/// `characteristics`, initialized by the C++ `LevelLoader`.
+fn install_in(zenjector: Zenjector, location: Location, function: fn(&mut DiContainer)) {
+    if let Err(e) = zenjector.install(location, function) {
+        error!("Cannot install into {location:?}: {e}");
+    }
+}
+
+/// `RuntimeSongLoader` owns the `songs::SongLoader`, which has the
+/// characteristics too.
 fn bind_app(container: Container) {
-    zenject::bind(container, Service::LevelLoader);
     zenject::bind(container, Service::RuntimeSongLoader);
     zenject::bind(container, Service::IconCache);
 }
@@ -42,11 +53,7 @@ fn bind_menu(container: Container) {
     zenject::bind(container, Service::LevelSelect);
 }
 
-/// The overrides do their work in their ctors, as they did in C++.
-///
-/// TODO: set `overrides` from this callback and drop both C++ classes; `songs`
-/// already has the level details they read. Blocked: they clear the overrides
-/// in `Dispose`, and lapiz_rs has no callback for when a container is disposed.
+/// The overrides read the level in their constructors, see `overrides`.
 fn bind_game_core(container: Container) {
     zenject::bind(container, Service::RotationSpawnLinesOverride);
     zenject::bind(container, Service::OneSaberOverride);

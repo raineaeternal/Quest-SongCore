@@ -13,30 +13,30 @@ use bs_cordl::GlobalNamespace::{
 use bs_cordl::HMUI::IconSegmentedControl_DataItem;
 use bs_cordl::System::Collections::Generic::List_1;
 use bs_cordl::System::Nullable_1;
+use lapiz_rs::affinity_hook;
+use lapiz_rs::zenject::DiContainer;
 use log::{error, info};
-use quest_hook::hook;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppString, NonNullGc};
 
 use crate::bridge;
-use crate::characteristics;
-use crate::songs::{self, Level};
+use crate::songs::{self, Level, RuntimeSongLoader, SongLoader};
 use crate::types::{BeatmapKey, Characteristic, Difficulty, GameplayType};
 
 
-pub fn install() {
-    install!(set_content, handle_characteristic_selected,);
+pub fn install(container: &mut DiContainer) {
+    install_in!(container, set_content, handle_characteristic_selected,);
 }
 
 /// Only custom levels carry the `Info.dat` details, so the library answers
 /// for the C++'s cast to `CustomBeatmapLevel`.
-fn custom_level(level: NonNullGc<BeatmapLevel>) -> Option<(std::path::PathBuf, Level)> {
+fn custom_level(songs: &SongLoader, level: NonNullGc<BeatmapLevel>) -> Option<(std::path::PathBuf, Level)> {
     if !Il2CppClass::find("SongCore::SongLoader", "CustomBeatmapLevel")
         .is_some_and(|custom| custom.is_assignable_from(level.class()))
     {
         return None;
     }
     // SongCore gives every level it creates an id.
-    songs::by_id(&level.levelID.to_string_lossy())
+    songs.by_id(&level.levelID.to_string_lossy())
 }
 
 /// The view's key. `types::BeatmapKey` mirrors `bs_cordl`'s with the enums as
@@ -51,7 +51,8 @@ fn beatmap_key(view: &StandardLevelDetailView) -> BeatmapKey {
     }
 }
 
-#[hook("", "StandardLevelDetailView", "SetContent")]
+#[affinity_hook("", "StandardLevelDetailView", "SetContent")]
+#[inject(RuntimeSongLoader)]
 fn set_content(
     this: &mut StandardLevelDetailView,
     level: Gc<BeatmapLevel>,
@@ -70,38 +71,47 @@ fn set_content(
         default_characteristic,
         player_data,
     );
-    let Some((path, custom)) = level.as_nonnull().and_then(custom_level) else {
+    let Some(songs) = songs::of(set_content.injected()) else {
+        return;
+    };
+    let Some((path, custom)) = level.as_nonnull().and_then(|level| custom_level(&songs, level)) else {
         return;
     };
     if let Some(control) = this._beatmapCharacteristicSegmentedControlController.as_nonnull() {
-        set_characteristic_labels(control, &path, &custom);
+        set_characteristic_labels(&songs, control, &path, &custom);
     }
     if let Some(control) = this._beatmapDifficultySegmentedControlController.as_nonnull() {
-        set_difficulty_labels(control, &custom, &beatmap_key(this));
+        set_difficulty_labels(&songs, control, &custom, &beatmap_key(this));
     }
 }
 
 /// After a characteristic is selected, the difficulty labels are set again.
-#[hook(
+#[affinity_hook(
     "",
     "StandardLevelDetailView",
     "HandleBeatmapCharacteristicSegmentedControlControllerDidSelectBeatmapCharacteristic"
 )]
+#[inject(RuntimeSongLoader)]
 fn handle_characteristic_selected(
     this: &mut StandardLevelDetailView,
     controller: Gc<BeatmapCharacteristicSegmentedControlController>,
     characteristic: Characteristic,
 ) {
     handle_characteristic_selected.original(this, controller, characteristic);
-    let Some((_, custom)) = this._beatmapLevel.as_nonnull().and_then(custom_level) else {
+    let Some(songs) = songs::of(handle_characteristic_selected.injected()) else {
+        return;
+    };
+    let level = this._beatmapLevel.as_nonnull();
+    let Some((_, custom)) = level.and_then(|level| custom_level(&songs, level)) else {
         return;
     };
     if let Some(control) = this._beatmapDifficultySegmentedControlController.as_nonnull() {
-        set_difficulty_labels(control, &custom, &beatmap_key(this));
+        set_difficulty_labels(&songs, control, &custom, &beatmap_key(this));
     }
 }
 
 fn set_characteristic_labels(
+    songs: &SongLoader,
     control: NonNullGc<BeatmapCharacteristicSegmentedControlController>,
     level_path: &Path,
     level: &Level,
@@ -129,7 +139,7 @@ fn set_characteristic_labels(
     let mut items: Vec<Gc<IconSegmentedControl_DataItem>> = Vec::new();
 
     for &characteristic in available {
-        let Some(info) = characteristics::by_characteristic(characteristic) else {
+        let Some(info) = songs.characteristics.by_characteristic(characteristic) else {
             success = false;
             break;
         };
@@ -178,6 +188,7 @@ fn set_characteristic_labels(
 }
 
 fn set_difficulty_labels(
+    songs: &SongLoader,
     control: NonNullGc<BeatmapDifficultySegmentedControlController>,
     level: &Level,
     key: &BeatmapKey,
@@ -188,8 +199,8 @@ fn set_difficulty_labels(
     let Some(mut segmented) = control._difficultySegmentedControl.as_nonnull() else {
         return;
     };
-    let Some(info) = characteristics::by_characteristic(key.characteristic) else {
-        error!("Characteristics are uninitialized, cannot set custom difficulty labels");
+    let Some(info) = songs.characteristics.by_characteristic(key.characteristic) else {
+        error!("Unknown characteristic, cannot set custom difficulty labels");
         return;
     };
     // The same C# list, with the enum as a plain integer.

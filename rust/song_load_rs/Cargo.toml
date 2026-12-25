@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 # Finds, checks, hashes and keeps the levels. Nothing in this crate may touch
-# il2cpp: what needs the game goes through `load::Game`. See docs/rust-interop.md.
+# il2cpp: `songcore` makes the game objects. See docs/rust-interop.md.
 
 [dependencies]
 anyhow = "1"

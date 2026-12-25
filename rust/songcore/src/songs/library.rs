@@ -1,58 +1,49 @@
-//! The loaded levels, and looking them up.
+//! Loading one level, and looking up the loaded ones.
 
 use std::path::Path;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::Arc;
 
 use anyhow::Result;
-use song_load_rs::cache::FileCache;
 use song_load_rs::load;
-use song_load_rs::loader::SongLoader;
 
-use super::{Level, LevelObject, Located};
+use super::{Level, Loaded, Located, SongLoader};
 use crate::config::CONFIG;
-use crate::loader::Loader;
 
-const CACHE_FILE: &str =
-    "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
+impl SongLoader {
+    /// Loads one level, a folder or a zip, and makes its game object. Blocks.
+    pub(super) fn load(&self, path: &Path, wip: bool) -> Result<Level> {
+        let unpack_folder = CONFIG
+            .read()
+            .expect("the config lock is never poisoned")
+            .unpack_folder();
+        let level = load::load(self.library.cache(), &unpack_folder, path, wip)?;
+        let object = self.objects.create(&level)?;
+        Ok(level.map(|data| {
+            Arc::new(Loaded {
+                object,
+                info: data.info,
+                version: data.version,
+                details: data.details,
+            })
+        }))
+    }
 
-pub(super) static SONGS: LazyLock<SongLoader<LevelObject>> =
-    LazyLock::new(|| SongLoader::new(CACHE_FILE));
+    /// The loaded levels, with those that are not WIP first.
+    pub fn all(&self) -> Vec<Located> {
+        self.library.all()
+    }
 
-/// The song info cache.
-pub fn cache() -> &'static RwLock<FileCache> {
-    SONGS.cache()
-}
+    /// The level loaded from `path`, or whose files are there.
+    pub fn by_path(&self, path: &Path) -> Option<Located> {
+        self.library.by_path(path)
+    }
 
-/// Loads one level, a folder or a zip, without adding it to the loaded ones.
-/// Blocks.
-pub fn load(loader: &Loader, path: &Path, wip: bool) -> Result<Level> {
-    let unpack_folder = CONFIG
-        .read()
-        .expect("the config lock is never poisoned")
-        .unpack_folder();
-    Ok(load::load(loader, cache(), &unpack_folder, path, wip)?.map(Arc::new))
-}
+    /// Ignores case, as does [`Self::by_hash`].
+    pub fn by_id(&self, id: &str) -> Option<Located> {
+        self.library.by_id(id)
+    }
 
-/// The loaded levels, with those that are not WIP first.
-pub fn all() -> Vec<Located> {
-    SONGS.all()
-}
-
-/// The level loaded from `path`, or whose files are there.
-pub fn by_path(path: &Path) -> Option<Located> {
-    SONGS.by_path(path)
-}
-
-/// Ignores case, as does [`by_hash`].
-pub fn by_id(id: &str) -> Option<Located> {
-    SONGS.by_id(id)
-}
-
-pub fn by_hash(hash: &str) -> Option<Located> {
-    SONGS.by_hash(hash)
-}
-
-/// Forgets every level, without deleting any files.
-pub fn clear() {
-    SONGS.clear();
+    pub fn by_hash(&self, hash: &str) -> Option<Located> {
+        self.library.by_hash(hash)
+    }
 }

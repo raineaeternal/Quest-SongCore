@@ -27,15 +27,6 @@ namespace IncludedAssets {
         inline constexpr uint8_t Colors_png[] = {
             #embed "../../assets/Resources/Colors.png"
         };
-        inline constexpr uint8_t CustomLevelsCover_png[] = {
-            #embed "../../assets/Resources/CustomLevelsCover.png"
-        };
-        inline constexpr uint8_t CustomLevelsCoverEvil_png[] = {
-            #embed "../../assets/Resources/CustomLevelsCoverEvil.png"
-        };
-        inline constexpr uint8_t CustomWIPLevelsCover_png[] = {
-            #embed "../../assets/Resources/CustomWIPLevelsCover.png"
-        };
         inline constexpr uint8_t DeleteIcon_png[] = {
             #embed "../../assets/Resources/DeleteIcon.png"
         };
@@ -100,9 +91,6 @@ namespace IncludedAssets {
 
     namespace Resources {
         inline constexpr std::span<const uint8_t> Colors_png{raw::Colors_png};
-        inline constexpr std::span<const uint8_t> CustomLevelsCover_png{raw::CustomLevelsCover_png};
-        inline constexpr std::span<const uint8_t> CustomLevelsCoverEvil_png{raw::CustomLevelsCoverEvil_png};
-        inline constexpr std::span<const uint8_t> CustomWIPLevelsCover_png{raw::CustomWIPLevelsCover_png};
         inline constexpr std::span<const uint8_t> DeleteIcon_png{raw::DeleteIcon_png};
         inline constexpr std::span<const uint8_t> Environment_png{raw::Environment_png};
         inline constexpr std::span<const uint8_t> ExtraDiffsIcon_png{raw::ExtraDiffsIcon_png};

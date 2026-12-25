@@ -1,14 +1,10 @@
-//! What `song_load_rs` needs from the game to load a level: its `Info.dat`
-//! parsers and its level objects.
-//!
-//! The C++ `LevelLoader` is a frozen copy kept for other mods. Change level
-//! loading here.
+//! Makes the game's level objects from what `song_load_rs` loads.
 
 use std::ffi::CString;
 use std::iter::repeat_n;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
 use bs_cordl::BeatmapLevelSaveDataVersion4::{
@@ -32,25 +28,25 @@ use quest_hook::libil2cpp::{
     unsafe_impl_value_type, write_barrier,
 };
 use smallvec::{SmallVec, smallvec};
-use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::details::SaveDataVersion;
 use song_load_rs::level;
-use song_load_rs::load::{CheckedLevel, FileNames, Game, LevelInfo};
+use song_load_rs::library::Level;
+use song_load_rs::load::LevelData;
 use song_load_rs::color;
 
 use crate::bridge::{
     LevelArgs, sc_custom_save_data_v3, sc_custom_save_data_v4, sc_new_level,
 };
-use crate::characteristics;
+use crate::characteristics::Characteristics;
 use crate::utils::{ExceptionText, Strings};
+use crate::zenject::{self, Container};
 
-/// `songcore_rs_loader`: the game objects loading needs.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Loader {
-    sprites: Gc<SpriteAsyncLoader>,
-    clips: Gc<AudioClipAsyncLoader>,
-    environments: Gc<EnvironmentsListModel>,
+/// The game objects that making levels needs.
+pub struct LevelObjects {
+    characteristics: Arc<Characteristics>,
+    sprites: SafePtr<SpriteAsyncLoader>,
+    clips: SafePtr<AudioClipAsyncLoader>,
+    environments: SafePtr<EnvironmentsListModel>,
 }
 
 // The game's dictionary keys. Modded characteristics are not variants of
@@ -88,52 +84,6 @@ unsafe_impl_value_type!(in quest_hook::libil2cpp for BasicDataKey => "System"."V
 type Beatmaps = Dictionary_2<DifficultyKey, Gc<FileDifficultyBeatmap>>;
 pub type BasicData = Dictionary_2<BasicDataKey, Gc<BeatmapBasicData>>;
 
-// Files
-
-fn text(string: Gc<Il2CppString>) -> String {
-    string
-        .as_ref()
-        .map(Il2CppString::to_string_lossy)
-        .unwrap_or_default()
-}
-
-/// `data._difficultyBeatmapSets` must not be null.
-fn names_v3(data: &StandardLevelInfoSaveData) -> FileNames {
-    FileNames {
-        song: text(data._songFilename),
-        cover: text(data._coverImageFilename),
-        audio_data: None,
-        difficulties: data
-            ._difficultyBeatmapSets
-            .as_slice()
-            .iter()
-            .filter_map(Gc::as_ref)
-            .filter_map(|set| set._difficultyBeatmaps.as_ref())
-            .flat_map(|maps| maps.as_slice())
-            .filter_map(Gc::as_ref)
-            .map(|map| (text(map._beatmapFilename), String::new()))
-            .collect(),
-    }
-}
-
-fn names_v4(data: &BeatmapLevelSaveData) -> Result<FileNames> {
-    Ok(FileNames {
-        song: text(data.audio.songFilename),
-        cover: text(data.coverImageFilename),
-        audio_data: Some(text(data.audio.audioDataFilename)),
-        difficulties: difficulties_v4(data)?
-            .iter()
-            .filter_map(Gc::as_ref)
-            .map(|map| {
-                (
-                    text(map.beatmapDataFilename),
-                    text(map.lightshowDataFilename),
-                )
-            })
-            .collect(),
-    })
-}
-
 fn difficulties_v4(
     data: &BeatmapLevelSaveData,
 ) -> Result<&[Gc<BeatmapLevelSaveData_DifficultyBeatmap>]> {
@@ -142,13 +92,6 @@ fn difficulties_v4(
 }
 
 // Save data
-
-/// A parsed `Info.dat`: a `CustomLevelInfoSaveDataV2` or a
-/// `CustomBeatmapLevelSaveDataV4`.
-pub enum SaveData {
-    V3(NonNullGc<StandardLevelInfoSaveData>),
-    V4(NonNullGc<BeatmapLevelSaveData>),
-}
 
 /// Parses a V2 or V3 Info.dat into a `CustomLevelInfoSaveDataV2`.
 fn parse_v3(info: &str) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
@@ -165,14 +108,6 @@ fn parse_v4(info: &str) -> Result<NonNullGc<BeatmapLevelSaveData>> {
         .exception_text()?;
     ensure!(!data.is_null(), "save data is null");
     NonNullGc::new(unsafe { sc_custom_save_data_v4(data, json) }).context("custom save data is null")
-}
-
-pub fn save_data_v3(source: &BeatmapSource) -> Result<NonNullGc<StandardLevelInfoSaveData>> {
-    parse_v3(&LevelInfo::read(source)?.text)
-}
-
-pub fn save_data_v4(source: &BeatmapSource) -> Result<NonNullGc<BeatmapLevelSaveData>> {
-    parse_v4(&LevelInfo::read(source)?.text)
 }
 
 // Colors
@@ -314,6 +249,7 @@ type Environments = SmallVec<[Gc<Il2CppString>; 4]>;
 
 /// The difficulties added so far. Their files exist, `song_load_rs` checks that.
 struct Difficulties<'a> {
+    characteristics: &'a Characteristics,
     folder: &'a Path,
     environments: &'a [Gc<Il2CppString>],
     /// Not null.
@@ -339,7 +275,7 @@ impl Difficulties<'_> {
                 let string = string.as_ref().map(Il2CppString::to_string_lossy);
                 string.unwrap_or_default()
             });
-        let Some(info) = characteristics::by_serialized_name(&characteristic_name) else {
+        let Some(info) = self.characteristics.by_serialized_name(&characteristic_name) else {
             return skip(format!("unknown characteristic '{characteristic_name}'"));
         };
         let (characteristic, rotates) = (info.sorting_order, info.contains_rotation_events);
@@ -431,19 +367,19 @@ impl Difficulties<'_> {
 
     fn level_data(
         &mut self,
-        level: &CheckedLevel,
+        level: &Level<LevelData>,
     ) -> Result<Gc<FileSystemBeatmapLevelData>> {
         if self.basic_data._count == 0 {
             bail!("no usable difficulties");
         }
-        let names = level.names;
-        let audio_data = names.audio_data.as_ref();
+        let files = &level.object.files;
+        let audio_data = files.audio_data.as_ref();
         let audio_data = audio_data.map_or_else(PathBuf::new, |name| self.folder.join(name));
         // The same C# class, spelled with the game's key.
         let beatmaps: Gc<GameBeatmaps> = self.beatmaps.cast().context("beatmap dictionary")?;
         FileSystemBeatmapLevelData::New(
-            Il2CppString::new(level.id),
-            Il2CppString::new(self.folder.join(&names.song).to_string_lossy()),
+            Il2CppString::new(&level.id),
+            Il2CppString::new(self.folder.join(&files.song).to_string_lossy()),
             Il2CppString::new(audio_data.to_string_lossy()),
             beatmaps,
         )
@@ -480,7 +416,29 @@ fn replace_nulls(mut data: NonNullGc<StandardLevelInfoSaveData>) {
     }
 }
 
-impl Loader {
+impl LevelObjects {
+    /// `container` is the game's App container. Main thread.
+    pub fn new(container: Container, characteristics: Arc<Characteristics>) -> Result<Self> {
+        let clips = AudioClipAsyncLoader::CreateDefault().exception_text()?;
+        let clips = clips.as_nonnull().context("the audio clip loader is null")?;
+        Ok(LevelObjects {
+            characteristics,
+            sprites: SafePtr::new(zenject::resolve(container)?),
+            clips: SafePtr::new(clips),
+            environments: SafePtr::new(zenject::resolve(container)?),
+        })
+    }
+
+    /// The `CustomBeatmapLevel` of a loaded level.
+    pub fn create(&self, level: &Level<LevelData>) -> Result<SafePtr<BeatmapLevel>> {
+        let info = &level.object.info;
+        let object = match level.object.version {
+            SaveDataVersion::V3 => self.create_v3(parse_v3(info)?, level)?,
+            SaveDataVersion::V4 => self.create_v4(parse_v4(info)?, level)?,
+        };
+        Ok(SafePtr::new(object))
+    }
+
     /// The serialized name of the environment, or of the default if the game
     /// does not have it.
     fn environment(
@@ -488,7 +446,7 @@ impl Loader {
         name: Gc<Il2CppString>,
         default: EnvironmentType,
     ) -> Result<Gc<Il2CppString>> {
-        let mut environments = self.environments;
+        let mut environments = self.environments.as_weak();
         let mut info = environments
             .GetEnvironmentInfoBySerializedName(name)
             .exception_text()?;
@@ -508,6 +466,7 @@ impl Loader {
         color_schemes: Gc<Il2CppArray<Gc<ColorScheme>>>,
     ) -> Result<Difficulties<'a>> {
         Ok(Difficulties {
+            characteristics: &self.characteristics,
             folder,
             environments,
             color_schemes,
@@ -523,16 +482,17 @@ impl Loader {
         song: Gc<Il2CppString>,
     ) -> Result<Gc<FileSystemPreviewMediaData>> {
         let folder = Il2CppString::new(folder.to_string_lossy());
-        FileSystemPreviewMediaData::New(self.sprites, self.clips, folder, cover, song)
+        FileSystemPreviewMediaData::New(self.sprites.as_gc(), self.clips.as_gc(), folder, cover, song)
             .exception_text()
     }
 
     fn create_v3(
         &self,
         data: NonNullGc<StandardLevelInfoSaveData>,
-        level: &CheckedLevel,
+        level: &Level<LevelData>,
     ) -> Result<NonNullGc<BeatmapLevel>> {
-        let folder = level.folder;
+        replace_nulls(data);
+        let folder = level.folder.as_path();
         let c_folder = CString::new(folder.as_os_str().as_bytes())?;
 
         // These names belong to the game's environment assets, which stay loaded.
@@ -581,7 +541,7 @@ impl Loader {
             save_data_v2: data.into(),
             save_data_v4: Gc::null(),
             level_data,
-            id: Il2CppString::new(level.id),
+            id: Il2CppString::new(&level.id),
             song_name: data._songName,
             song_sub_name: data._songSubName,
             song_author: data._songAuthorName,
@@ -592,7 +552,7 @@ impl Loader {
             time_offset: data._songTimeOffset,
             preview_start: data._previewStartTime,
             preview_duration: data._previewDuration,
-            duration: level.duration,
+            duration: level.object.duration,
             preview: self.preview(folder, data._coverImageFilename, data._songFilename)?,
             basic_data: difficulties.basic_data,
         })
@@ -601,9 +561,9 @@ impl Loader {
     fn create_v4(
         &self,
         data: NonNullGc<BeatmapLevelSaveData>,
-        level: &CheckedLevel,
+        level: &Level<LevelData>,
     ) -> Result<NonNullGc<BeatmapLevel>> {
-        let folder = level.folder;
+        let folder = level.folder.as_path();
         let c_folder = CString::new(folder.as_os_str().as_bytes())?;
 
         // These names belong to the game's environment assets, which stay loaded.
@@ -653,7 +613,7 @@ impl Loader {
             save_data_v2: Gc::null(),
             save_data_v4: data.into(),
             level_data,
-            id: Il2CppString::new(level.id),
+            id: Il2CppString::new(&level.id),
             song_name: data.song.title,
             song_sub_name: data.song.subTitle,
             song_author: data.song.author,
@@ -668,41 +628,10 @@ impl Loader {
             time_offset: 0.0,
             preview_start: data.audio.previewStartTime,
             preview_duration: data.audio.previewDuration,
-            duration: level.duration,
+            duration: level.object.duration,
             preview: self.preview(folder, data.coverImageFilename, preview_song)?,
             basic_data: difficulties.basic_data,
         })
-    }
-}
-
-impl Game for Loader {
-    type SaveData = SaveData;
-    /// A `CustomBeatmapLevel`.
-    type Object = SafePtr<BeatmapLevel>;
-
-    fn parse(&self, info: &LevelInfo) -> Result<SaveData> {
-        Ok(match info.version {
-            SaveDataVersion::V3 => SaveData::V3(parse_v3(&info.text)?),
-            SaveDataVersion::V4 => SaveData::V4(parse_v4(&info.text)?),
-        })
-    }
-
-    fn names(&self, data: &SaveData) -> Result<FileNames> {
-        match data {
-            SaveData::V3(data) => {
-                replace_nulls(*data);
-                Ok(names_v3(data))
-            }
-            SaveData::V4(data) => names_v4(data),
-        }
-    }
-
-    fn create(&self, data: SaveData, level: &CheckedLevel) -> Result<SafePtr<BeatmapLevel>> {
-        let object = match data {
-            SaveData::V3(data) => self.create_v3(data, level)?,
-            SaveData::V4(data) => self.create_v4(data, level)?,
-        };
-        Ok(SafePtr::new(object))
     }
 }
 
@@ -718,15 +647,4 @@ fn new_level(mut args: LevelArgs) -> Result<NonNullGc<BeatmapLevel>> {
     }
     // SAFETY: every reference in `args` is live and of the class C++ expects.
     NonNullGc::new(unsafe { sc_new_level(&args) }).context("level is null")
-}
-
-/// Unwraps for C++, logging an error and returning null.
-pub fn or_log<T>(folder: &Path, result: Result<NonNullGc<T>>) -> *mut T {
-    match result {
-        Ok(object) => object.as_gc().get_pointer_mut(),
-        Err(error) => {
-            warn!("Cannot load {}: {error:#}", folder.display());
-            null_mut()
-        }
-    }
 }

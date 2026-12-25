@@ -1,7 +1,5 @@
 #pragma once
 
-#include "SongLoader/CustomBeatmapLevel.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
 #include "custom-types/macros.hpp"
 #include "lapiz/macros.hpp"
 #include "bsml/BSML.hpp"
@@ -24,12 +22,10 @@
 #include "UnityEngine/RenderMode.hpp"
 #include "HMUI/CurvedCanvasSettings.hpp"
 
-#include "SongLoader/RuntimeSongLoader.hpp"
 #include "bsml/BSML/Components/TextGradientUpdater.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, ProgressBar, System::Object, Zenject::IInitializable*, System::IDisposable*, Zenject::ITickable *) {
-    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::GameScenesManager* gameScenesManager);
-    DECLARE_INSTANCE_FIELD(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
+    DECLARE_CTOR(ctor, GlobalNamespace::GameScenesManager* gameScenesManager);
     DECLARE_INSTANCE_FIELD(GlobalNamespace::GameScenesManager*, _gameScenesManager);
 
     using SceneTransitionType = GlobalNamespace::GameScenesManager::SceneTransitionType;
@@ -78,8 +74,11 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, ProgressBar, System::Object, Zenj
     void ShowMessage(std::string message, float time);
     void ShowMessage(std::string message);
 
-    void RuntimeSongLoaderOnSongRefresh();
-    void RuntimeSongLoaderOnSongLoaded(std::span<SongLoader::CustomBeatmapLevel* const> customLevels);
+    std::uint64_t _songsWillRefreshSubscription;
+    std::uint64_t _songsLoadedSubscription;
+
+    void SongsWillRefresh();
+    void SongsLoaded(size_t count);
     void ShowCanvasForSeconds(float time);
     void HideCanvas();
     void UpdateLoadingBarColor();

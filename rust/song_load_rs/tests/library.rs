@@ -109,21 +109,20 @@ fn lists_wip_levels_last() {
 
 #[test]
 fn refreshes_requested_meanwhile_are_merged() {
-    let refresh = |full, target, done: &[i32]| {
+    let refresh = |full, done: &[i32]| {
         Some(Refresh {
             full,
-            target,
             done: done.to_vec(),
         })
     };
     let mut queue = RefreshQueue::new();
-    assert_eq!(queue.request(false, 'a', 1), refresh(false, 'a', &[1]));
-    assert_eq!(queue.request(true, 'b', 2), None);
-    assert_eq!(queue.request(false, 'c', 3), None);
-    assert_eq!(queue.finish(), refresh(true, 'c', &[2, 3]));
+    assert_eq!(queue.request(false, 1), refresh(false, &[1]));
+    assert_eq!(queue.request(true, 2), None);
+    assert_eq!(queue.request(false, 3), None);
+    assert_eq!(queue.finish(), refresh(true, &[2, 3]));
     // That one is now running.
-    assert_eq!(queue.request(false, 'd', 4), None);
-    assert_eq!(queue.finish(), refresh(false, 'd', &[4]));
+    assert_eq!(queue.request(false, 4), None);
+    assert_eq!(queue.finish(), refresh(false, &[4]));
     assert_eq!(queue.finish(), None);
-    assert_eq!(queue.request(false, 'e', 5), refresh(false, 'e', &[5]));
+    assert_eq!(queue.request(false, 5), refresh(false, &[5]));
 }

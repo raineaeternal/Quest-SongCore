@@ -1,6 +1,6 @@
 //! Finding, checking, hashing, loading and keeping levels, without il2cpp.
-//! [`loader`] is the async entry point, and [`load::Game`] is what it needs from
-//! the game.
+//! [`loader`] is the async entry point. [`load::load`] returns what a level's
+//! files say, for the caller to make the game's object from.
 //!
 //! The C++ on `main` is the specification. Hashes and lengths must stay bit for
 //! bit what it returned, quirks included: level IDs and cached song lengths

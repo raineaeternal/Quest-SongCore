@@ -1,1 +1,20 @@
-{}
+{
+  // Cap RA's caches instead of letting them grow to 70% of 31 GiB.
+  "rust-analyzer.lru": {
+    "high": { "percentOfSystemMemory": 25 },
+    "query": { "capacity": 64 },
+    "defMap": { "capacity": 64 }
+  },
+  // Don't let the background check use the whole machine: -Zthreads=8 in
+  // .cargo/config.toml doubles rustc's peak RSS; a bounded -j keeps the
+  // cargo check that RA spawns beside the language server's own RAM.
+  "rust-analyzer.check.workspace": true,
+  "rust-analyzer.check.extraArgs": ["-j", "4"],
+  // RA scans these for files; target/ and build/ are pure noise.
+  "rust-analyzer.files.excludeDirs": ["target", "build", ".cache", "assets"],
+  "files.watcherExclude": {
+    "**/target/**": true,
+    "**/build/**": true,
+    "**/.cache/**": true
+  }
+}

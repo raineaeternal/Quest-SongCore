@@ -6,7 +6,6 @@
 #include "songcore_rs.h"
 
 #include "SongLoader/CustomBeatmapLevel.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
 
 #include "bsml/Helpers/delegates.hpp"
 
@@ -82,7 +81,7 @@ namespace SongCore {
         // get a view into the levelid
         std::string_view hashView(eventArgs.levelID);
         // remove `custom_level_` from the front
-        hashView = hashView.substr(SongLoader::RuntimeSongLoader::CUSTOM_LEVEL_PREFIX_ID.size());
+        hashView = hashView.substr(std::string_view("custom_level_").size());
         // possibly remove ` WIP` from the end
         eventArgs.hash = hashView.substr(0, hashView.size() - (eventArgs.isWIP ? 4 : 0));
 

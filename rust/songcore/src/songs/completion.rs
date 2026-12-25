@@ -2,29 +2,19 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use log::warn;
-
-use super::host::{Host, last_host};
-
 /// Runs when the work is done, on the thread that did it.
-pub type Done = Box<dyn FnOnce() + Send>;
+pub(super) type Done = Box<dyn FnOnce() + Send>;
 
-/// A refresh or deletion that a C ABI caller can wait for.
+/// A refresh or deletion that a caller can wait for.
 #[derive(Clone, Default)]
 pub struct Completion(Arc<(Mutex<bool>, Condvar)>);
 
 impl Completion {
-    /// Runs `start` with the last `RuntimeSongLoader` and what it has to call
-    /// when done. Without one, there is nothing to wait for.
-    pub(super) fn of(work: &str, start: impl FnOnce(Host, Done)) -> Self {
-        let Some(host) = last_host() else {
-            warn!("Cannot {work}, no song loader has started yet");
-            return Self::done();
-        };
+    /// Also returns what to call when the work is done.
+    pub(super) fn new() -> (Self, Done) {
         let completion = Self::default();
         let finished = completion.clone();
-        start(host, Box::new(move || finished.finish()));
-        completion
+        (completion, Box::new(move || finished.finish()))
     }
 
     fn lock(&self) -> MutexGuard<'_, bool> {
@@ -48,6 +38,7 @@ impl Completion {
             .expect("the completion lock is never poisoned");
     }
 
+    /// For when there is nothing to wait for.
     pub fn done() -> Self {
         let completion = Self::default();
         completion.finish();
