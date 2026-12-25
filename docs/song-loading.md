@@ -295,9 +295,10 @@ opened levels need it. A `CustomLevel` keeps its objects in `SafePtr`s, so they 
 ### Commit
 
 Everything slow is prepared before this, off the main thread: the new library, the sorted lists for the
-packs, and what was added and removed. Then, in one frame on the main thread:
+packs, the [repositories](#giving-levels-to-the-game), and what was added and removed. Then, in one frame
+on the main thread:
 
-1. Put the lists in the packs, and replace the library.
+1. Replace the library, and put the lists in the packs.
 2. Publish the packs, with those that mods registered.
 3. Run `library_changed`.
 4. Run `refresh_ended`, and tell the callers.
@@ -364,14 +365,19 @@ code never guesses a length from the beatmaps.
 
 ## Giving levels to the game
 
-There are two packs, "Custom Levels" and "Custom WIP Levels", each sorted by song name. Publishing
-runs on the main thread:
+There are two packs, "Custom Levels" and "Custom WIP Levels", each sorted by song name. The game
+finds them in two repositories: ours has these and the packs that mods registered, and the game's has its
+own packs and all of ours. Filling them takes an insert or two for each level, so a refresh does that in
+the background:
 
-1. Remove our packs from the game's repository, and clear our own.
-2. Add the two packs and those that mods registered to ours.
-3. Update our repository, and add all its packs to the game's.
+1. On the main thread, list the packs of the game and of mods. The game's are those in its repository that
+   are not in ours.
+2. In the background, make two new repositories from these and our two packs with their new levels.
+3. In the commit, put the contents of the new ones in the old ones. The objects stay the same, so whoever
+   has one sees the new packs, and the menu never reads one that is being filled.
 
-When a mod registers or removes a pack, only this runs, in the next frame. `library_changed` then runs
+If the game's repository got other packs between 1 and 3, the commit makes the new ones again. When a mod
+registers or removes a pack, all of this runs on the main thread, in the next frame. `library_changed` then runs
 with nothing added or removed.
 
 These hooks answer the game from the library. They get the loader by injection:

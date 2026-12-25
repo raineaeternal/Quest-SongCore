@@ -8,6 +8,7 @@ use quest_hook::libil2cpp::{Il2CppString, NonNullGc};
 use song_load_rs::info::{DifficultyInfo, Environments};
 
 use crate::characteristics::Characteristics;
+use crate::runtime::assert_main_thread;
 use crate::types::{Characteristic, CharacteristicDifficulty, Difficulty};
 use crate::utils::ExceptionText;
 
@@ -30,6 +31,8 @@ impl Game {
         mut model: NonNullGc<EnvironmentsListModel>,
         characteristics: &Characteristics,
     ) -> Result<Self> {
+        // The environments are Unity objects.
+        assert_main_thread();
         let mut default = |of: EnvironmentType| {
             let info = model.GetFirstEnvironmentInfoWithType(of).exception_text()?;
             let name = info.as_ref().context("there is no default environment")?._serializedName;

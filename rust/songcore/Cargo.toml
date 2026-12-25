@@ -108,6 +108,7 @@ features = [
     "SliderData+Type",
     "StandardLevelDetailView",
     "System+Collections+Generic+HashSet_1",
+    "System+Collections+Generic+IEnumerable_1",
     "System+Collections+Generic+List_1",
     "System+DateTime",
     "System+Threading+CancellationToken",

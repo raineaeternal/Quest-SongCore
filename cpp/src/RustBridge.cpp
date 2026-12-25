@@ -5,7 +5,6 @@
 #include "songcore_bridge.h"
 
 #include "SongLoader/CustomBeatmapLevel.hpp"
-#include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
 #include "UI/IconCache.hpp"
 #include "Utils/Guard.hpp"
@@ -22,7 +21,6 @@
 #include <string_view>
 
 using SongCore::SongLoader::CustomBeatmapLevel;
-using SongCore::SongLoader::CustomBeatmapLevelsRepository;
 using SongCore::SongLoader::CustomLevelPack;
 
 extern "C" {
@@ -54,28 +52,6 @@ GlobalNamespace::BeatmapLevelPack* sc_new_level_pack(StringW id, StringW name, U
     return Guard("Creating a level pack", [&]() -> GlobalNamespace::BeatmapLevelPack* {
         return CustomLevelPack::New_ctor(id, name, cover);
     });
-}
-
-GlobalNamespace::BeatmapLevelsRepository* sc_new_repository() {
-    return Guard("Creating a levels repository", []() -> GlobalNamespace::BeatmapLevelsRepository* {
-        return CustomBeatmapLevelsRepository::New_ctor();
-    });
-}
-
-void sc_repository_add(GlobalNamespace::BeatmapLevelsRepository* repository, GlobalNamespace::BeatmapLevelPack* pack) {
-    Guard("Adding a level pack", [&] { i2c::cast<CustomBeatmapLevelsRepository*>(repository)->AddLevelPack(pack); });
-}
-
-void sc_repository_remove(GlobalNamespace::BeatmapLevelsRepository* repository, GlobalNamespace::BeatmapLevelPack* pack) {
-    Guard("Removing a level pack", [&] { i2c::cast<CustomBeatmapLevelsRepository*>(repository)->RemoveLevelPack(pack); });
-}
-
-void sc_repository_clear(GlobalNamespace::BeatmapLevelsRepository* repository) {
-    Guard("Clearing the level packs", [&] { i2c::cast<CustomBeatmapLevelsRepository*>(repository)->ClearLevelPacks(); });
-}
-
-void sc_repository_update(GlobalNamespace::BeatmapLevelsRepository* repository) {
-    Guard("Updating the level packs", [&] { i2c::cast<CustomBeatmapLevelsRepository*>(repository)->FixBackingDictionaries(); });
 }
 
 void sc_install() noexcept {

@@ -159,6 +159,9 @@ self.main
   of our own.
 - Do not start threads yourself. A thread must be attached to IL2CPP before it uses the game,
   and lapiz's runtime does that.
+- Where code itself needs the main thread, or must not run on it, use `assert_main_thread` or
+  `assert_background_thread` from `runtime.rs`, with a line above that says why. Do not add them to
+  functions that only call such code. Debug builds check them. A release does not.
 - Never block the main thread on async work. That work may need the main thread, which would
   deadlock.
 - To wait on the main thread, `.await` in a loop with `yield_now()`, which continues next frame.

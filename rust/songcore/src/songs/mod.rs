@@ -17,6 +17,7 @@ mod level;
 mod loader;
 mod packs;
 mod refresh;
+pub(crate) mod repository;
 
 pub use events::{Events, Outcome};
 pub use level::CustomLevel;

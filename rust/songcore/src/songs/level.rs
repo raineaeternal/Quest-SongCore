@@ -23,6 +23,7 @@ use super::game::Game;
 use crate::Str;
 use crate::bridge::{LevelArgs, sc_new_level};
 use crate::characteristics::Characteristics;
+use crate::runtime::assert_background_thread;
 use crate::types::{BasicDataKey, CharacteristicDifficulty, GameplayType};
 use crate::utils::{ExceptionText, color};
 use crate::zenject;
@@ -88,6 +89,7 @@ impl CustomLevel {
         Il2CppString::new(path.to_string_lossy())
     }
 
+    /// Only names the files. The game reads them when it plays the level.
     fn create_data(&self) -> Result<SafePtr<FileSystemBeatmapLevelData>> {
         let mut beatmaps =
             Dictionary_2::<CharacteristicDifficulty, Gc<FileDifficultyBeatmap>>::New_0()
@@ -135,8 +137,10 @@ impl LevelFactory {
         Game::read(self.environments.as_weak(), characteristics)
     }
 
-    /// Fails if the game could not play any of its difficulties. Any thread.
+    /// Fails if the game could not play any of its difficulties. Any thread but the main one,
+    /// where creating many would drop frames.
     pub(super) fn create(&self, level: Level, game: &Arc<Game>) -> Result<CustomLevel> {
+        assert_background_thread();
         let Level { info, .. } = &level;
         let environments = game.environments(&info.environments);
         let schemes = color_schemes(info)?;

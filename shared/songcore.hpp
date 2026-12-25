@@ -497,6 +497,7 @@ inline Registry<LevelWillBeDeleted>& level_will_be_deleted_handlers() {
 
 /// The events, on the main thread. Keep the Subscription for as long as you want the
 /// event; destroying it ends the subscription. See the C header for when they run.
+// TODO: Decide whether to guarantee the main thread, see songs/events.rs.
 
 inline Subscription on_refresh_started(detail::RefreshStarted callback) {
     auto const key = new char;

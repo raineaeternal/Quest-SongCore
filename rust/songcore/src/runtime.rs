@@ -1,10 +1,12 @@
 //! The threads for everything that does not need the main thread. What does runs on the
-//! `main` executor of `songs::SongLoader`.
+//! `main` executor of `songs::SongLoader`. The asserts check that each is where it belongs.
 
 use std::future::Future;
 use std::io;
 
+use bs_cordl::UnityEngine::Object;
 use lapiz_rs::task::tokio_builder;
+use log::error;
 
 /// A Tokio runtime whose threads are attached to il2cpp. Make it once il2cpp has started.
 pub struct Runtime(
@@ -34,4 +36,29 @@ impl Drop for Runtime {
             runtime.shutdown_background();
         }
     }
+}
+
+/// For code that uses Unity objects. Only checked in debug builds, where
+/// being wrong aborts the game.
+#[track_caller]
+pub fn assert_main_thread() {
+    if cfg!(debug_assertions) {
+        assert!(is_main_thread().unwrap_or(true), "this must run on the main thread");
+    }
+}
+
+/// For code that blocks or takes long, which would freeze the game on the main thread. As
+/// [`assert_main_thread`].
+#[track_caller]
+pub fn assert_background_thread() {
+    if cfg!(debug_assertions) {
+        assert!(!is_main_thread().unwrap_or(false), "this must not run on the main thread");
+    }
+}
+
+/// `None` after logging an error, if Unity does not say.
+fn is_main_thread() -> Option<bool> {
+    Object::CurrentThreadIsMainThread()
+        .inspect_err(|error| error!("Cannot tell whether this is the main thread: {error}"))
+        .ok()
 }

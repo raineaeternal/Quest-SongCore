@@ -149,7 +149,7 @@ Each header includes what it needs, so a mod can include only the headers it use
 ## Port status
 
 Everything on `main` is ported except what a C++ custom type or BSML forces to stay C++:
-the level and pack classes, their repository, the service classes, the UI views,
+the level and pack classes, the service classes, the UI views,
 and the hooks that hand those out (`cpp/src/Hooks`). The rest of the C++ is the bridge. Nothing that uses il2cpp has run on a headset yet.
 
 ## Building and checking

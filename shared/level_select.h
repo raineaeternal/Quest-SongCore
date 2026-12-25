@@ -36,6 +36,7 @@ typedef struct {
 } songcore_level_selected;
 
 // Runs on the main thread.
+// TODO: Decide whether to guarantee the main thread, see songs/events.rs.
 uint64_t songcore_on_level_was_selected(void (*callback)(void* user, songcore_level_selected const* selected),
                                         void* user);
 bool songcore_off_level_was_selected(uint64_t subscription);

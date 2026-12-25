@@ -18,7 +18,6 @@
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
-#include "GlobalNamespace/BeatmapLevelsRepository.hpp"
 #include "GlobalNamespace/FileSystemPreviewMediaData.hpp"
 #include "GlobalNamespace/GameplayType.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
@@ -64,18 +63,9 @@ SongCore::SongLoader::CustomBeatmapLevel* sc_new_level(sc_level_args const* args
 // Startup: il2cpp helpers, custom-types registration and BSML.
 void sc_install() noexcept;
 
-// The level packs and their repositories. Main thread.
+// The level packs. Main thread.
 // A CustomLevelPack without levels. Null after logging an error.
 GlobalNamespace::BeatmapLevelPack* sc_new_level_pack(StringW id, StringW name, UnityEngine::Sprite* cover);
-// An empty CustomBeatmapLevelsRepository. Null after logging an error.
-GlobalNamespace::BeatmapLevelsRepository* sc_new_repository();
-// These need a CustomBeatmapLevelsRepository, which the game's own is too, see
-// Hooks/SongLoadingHooks.cpp. The game sees added and removed packs after
-// sc_repository_update.
-void sc_repository_add(GlobalNamespace::BeatmapLevelsRepository* repository, GlobalNamespace::BeatmapLevelPack* pack);
-void sc_repository_remove(GlobalNamespace::BeatmapLevelsRepository* repository, GlobalNamespace::BeatmapLevelPack* pack);
-void sc_repository_clear(GlobalNamespace::BeatmapLevelsRepository* repository);
-void sc_repository_update(GlobalNamespace::BeatmapLevelsRepository* repository);
 
 // BSML::Lite::ArrayToSprite. Null on failure.
 UnityEngine::Sprite* sc_sprite_from_array(uint8_t const* data, size_t length);

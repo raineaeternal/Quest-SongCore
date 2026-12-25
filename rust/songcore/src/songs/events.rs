@@ -1,4 +1,8 @@
 //! What the menu and mods learn about the levels. All of it runs on the main thread.
+//!
+//! TODO: Decide whether to guarantee mods the main thread. Nothing checks it, and a callback of a
+//! request made after the game ended already runs on the caller's thread. If so, add
+//! `assert_main_thread` where these run. If not, take it out of the headers in `shared`.
 
 use std::sync::Arc;
 

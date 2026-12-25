@@ -107,6 +107,7 @@ impl Level {
         Ok((level, new))
     }
 
+    /// The SHA-1 of its files, as in the ID.
     pub fn hash(&self) -> &str {
         hash_from_level_id(&self.id)
     }
@@ -129,6 +130,7 @@ impl Level {
     }
 }
 
+/// Reads an Info.dat of any version.
 fn parse(info: &str) -> serde_json::Result<(Info, LevelDetails)> {
     Ok(if is_v4(info) {
         let info = v4::Info::from_json(info)?;
