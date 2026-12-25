@@ -1,0 +1,38 @@
+[package]
+name = "song_load_bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Compares this branch's song loading with older versions. See README.md.
+
+# A workspace of its own, so that the old versions stay out of the mod's Cargo.lock.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+beatmap_models = { path = "../beatmap_models" }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+song_load_async = { package = "song_load_rs", path = "../song_load_rs" }
+# The last commit before the async rewrite.
+song_load_original = { package = "song_load_rs", git = "https://github.com/raineaeternal/Quest-SongCore", rev = "33f3937" }
+# dev/rust-interop-fern-rebased on 2026-12-25.
+song_load_raine = { package = "song_load_rs", git = "https://github.com/raineaeternal/Quest-SongCore", rev = "e998c53" }
+
+[dev-dependencies]
+criterion = "0.8"
+
+[[bench]]
+name = "refresh"
+harness = false
+
+# As the mod's.
+[profile.release]
+opt-level = 3
+lto = true
+
+[profile.bench]
+inherits = "release"
