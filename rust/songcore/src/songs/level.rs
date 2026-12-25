@@ -164,23 +164,25 @@ impl LevelFactory {
                 Environments::Listed(_) => map.environment,
                 Environments::ByRotation { .. } => rotates.into(),
             };
-            let environment = at(&environments, environment).with_context(|| {
+            // A negative index becomes a huge one, which is out of range too.
+            let environment = *environments.get(environment as usize).with_context(|| {
                 let count = environments.len();
                 format!("environment index {environment} is out of range for {count} environments")
             })?;
+            let scheme = schemes.as_slice().get(map.color_scheme as usize);
             let data = BeatmapBasicData::New(
                 map.jump_speed,
                 map.jump_offset,
                 EnvironmentName {
                     _environmentName: Il2CppString::new(environment),
                 },
-                at(schemes.as_slice(), map.color_scheme).unwrap_or(Gc::null()),
+                scheme.copied().unwrap_or_default(),
                 0,
                 0,
                 0,
                 0,
-                strings(&map.mappers),
-                strings(&map.lighters),
+                Il2CppArray::new(map.mappers.iter().map(Il2CppString::new)),
+                Il2CppArray::new(map.lighters.iter().map(Il2CppString::new)),
             )
             .exception_text()?;
             let basic_key = BasicDataKey {
@@ -204,8 +206,8 @@ impl LevelFactory {
             song_name: Il2CppString::new(&info.song_name),
             song_sub_name: Il2CppString::new(&info.song_sub_name),
             song_author: Il2CppString::new(&info.song_author),
-            mappers: strings(&info.mappers),
-            lighters: strings(&info.lighters),
+            mappers: Il2CppArray::new(info.mappers.iter().map(Il2CppString::new)),
+            lighters: Il2CppArray::new(info.lighters.iter().map(Il2CppString::new)),
             bpm: info.bpm,
             loudness: info.loudness,
             time_offset: info.time_offset,
@@ -237,7 +239,6 @@ impl LevelFactory {
         .exception_text()
     }
 }
-
 
 /// In a managed array, because the GC does not see Rust's heap.
 fn color_schemes(info: &Info) -> Result<Gc<Il2CppArray<Gc<ColorScheme>>>> {
