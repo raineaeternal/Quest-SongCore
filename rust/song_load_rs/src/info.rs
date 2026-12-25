@@ -1,14 +1,13 @@
 //! What a level's Info.dat says, the same for every version of the format.
 //! [`crate::details`] has what it says to mods.
 
-use std::path::Path;
+use std::sync::LazyLock;
 
 use beatmap_models::{Difficulty, v2, v4};
+use regex::Regex;
+use smallvec::SmallVec;
 
-use crate::beatmap::BeatmapSource;
 use crate::color::Color;
-use crate::hash::DifficultyFiles;
-use crate::level::{LevelFiles, has_legacy_color_overrides};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InfoVersion {
@@ -227,20 +226,63 @@ fn color_scheme_v4(scheme: &v4::ColorScheme, overrides: bool) -> ColorScheme {
     }
 }
 
+/// The game enables both color overrides when migrating schemes from before 4.0.1.
+fn has_legacy_color_overrides(version: &str) -> bool {
+    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?$")
+            .expect("the pattern is valid")
+    });
+    let Some(version) = VERSION.captures(version) else {
+        return false;
+    };
+    let numbers = version.iter().skip(1).flatten();
+    let numbers: Result<SmallVec<[i32; 4]>, _> =
+        numbers.map(|number| number.as_str().parse()).collect();
+    numbers.is_ok_and(|numbers| numbers[..] < [4, 0, 1][..])
+}
+
+/// Whether an Info.dat is V4 or later. One without a readable version is not.
+///
+/// Like the game, this looks only at the first 50 bytes and allows a single
+/// digit for the patch. Without a patch, `4.0` is older than `4.0.0`.
+pub fn is_v4(info: &str) -> bool {
+    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#""_?version"(?-u:\s)*:(?-u:\s)*"([0-9]+)\.([0-9]+)(?:\.([0-9]?))?""#)
+            .expect("the pattern is valid")
+    });
+    let Some(version) = VERSION.captures(&info[..info.floor_char_boundary(50)]) else {
+        return false;
+    };
+    // "4.0." matches, but its empty patch is not a number.
+    let numbers = version.iter().skip(1).flatten();
+    let numbers: Result<SmallVec<[i32; 4]>, _> =
+        numbers.map(|number| number.as_str().parse()).collect();
+    numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
+}
+
 impl Info {
-    /// The files it names, in the level at `source`.
-    pub fn files<'a>(&'a self, source: &'a BeatmapSource) -> LevelFiles<'a> {
-        let difficulties = self.difficulties.iter().map(|map| DifficultyFiles {
-            beatmap: Path::new(&map.beatmap),
-            lightshow: Path::new(&map.lightshow),
-        });
-        LevelFiles {
-            source,
-            song: Path::new(&self.song_file),
-            cover: Path::new(&self.cover_file),
-            audio_data: self.audio_data_file.as_deref().map(Path::new),
-            difficulties: difficulties.collect(),
+    /// The files that a level needs, each once. An empty name is a missing file.
+    pub fn files(&self) -> Vec<&str> {
+        let mut files = vec![&*self.song_file, &*self.cover_file];
+        for file in self.hashed_files() {
+            if !files.contains(&file) {
+                files.push(file);
+            }
         }
+        files
+    }
+
+    /// The files that are hashed after the Info.dat, in this order. A file can be
+    /// there more than once.
+    pub fn hashed_files(&self) -> Vec<&str> {
+        let mut files = Vec::with_capacity(1 + 2 * self.difficulties.len());
+        files.extend(self.audio_data_file.as_deref());
+        for map in &self.difficulties {
+            files.push(&map.beatmap);
+            // Most difficulties have no lightshow.
+            files.extend(Some(&*map.lightshow).filter(|name| !name.is_empty()));
+        }
+        files
     }
 }
 
@@ -306,5 +348,54 @@ mod tests {
         assert_eq!(scheme.saber_a, Color::opaque(1.0, 0.0, 0.0));
         assert_eq!(scheme.saber_b, Color::BLACK);
         assert!(Info::from(info("4.0.0")).color_schemes[0].override_lights);
+    }
+
+    #[test]
+    fn detects_v4() {
+        for info in [
+            r#"{"version":"4.0.0""#,
+            "\u{feff}{\n  \"version\" : \"4.0.1\",",
+            r#"{"_version":"10.2.3"}"#,
+            r#"{"version":"4.1"}"#,
+        ] {
+            assert!(is_v4(info), "{info}");
+        }
+        for info in [
+            "",
+            "{}",
+            r#"{"_version":"2.1.0"}"#,
+            r#"{"version":"3.9.9"}"#,
+            r#"{"version":"4.0"}"#,
+            r#"{"version":"4.0."}"#,
+            r#"{"version":"4.0.10"}"#,
+            r#"{"version":"4"}"#,
+            r#"{"version":4.0}"#,
+            r#"{"version":"99999999999.0.0"}"#,
+            r#"{"song":{"title":"a very long title here, then"},"version":"4.0.0"}"#,
+        ] {
+            assert!(!is_v4(info), "{info}");
+        }
+        // Cutting at 50 bytes must not split a character.
+        assert!(!is_v4(&"é".repeat(40).replacen('é', "x", 1)));
+    }
+
+    #[test]
+    fn legacy_color_override_versions() {
+        for version in ["4.0", "4.0.0", "4.0.0.9", "3.9.9", "2.0.0"] {
+            assert!(has_legacy_color_overrides(version), "{version}");
+        }
+        for version in [
+            "",
+            "4",
+            "4.0.1",
+            "4.1",
+            "4.0.0.",
+            "-1.0",
+            "+3.0",
+            "4.0.0.0.0",
+            "4.0.0b",
+        ] {
+            assert!(!has_legacy_color_overrides(version), "{version}");
+        }
     }
 }

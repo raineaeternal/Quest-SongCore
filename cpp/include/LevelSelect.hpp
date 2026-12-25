@@ -4,6 +4,7 @@
 #include "beatsaber-hook/callback.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
+#include "SongLoader/RuntimeSongLoader.hpp"
 #include "songcore_rs.h"
 
 #include "Zenject/IInitializable.hpp"
@@ -43,8 +44,9 @@ namespace SongCore {
 // custom-types delegates, and to feed the watchers in cpp/src/UI.
 // See rust/songcore/src/level_select.rs.
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore, LevelSelect, System::Object, Zenject::IInitializable*, System::IDisposable*) {
-        DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController);
+        DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, SongLoader::RuntimeSongLoader* runtimeSongLoader);
 
+        DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
         DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
 
         DECLARE_OVERRIDE_METHOD_MATCH(void, Initialize, &Zenject::IInitializable::Initialize);

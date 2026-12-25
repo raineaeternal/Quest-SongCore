@@ -1,25 +1,25 @@
 //! Finding, reading, checking, hashing, loading and keeping levels, without
-//! il2cpp. `beatmap_models` reads the Info.dat. [`loader::LevelLoader`] loads [`Level`]s, and [`library::Library`]
-//! keeps them.
+//! il2cpp. `beatmap_models` reads the Info.dat. [`refresh::LevelLoader`] compares the
+//! disk with a [`library::Library`], and makes a new one with the [`Level`]s that
+//! changed.
 //!
-//! The C++ on `main` is the specification. Hashes and lengths must stay bit for
-//! bit what it returned, quirks included: level IDs and cached song lengths
+//! Hashes and lengths must stay bit for bit what they are, quirks included: level IDs
 //! depend on them.
 
 pub mod audio;
 pub mod beatmap;
 pub mod cache;
 pub mod color;
-pub mod config;
 pub mod details;
+pub mod disk;
 pub mod hash;
 pub mod info;
 pub mod level;
 pub mod library;
-mod load;
-pub mod loader;
+pub mod queue;
 pub mod refresh;
+pub mod scan;
 pub mod text;
 pub mod version;
 
-pub use load::Level;
+pub use level::Level;

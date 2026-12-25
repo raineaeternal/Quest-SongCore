@@ -11,7 +11,8 @@ use bs_cordl::GlobalNamespace::{
 };
 use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
 
-use crate::registry::{self, CharacteristicInfo, EventKind};
+use crate::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
+use crate::registry::EventKind;
 use crate::types::Characteristic;
 use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr};
 
@@ -20,7 +21,7 @@ pub struct Characteristics {
     collection: SafePtr<BeatmapCharacteristicCollection>,
     enable_360_degree_levels: bool,
     lists: Mutex<Lists>,
-    /// To [`registry::CHARACTERISTICS_UPDATED`].
+    /// To `updated` of [`CHARACTERISTICS`].
     subscription: u64,
 }
 
@@ -79,7 +80,7 @@ impl Characteristics {
         );
         let this = Arc::new_cyclic(|this: &Weak<Self>| {
             let this = this.clone();
-            let subscription = registry::CHARACTERISTICS_UPDATED.subscribe(move |(info, kind)| {
+            let subscription = CHARACTERISTICS.updated.subscribe(move |(info, kind)| {
                 let Some(this) = this.upgrade() else {
                     return;
                 };
@@ -95,7 +96,7 @@ impl Characteristics {
                 subscription,
             }
         });
-        for info in registry::registered_characteristics() {
+        for info in CHARACTERISTICS.all() {
             this.add(info);
         }
         this
@@ -163,6 +164,12 @@ impl Characteristics {
             .cloned()
     }
 
+    /// Also those that are disabled.
+    pub fn all(&self) -> Vec<CharacteristicInfo> {
+        let lists = self.lists();
+        lists.enabled.iter().chain(&lists.disabled).cloned().collect()
+    }
+
     pub fn by_serialized_name(&self, serialized_name: &str) -> Option<CharacteristicInfo> {
         self.find(|info| info.serialized_name == serialized_name)
     }
@@ -174,6 +181,6 @@ impl Characteristics {
 
 impl Drop for Characteristics {
     fn drop(&mut self) {
-        registry::CHARACTERISTICS_UPDATED.unsubscribe(self.subscription);
+        CHARACTERISTICS.updated.unsubscribe(self.subscription);
     }
 }

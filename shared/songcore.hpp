@@ -16,12 +16,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -30,7 +30,6 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
-#include "GlobalNamespace/BeatmapLevelsRepository.hpp"
 #include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
 #include "UnityEngine/Sprite.hpp"
 
@@ -67,39 +66,6 @@ public:
 
 private:
     std::function<void()> end;
-};
-
-/// A refresh or deletion in flight. Destroying it stops caring, not the work.
-class Completion {
-public:
-    Completion() = default;
-    explicit Completion(songcore_completion* completion) : completion(completion) {}
-
-    Completion(Completion&& other) noexcept : completion(std::exchange(other.completion, nullptr)) {}
-    Completion& operator=(Completion&& other) noexcept {
-        if (this != &other) {
-            release();
-            completion = std::exchange(other.completion, nullptr);
-        }
-        return *this;
-    }
-    Completion(Completion const&) = delete;
-    Completion& operator=(Completion const&) = delete;
-    ~Completion() { release(); }
-
-    bool is_done() const { return songcore_completion_is_done(completion); }
-    /// Do not call on the main thread.
-    void wait() const { songcore_completion_wait(completion); }
-
-private:
-    void release() {
-        if (completion) {
-            songcore_completion_free(completion);
-            completion = nullptr;
-        }
-    }
-
-    songcore_completion* completion = nullptr;
 };
 
 /// A held level: one retain, kept until the last copy is gone.
@@ -376,39 +342,102 @@ inline Subscription on_characteristics_updated(detail::CharacteristicChanged cal
 
 // Levels and loading
 
-inline Completion refresh_songs(bool full_refresh) { return Completion(songcore_refresh_songs(full_refresh)); }
-inline void refresh_level_packs() { songcore_refresh_level_packs(); }
-inline Completion delete_song(std::string_view path) { return Completion(songcore_delete_song(path)); }
-inline Completion delete_level(Level const& level) { return Completion(songcore_delete_level(level.get())); }
+/// A held library: every level at one moment. For several questions, ask the same one.
+class Library {
+public:
+    explicit Library(songcore_library const* borrowed) : library(songcore_library_retain(borrowed)) {}
 
-inline bool are_songs_refreshing() { return songcore_are_songs_refreshing(); }
-inline bool are_songs_loaded() { return songcore_are_songs_loaded(); }
-inline float load_progress() { return songcore_load_progress(); }
+    /// Nothing until the first refresh of the game is done.
+    static std::optional<Library> current() {
+        auto const held = songcore_library_current();
+        if (!held) {
+            return std::nullopt;
+        }
+        std::optional<Library> library(std::in_place, held);
+        songcore_library_release(held);
+        return library;
+    }
 
-/// Calls `visit` for every level, each borrowed, with the WIP ones last.
-template <typename F>
-void all_levels(F&& visit) {
-    songcore_all_levels(
-        +[](void* user, songcore_level const* const* levels, std::size_t count) {
-            using Visit = std::remove_reference_t<F>;
-            (*static_cast<Visit*>(user))(std::span(levels, count));
-        },
-        &visit);
+    Library(Library const& other) : library(songcore_library_retain(other.library)) {}
+    Library(Library&& other) noexcept : library(std::exchange(other.library, nullptr)) {}
+    Library& operator=(Library other) noexcept {
+        std::swap(library, other.library);
+        return *this;
+    }
+    ~Library() { songcore_library_release(library); }
+
+    /// The ABI's library, for the C functions.
+    songcore_library const* get() const { return library; }
+
+    /// Those that are not WIP first.
+    std::vector<Level> levels() const {
+        std::vector<Level> all;
+        songcore_library_levels(
+            library,
+            +[](void* user, songcore_level const* const* levels, std::size_t count) {
+                auto& all = *static_cast<std::vector<Level>*>(user);
+                all.reserve(count);
+                for (auto const level : std::span(levels, count)) {
+                    all.emplace_back(level);
+                }
+            },
+            &all);
+        return all;
+    }
+
+    std::optional<Level> by_id(std::string_view id) const { return detail::held(songcore_library_by_id(library, id)); }
+    std::optional<Level> by_hash(std::string_view hash) const {
+        return detail::held(songcore_library_by_hash(library, hash));
+    }
+    std::optional<Level> by_path(std::string_view path) const {
+        return detail::held(songcore_library_by_path(library, path));
+    }
+
+private:
+    songcore_library const* library = nullptr;
+};
+
+/// What a refresh changed. Borrowed for the callback.
+struct LibraryChange {
+    songcore_library const* library;
+    /// New, or loaded again.
+    std::span<songcore_level const* const> added;
+    /// Gone, or replaced by one in `added`.
+    std::span<songcore_level const* const> removed;
+};
+
+/// Runs once, see songcore_done.
+using Done = std::function<void(songcore_result)>;
+
+namespace detail {
+/// Frees the callback after its only run.
+inline void run_done(void* user, songcore_result result) {
+    std::unique_ptr<Done> const done(static_cast<Done*>(user));
+    if (*done) {
+        (*done)(result);
+    }
+}
+} // namespace detail
+
+inline void refresh(songcore_scope scope = SONGCORE_SCOPE_NEW, Done done = {}) {
+    songcore_refresh(scope, detail::run_done, new Done(std::move(done)));
+}
+inline void refresh_folders(std::span<std::string const> paths, Done done = {}) {
+    std::vector<SongCoreStr> const texts(paths.begin(), paths.end());
+    songcore_refresh_folders(texts.data(), texts.size(), detail::run_done, new Done(std::move(done)));
+}
+inline void delete_level(Level const& level, Done done = {}) {
+    songcore_delete_level(level.get(), detail::run_done, new Done(std::move(done)));
 }
 
-inline std::optional<Level> level_by_path(std::string_view path) { return detail::held(songcore_level_by_path(path)); }
-inline std::optional<Level> level_by_id(std::string_view id) { return detail::held(songcore_level_by_id(id)); }
-inline std::optional<Level> level_by_hash(std::string_view hash) { return detail::held(songcore_level_by_hash(hash)); }
+inline bool are_songs_refreshing() { return songcore_are_songs_refreshing(); }
+inline float load_progress() { return songcore_load_progress(); }
 
-/// The first level `predicate` wants, each tested one borrowed at a time.
-template <typename F>
-std::optional<Level> level_by_function(F&& predicate) {
-    return detail::held(songcore_level_by_function(
-        +[](void* user, songcore_level const* level) -> bool {
-            using Predicate = std::remove_reference_t<F>;
-            return (*static_cast<Predicate*>(user))(*level);
-        },
-        &predicate));
+inline void add_level_pack(GlobalNamespace::BeatmapLevelPack* pack) {
+    songcore_add_level_pack(reinterpret_cast<songcore_beatmap_level_pack*>(pack));
+}
+inline void remove_level_pack(GlobalNamespace::BeatmapLevelPack* pack) {
+    songcore_remove_level_pack(reinterpret_cast<songcore_beatmap_level_pack*>(pack));
 }
 
 inline std::string preferred_level_path() {
@@ -440,123 +469,77 @@ inline std::vector<std::string> root_wip_level_paths() {
 inline void add_level_path(std::string_view path, bool wip) { songcore_add_level_path(path, wip); }
 inline void remove_level_path(std::string_view path, bool wip) { songcore_remove_level_path(path, wip); }
 
-/// Null before the loader starts.
-inline GlobalNamespace::BeatmapLevelPack* custom_level_pack() {
-    return reinterpret_cast<GlobalNamespace::BeatmapLevelPack*>(songcore_custom_level_pack());
-}
-inline GlobalNamespace::BeatmapLevelPack* custom_wip_level_pack() {
-    return reinterpret_cast<GlobalNamespace::BeatmapLevelPack*>(songcore_custom_wip_level_pack());
-}
-inline GlobalNamespace::BeatmapLevelsRepository* custom_beatmap_levels_repository() {
-    return reinterpret_cast<GlobalNamespace::BeatmapLevelsRepository*>(songcore_custom_beatmap_levels_repository());
-}
-
 namespace detail {
 
-using SongLoaderEvent = std::function<void()>;
-using SongsLoaded = std::function<void(std::span<songcore_level const* const>)>;
-using SongDeleted = std::function<void(songcore_level const&)>;
-using PacksRefreshed = std::function<void(GlobalNamespace::BeatmapLevelsRepository*)>;
+using RefreshStarted = std::function<void()>;
+using RefreshEnded = std::function<void(songcore_result)>;
+using LibraryChanged = std::function<void(LibraryChange const&)>;
+using LevelWillBeDeleted = std::function<void(songcore_level const&)>;
 
-inline Registry<SongLoaderEvent>& songs_will_refresh_handlers() {
-    static Registry<SongLoaderEvent> handlers;
+inline Registry<RefreshStarted>& refresh_started_handlers() {
+    static Registry<RefreshStarted> handlers;
     return handlers;
 }
-inline Registry<SongsLoaded>& songs_loaded_handlers() {
-    static Registry<SongsLoaded> handlers;
+inline Registry<RefreshEnded>& refresh_ended_handlers() {
+    static Registry<RefreshEnded> handlers;
     return handlers;
 }
-inline Registry<SongDeleted>& song_will_be_deleted_handlers() {
-    static Registry<SongDeleted> handlers;
+inline Registry<LibraryChanged>& library_changed_handlers() {
+    static Registry<LibraryChanged> handlers;
     return handlers;
 }
-inline Registry<SongLoaderEvent>& song_deleted_handlers() {
-    static Registry<SongLoaderEvent> handlers;
-    return handlers;
-}
-inline Registry<PacksRefreshed>& packs_refresh_handlers() {
-    static Registry<PacksRefreshed> handlers;
+inline Registry<LevelWillBeDeleted>& level_will_be_deleted_handlers() {
+    static Registry<LevelWillBeDeleted> handlers;
     return handlers;
 }
 
 } // namespace detail
 
-/// The events, main thread unless the C header says otherwise. Keep the
-/// Subscription alive for as long as you mean to hear the event; the last
-/// copy of it ends the subscription.
+/// The events, on the main thread. Keep the Subscription for as long as you want the
+/// event; destroying it ends the subscription. See the C header for when they run.
 
-inline Subscription on_songs_will_refresh(detail::SongLoaderEvent callback) {
+inline Subscription on_refresh_started(detail::RefreshStarted callback) {
     auto const key = new char;
-    auto& handlers = detail::songs_will_refresh_handlers();
+    auto& handlers = detail::refresh_started_handlers();
     handlers.add(key, std::move(callback));
-    auto const id =
-        songcore_on_songs_will_refresh(+[](void* user) { detail::songs_will_refresh_handlers().invoke(user); }, key);
-    return Subscription(
-        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_songs_will_refresh); });
-}
-
-inline Subscription on_songs_loaded(detail::SongsLoaded callback) {
-    auto const key = new char;
-    auto& handlers = detail::songs_loaded_handlers();
-    handlers.add(key, std::move(callback));
-    auto const id = songcore_on_songs_loaded(
-        +[](void* user, songcore_level const* const* levels, std::size_t count) {
-            detail::songs_loaded_handlers().invoke(user, std::span(levels, count));
-        },
+    auto const id = songcore_on_refresh_started(
+        +[](void* user) { detail::refresh_started_handlers().invoke(user); },
         key);
-    return Subscription(
-        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_songs_loaded); });
+    return Subscription([key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_refresh_started); });
 }
 
-inline Subscription on_song_will_be_deleted(detail::SongDeleted callback) {
+inline Subscription on_refresh_ended(detail::RefreshEnded callback) {
     auto const key = new char;
-    auto& handlers = detail::song_will_be_deleted_handlers();
+    auto& handlers = detail::refresh_ended_handlers();
     handlers.add(key, std::move(callback));
-    auto const id = songcore_on_song_will_be_deleted(
-        +[](void* user, songcore_level const* level) { detail::song_will_be_deleted_handlers().invoke(user, *level); },
+    auto const id = songcore_on_refresh_ended(
+        +[](void* user, songcore_result result) { detail::refresh_ended_handlers().invoke(user, result); },
         key);
-    return Subscription(
-        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_song_will_be_deleted); });
+    return Subscription([key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_refresh_ended); });
 }
 
-inline Subscription on_song_deleted(detail::SongLoaderEvent callback) {
+inline Subscription on_library_changed(detail::LibraryChanged callback) {
     auto const key = new char;
-    auto& handlers = detail::song_deleted_handlers();
+    auto& handlers = detail::library_changed_handlers();
     handlers.add(key, std::move(callback));
-    auto const id =
-        songcore_on_song_deleted(+[](void* user) { detail::song_deleted_handlers().invoke(user); }, key);
-    return Subscription(
-        [key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_song_deleted); });
-}
-
-inline Subscription on_custom_level_packs_will_refresh(detail::PacksRefreshed callback) {
-    auto const key = new char;
-    auto& handlers = detail::packs_refresh_handlers();
-    handlers.add(key, std::move(callback));
-    auto const id = songcore_on_custom_level_packs_will_refresh(
-        +[](void* user, songcore_beatmap_levels_repository* repository) {
-            detail::packs_refresh_handlers().invoke(
-                user, reinterpret_cast<GlobalNamespace::BeatmapLevelsRepository*>(repository));
-        },
+    auto const id = songcore_on_library_changed(
+        +[](void* user, songcore_library_change const* change) { detail::library_changed_handlers().invoke(user, LibraryChange{
+                .library = change->library,
+                .added = {change->added, change->added_count},
+                .removed = {change->removed, change->removed_count},
+            }); },
         key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_custom_level_packs_will_refresh);
-    });
+    return Subscription([key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_library_changed); });
 }
 
-inline Subscription on_custom_level_packs_refreshed(detail::PacksRefreshed callback) {
+inline Subscription on_level_will_be_deleted(detail::LevelWillBeDeleted callback) {
     auto const key = new char;
-    auto& handlers = detail::packs_refresh_handlers();
+    auto& handlers = detail::level_will_be_deleted_handlers();
     handlers.add(key, std::move(callback));
-    auto const id = songcore_on_custom_level_packs_refreshed(
-        +[](void* user, songcore_beatmap_levels_repository* repository) {
-            detail::packs_refresh_handlers().invoke(
-                user, reinterpret_cast<GlobalNamespace::BeatmapLevelsRepository*>(repository));
-        },
+    auto const id = songcore_on_level_will_be_deleted(
+        +[](void* user, songcore_level const* level) { detail::level_will_be_deleted_handlers().invoke(user, *level); },
         key);
-    return Subscription([key, id, &handlers] {
-        detail::unsubscribe(handlers, key, id, songcore_off_custom_level_packs_refreshed);
-    });
+    return Subscription([key, id, &handlers] { detail::unsubscribe(handlers, key, id, songcore_off_level_will_be_deleted); });
 }
 
 // Level select

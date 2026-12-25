@@ -65,6 +65,15 @@ impl Str {
         // SAFETY: the caller vouches for the bytes.
         unsafe { std::slice::from_raw_parts(self.data, self.len) }
     }
+
+    /// Replaces what is not UTF-8.
+    ///
+    /// # Safety
+    /// As [`Self::read`].
+    pub unsafe fn read_string(&self) -> String {
+        // SAFETY: the caller vouches for the bytes.
+        String::from_utf8_lossy(unsafe { self.read() }).into_owned()
+    }
 }
 
 /// What the game and the C++ name levels with.

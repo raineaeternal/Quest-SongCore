@@ -12,11 +12,14 @@ use quest_hook::libil2cpp::{Gc, NonNullGc};
 
 use songcore_core::config::{CONFIG, Config};
 use songcore_core::overrides::{OneSaberOverride, RotationSpawnLinesOverride};
-use songcore_core::registry;
-use songcore_core::songs::SongLoader;
+use songcore_core::registry::capabilities::{CAPABILITIES, Capability};
+use songcore_core::registry::play_button::PLAY_BUTTON;
+use songcore_core::songs::{RuntimeSongLoader, SongLoader};
 use songcore_core::types::BeatmapKey;
 use songcore_core::level_select;
 use songcore_core::Str;
+
+use crate::api;
 
 /// `songcore_rs_setting`, which only C++ constructs.
 #[allow(dead_code)]
@@ -67,7 +70,10 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_song_loader_new(container: NonNullGc<DiContainer>) -> *const SongLoader {
     match SongLoader::new(container) {
-        Ok(songs) => Arc::into_raw(songs),
+        Ok(songs) => {
+            songs.events.forward_to(&api::MOD_EVENTS);
+            Arc::into_raw(songs)
+        }
         Err(error) => {
             error!("Cannot load songs: {error:#}");
             null()
@@ -119,10 +125,14 @@ pub extern "C" fn songcore_rs_rotation_spawn_lines_override_init(
 }
 
 /// # Safety
-/// Both must be writable.
+/// `finished` and `total` must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_rs_song_counts(tried: *mut usize, total: *mut usize) {
-    unsafe { (*tried, *total) = SongLoader::current().map_or((0, 0), |songs| songs.counts()) };
+pub unsafe extern "C" fn songcore_rs_refresh_progress(
+    loader: Gc<RuntimeSongLoader>,
+    finished: *mut usize,
+    total: *mut usize,
+) {
+    unsafe { (*finished, *total) = SongLoader::of(loader).map_or((0, 0), |songs| songs.progress()) };
 }
 
 /// `LevelSelect::InvokeLevelWasSelected`. `key` is the detail view's
@@ -133,12 +143,13 @@ pub unsafe extern "C" fn songcore_rs_song_counts(tried: *mut usize, total: *mut 
 /// live game objects.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_level_selected(
+    loader: Gc<RuntimeSongLoader>,
     level_pack: Gc<bs_cordl::GlobalNamespace::BeatmapLevelPack>,
     beatmap_level: Gc<bs_cordl::GlobalNamespace::BeatmapLevel>,
     key: *const BeatmapKey,
 ) {
     // SAFETY: the caller vouches for `key`.
-    unsafe { level_select::select(level_pack, beatmap_level, key) };
+    unsafe { level_select::select(loader, level_pack, beatmap_level, key) };
 }
 
 /// # Safety
@@ -148,7 +159,8 @@ pub unsafe extern "C" fn songcore_rs_capability_is_registered(
     capability: *const u8,
     length: usize,
 ) -> bool {
-    registry::capabilities::is_registered(unsafe { bytes(capability, length) })
+    let capability = String::from_utf8_lossy(unsafe { bytes(capability, length) });
+    CAPABILITIES.is_registered(&Capability::new(capability.into_owned()))
 }
 
 /// One of the mods keeping the play button disabled. The texts are valid
@@ -164,7 +176,7 @@ pub struct DisablingMod {
 type DisablingModSink = extern "C" fn(context: *mut c_void, mods: *const DisablingMod, count: usize);
 
 fn with_disabling_mods(context: *mut c_void, sink: DisablingModSink) {
-    let mods = registry::play_button::disabling_mods();
+    let mods = PLAY_BUTTON.disabling_mods();
     let entries: Vec<DisablingMod> = mods
         .iter()
         .map(|info| DisablingMod {
@@ -194,7 +206,7 @@ pub unsafe extern "C" fn songcore_rs_on_play_button_disabling_mods_changed(
     unsafe impl Send for Context {}
     unsafe impl Sync for Context {}
     let context = Context(context);
-    registry::play_button::DISABLING_MODS_CHANGED.subscribe(move |mods| {
+    PLAY_BUTTON.changed.subscribe(move |mods| {
         let mods: Vec<DisablingMod> = mods
             .iter()
             .map(|info| DisablingMod {
@@ -213,7 +225,7 @@ pub unsafe extern "C" fn songcore_rs_on_play_button_disabling_mods_changed(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_off_play_button_disabling_mods_changed(subscription: u64) -> bool {
-    registry::play_button::DISABLING_MODS_CHANGED.unsubscribe(subscription)
+    PLAY_BUTTON.changed.unsubscribe(subscription)
 }
 
 /// `songcore_rs_list`, borrowed for `'a`.
@@ -273,14 +285,15 @@ pub struct LevelDetails<'a> {
 /// `key` points at a live `BeatmapKey` for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_level_details_of(
+    loader: Gc<RuntimeSongLoader>,
     key: *const BeatmapKey,
     visit: extern "C" fn(context: *mut c_void, details: *const LevelDetails),
     context: *mut c_void,
 ) {
     // SAFETY: the caller vouches for `key`.
     let key = unsafe { &*key };
-    let found = SongLoader::current().and_then(|songs| {
-        let level = songs.levels.by_id(&key.level_id())?;
+    let found = SongLoader::of(loader).and_then(|songs| {
+        let level = songs.level_by_id(&key.level_id())?;
         let characteristic = songs.characteristics.by_characteristic(key.characteristic)?;
         Some((level, characteristic.serialized_name))
     });

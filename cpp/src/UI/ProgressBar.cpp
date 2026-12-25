@@ -8,12 +8,25 @@
 #include "custom-types/coroutine.hpp"
 #include "bsml/BSML/SharedCoroutineStarter.hpp"
 #include <cstdio>
+#include <optional>
 #include <string>
 #include "UnityEngine/Time.hpp"
 
 DEFINE_TYPE(SongCore::UI, ProgressBar);
 
 namespace SongCore::UI {
+    /// @brief how many custom levels there are, or nullopt before the first refresh is done
+    static std::optional<size_t> CountLevels() {
+        auto library = songcore_library_current();
+        if (!library) return std::nullopt;
+        size_t levels = 0;
+        songcore_library_levels(library, [](void* levels, songcore_level const* const*, size_t count) {
+            *static_cast<size_t*>(levels) = count;
+        }, &levels);
+        songcore_library_release(library);
+        return levels;
+    }
+
     /// @brief method to get a random gradient to use
     BSML::Gradient* GetGradient(bool alwaysUseFlags = false) {
         auto rawTime = time(nullptr);
@@ -44,8 +57,9 @@ namespace SongCore::UI {
         }
     }
 
-    void ProgressBar::ctor(GlobalNamespace::GameScenesManager* gameScenesManager) {
+    void ProgressBar::ctor(GlobalNamespace::GameScenesManager* gameScenesManager, SongLoader::RuntimeSongLoader* runtimeSongLoader) {
         _gameScenesManager = gameScenesManager;
+        _runtimeSongLoader = runtimeSongLoader;
 
         _pos = UnityEngine::Vector3(0, 0.05f, 3);
         _rot = UnityEngine::Vector3(90, 0, 0);
@@ -81,11 +95,11 @@ namespace SongCore::UI {
         _gameScenesManager->add_transitionDidStartEvent(_transitionAction);
 
         // Rust runs these, so nothing may be thrown out of them.
-        _songsWillRefreshSubscription = songcore_on_songs_will_refresh([](void* self) {
-            Guard("Updating the progress bar", [&] { static_cast<ProgressBar*>(self)->SongsWillRefresh(); });
+        _refreshStartedSubscription = songcore_on_refresh_started([](void* self) {
+            Guard("Updating the progress bar", [&] { static_cast<ProgressBar*>(self)->RefreshStarted(); });
         }, this);
-        _songsLoadedSubscription = songcore_on_songs_loaded([](void* self, songcore_level const* const*, size_t count) {
-            Guard("Updating the progress bar", [&] { static_cast<ProgressBar*>(self)->SongsLoaded(count); });
+        _refreshEndedSubscription = songcore_on_refresh_ended([](void* self, songcore_result result) {
+            Guard("Updating the progress bar", [&] { static_cast<ProgressBar*>(self)->RefreshEnded(result); });
         }, this);
 
         auto gameObject = UnityEngine::GameObject::New_ctor();
@@ -141,12 +155,10 @@ namespace SongCore::UI {
         _loadingBar->fillMethod = UnityEngine::UI::Image::FillMethod::Horizontal;
         _loadingBar->color = UnityEngine::Color(1, 1, 1, 0.5f);
 
-        if (songcore_are_songs_loaded()) {
-            songcore_all_levels([](void* self, songcore_level const* const*, size_t count) {
-                static_cast<ProgressBar*>(self)->SongsLoaded(count);
-            }, this);
-        } else if (songcore_are_songs_refreshing()) {
-            SongsWillRefresh();
+        if (songcore_are_songs_refreshing()) {
+            RefreshStarted();
+        } else if (CountLevels()) {
+            RefreshEnded(SONGCORE_DONE);
         }
     }
 
@@ -173,7 +185,7 @@ namespace SongCore::UI {
         _showingMessage = false;
     }
 
-    void ProgressBar::SongsWillRefresh() {
+    void ProgressBar::RefreshStarted() {
         _showingMessage = true;
         _updateSongCounter = true;
         _canvas->enabled = true;
@@ -181,10 +193,14 @@ namespace SongCore::UI {
         _canvasDisplayTimer = std::nullopt;
     }
 
-    void ProgressBar::SongsLoaded(size_t count) {
-        _showingMessage = true;
+    void ProgressBar::RefreshEnded(songcore_result result) {
+        // The game is restarting.
+        if (result == SONGCORE_CANCELLED) return;
         _updateSongCounter = false;
-        _headerText->text = fmt::format("Loaded Songs! <size=60%><mspace=0.35em>[{:04d} total]</mspace></size>", count);
+        if (result == SONGCORE_FAILED) return ShowMessage("Cannot load songs!");
+
+        _showingMessage = true;
+        _headerText->text = fmt::format("Loaded Songs! <size=60%><mspace=0.35em>[{:04d} total]</mspace></size>", CountLevels().value_or(0));
         _beGay = true;
         _gradient = GetGradient();
         ShowCanvasForSeconds(5);
@@ -217,9 +233,9 @@ namespace SongCore::UI {
         }
 
         if (_updateSongCounter) {
-            size_t tried, total;
-            songcore_rs_song_counts(&tried, &total);
-            _headerText->text = fmt::format("Loading songs <size=60%><mspace=0.35em>[{:04d}/{:04d}]</mspace></size>", tried, total);
+            size_t finished, total;
+            songcore_rs_refresh_progress(_runtimeSongLoader, &finished, &total);
+            _headerText->text = fmt::format("Loading songs <size=60%><mspace=0.35em>[{:04d}/{:04d}]</mspace></size>", finished, total);
         }
 
         _loadingBar->fillAmount = songcore_load_progress();
@@ -234,8 +250,8 @@ namespace SongCore::UI {
         _canvas = nullptr;
         _canvasGroup = nullptr;
 
-        songcore_off_songs_will_refresh(_songsWillRefreshSubscription);
-        songcore_off_songs_loaded(_songsLoadedSubscription);
+        songcore_off_refresh_started(_refreshStartedSubscription);
+        songcore_off_refresh_ended(_refreshEndedSubscription);
 
         _gameScenesManager->remove_transitionDidStartEvent(_transitionAction);
     }

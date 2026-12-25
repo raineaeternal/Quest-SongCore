@@ -5,7 +5,6 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "Zenject/IInitializable.hpp"
-#include "Zenject/ITickable.hpp"
 #include "System/IDisposable.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
 
@@ -18,7 +17,7 @@
 #include "ProgressBar.hpp"
 #include "bsml/BSML/Components/ModalView.hpp"
 
-DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object, Zenject::IInitializable*, Zenject::ITickable*, System::IDisposable*) {
+DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object, Zenject::IInitializable*, System::IDisposable*) {
         DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* standardLevelDetailViewController, LevelSelect* levelSelect, IconCache* iconCache, ProgressBar* progressBar);
         DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
         DECLARE_INSTANCE_FIELD_PRIVATE(LevelSelect*, _levelSelect);
@@ -34,12 +33,9 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, DeleteLevelButton, System::Object
 
         DECLARE_OVERRIDE_METHOD_MATCH(void, Initialize, &Zenject::IInitializable::Initialize);
         DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &System::IDisposable::Dispose);
-        DECLARE_OVERRIDE_METHOD_MATCH(void, Tick, &Zenject::ITickable::Tick);
         DECLARE_INSTANCE_METHOD(void, AttemptDeleteCurrentlySelectedLevel);
         DECLARE_INSTANCE_METHOD(void, CommitDelete);
     private:
-        /// @brief the deletion that is running, or null
-        songcore_completion* _songDelete = nullptr;
         void UpdateButtonState();
 
         void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);

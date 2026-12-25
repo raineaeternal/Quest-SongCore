@@ -14,7 +14,8 @@ const LEVEL_PATH: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/
 const WIP_LEVEL_PATH: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels";
 
-/// Read from the file on first use.
+/// Read from the file on first use. Static because the C ABI changes it, also before the
+/// game starts.
 pub static CONFIG: LazyLock<RwLock<Config>> =
     LazyLock::new(|| RwLock::new(Config::load(Path::new(CONFIG_FILE))));
 

@@ -8,8 +8,8 @@
 | `shared` | The public C ABI, one header per area, and `songcore.hpp`, its C++ bindings in UTF-8 strings and the game's own types. Its path is part of the published package. |
 | `rust/sha1_neon` | `SHA1_NEON` from `main`: the same interface, output and NEON rounds, with a portable fallback for CPUs without the SHA-1 instructions. |
 | `rust/beatmap_models` | Serde models of the Info.dat formats, `v2` for V2 and V3 maps and `v4`. Only data. |
-| `rust/song_load_rs` | Song loading: finding, checking, hashing, timing, keeping and deleting levels, asynchronously, and the cache. No il2cpp, so it is tested on a PC. |
-| `rust/songcore` | The Rust core, all that needs the game: creating level objects, the events and progress of song loading, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
+| `rust/song_load_rs` | Song loading: finding, comparing, checking, hashing, timing, keeping and deleting levels, asynchronously, and the cache. No il2cpp, so it is tested on a PC. |
+| `rust/songcore` | The Rust core, all that needs the game: creating level objects, running refreshes and their events, the level packs, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
 | `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |
 
 The library is `songcore`, so `songcore_ui` names the core crate
@@ -70,10 +70,11 @@ hooks. Both sides assert its size; keep the fields the same.
 | `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh queue and main-thread executor. |
 | `OneSaberOverride`, `RotationSpawnLinesOverride` | GameCore | Plain fields, which `overrides.rs` fills in from the level being played. |
 
-These stay statics, because they are there before the App container or outlive it: the
-config, what mods register (`registry.rs`), the events mods subscribe to, and the Tokio
-runtime. `SongLoader::current()` is a weak reference to the running loader for the C ABI, which
-has none to pass. The obstacle merging hooks also keep a flag in one, as the C++ did.
+Statics are only for the mod API, which mods use before the App container exists and across soft
+restarts: what mods register (`registry`), their event subscriptions (`MOD_EVENTS` in `api.rs`, and
+those in `registry` and `level_select.rs`), the config with the level paths that mods add, and
+`SongLoader::current()`, a weak reference to the running loader for the C ABI, which has none to pass.
+The obstacle merging hooks still keep a flag in one, as the C++ did.
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
@@ -87,35 +88,22 @@ has none to pass. The obstacle merging hooks also keep a flag in one, as the C++
 
 [song-loading.md](song-loading.md) is the specification. In short:
 
-`song_load_rs` does the work and `songcore` connects it to the game.
-
-- `beatmap_models` reads the `Info.dat`, with serde only. A member that is missing or has the
-  wrong type is its default, because many tools write these files.
-- `Level::load` loads one level and blocks. A `Level` has all that its files say: the same
-  `Info` for every format, the custom data that SongCore reads, the ID and the song's length.
-- `loader::LevelLoader` finds and loads levels asynchronously. It works on Tokio's blocking
-  threads, at most 8 levels at once, and reports `Progress`.
-- `library::Library` keeps the loaded levels and finds them by path, ID or hash.
-- `songcore/src/songs/level.rs` makes a `CustomLevel` from a `Level`: the same, with the
-  game's objects. A `songcore_level` of the C ABI is an `Arc<CustomLevel>`.
-
-Loading makes no il2cpp objects. The `BeatmapLevel`s are made when a refresh is done, because
-the level packs list them. A level's `IBeatmapLevelData` is made when the game first opens it.
-
-- `songcore/src/songs` runs one refresh at a time, invokes the events, counts the progress
-  for `UI/ProgressBar.cpp`, and fills and publishes the level packs.
-- Zenject runs the C++ `RuntimeSongLoader`: its constructor makes the Rust `SongLoader`,
-  which resolves the game's objects, `Initialize` starts the first refresh, and `Dispose`
-  clears the levels. The Rust loader is freed when the object is collected and no work has a
-  reference to it. The other functions of the class are for C++ that injects it, and use the
-  C ABI, as SongCore's own UI does.
+- `song_load_rs` compares the disk with the immutable `Library`, and loads what changed. A `Level` has
+  all that its files say: the same `Info` for every format, the custom data that SongCore reads, the ID
+  and the song's length.
+- `songcore/src/songs` runs one refresh at a time and makes a `CustomLevel` from each `Level`: the same,
+  with the game's objects. It then replaces the library and the packs and runs the events, in one frame.
+- Zenject runs the C++ `RuntimeSongLoader`: its constructor makes the Rust `SongLoader`, which resolves
+  the game's objects, `Initialize` starts the first refresh, and `Dispose` ends the work. The Rust loader
+  is freed when the object is collected and no work has a reference to it. C++ that injects the class
+  passes it to `songcore_rs_*` functions. SongCore's own UI uses the C ABI for the rest.
 
 Async code runs in two places:
 
 - `SongLoader::main` is lapiz's `UnityExecutor`, bound into the App container. Everything
   that runs an event goes through it. A soft restart disposes that container, which cancels
   its work, so a refresh stops when its game is gone.
-- `runtime::spawn` uses a Tokio runtime from lapiz, whose threads are attached to il2cpp.
+- `SongLoader::background` is a Tokio runtime from lapiz, whose threads are attached to il2cpp.
 
 Do not block the main thread on async work, which may need the main thread itself. Hold
 il2cpp objects across an `.await` only in a `SafePtr`.
@@ -142,15 +130,15 @@ the headers and that file the same.
 | `capabilities.h` | Capabilities. |
 | `play_button.h` | Mods that disable the play button. |
 | `characteristics.h` | Custom characteristics. |
-| `levels.h` | `songcore_level` and `songcore_completion`. |
-| `loading.h` | Refreshing, deleting, finding levels and level paths. |
+| `levels.h` | `songcore_level`, and `songcore_library` to find levels in. |
+| `loading.h` | Refreshing, deleting, the events for both, level packs of mods and level paths. |
 | `level_select.h` | The level selected event. |
 
 Each header includes what it needs, so a mod can include only the headers it uses.
 
-- A `songcore_level` is a reference-counted loaded level. Callbacks borrow it. The
-  `songcore_level_by_*` functions return a held level. Release it with
-  `songcore_level_release`.
+- A `songcore_level` is a reference-counted loaded level, and a `songcore_library` has all of them.
+  Callbacks borrow both, and a library lends its levels. `songcore_library_current` returns a held
+  library, to release with `songcore_library_release`.
 - Strings are UTF-8 `SongCoreStr` values with a length and no terminator.
 - An event function returns a subscription handle. Give it to the matching `songcore_off_*`
   function to unsubscribe.

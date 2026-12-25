@@ -16,12 +16,4 @@ namespace SongCore::SongLoader {
     void RuntimeSongLoader::Dispose() {
         if (_loader) songcore_rs_song_loader_stop(_loader.get());
     }
-
-    std::vector<CustomBeatmapLevel*> RuntimeSongLoader::GetAllLevels() {
-        std::vector<CustomBeatmapLevel*> all;
-        songcore::all_levels([&](std::span<songcore_level const* const> levels) {
-            for (auto level : levels) all.push_back(reinterpret_cast<CustomBeatmapLevel*>(songcore_level_beatmap_level(level)));
-        });
-        return all;
-    }
 }

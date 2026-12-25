@@ -1,5 +1,5 @@
 //! Answers the game's request to reload the custom levels with SongCore's own
-//! repository, once it is not refreshing.
+//! repository, once the first refresh is done.
 
 use std::sync::Arc;
 
@@ -30,33 +30,39 @@ fn reload_levels(
     let Some(songs) = SongLoader::of(reload_levels.injected()) else {
         return reload_levels.original(this, token);
     };
-    if !songs.are_songs_refreshing() {
+    if !is_loading(&songs) {
         return completed_task(songs.packs.repository.as_gc());
     }
 
     let source = token._source.as_nonnull().map(SafePtr::new);
     let task = async move {
-        songs.main.run(refreshed(songs.clone(), source)).await??;
+        songs.main.run(loaded(songs.clone(), source)).await??;
         Ok::<_, lapiz_rs::Error>(songs.packs.repository.as_gc())
     }
     .into_il2cpp_task();
     match task {
         Ok(task) => task.into(),
         Err(error) => {
-            error!("Cannot wait for the levels to refresh: {error}");
+            error!("Cannot wait for the levels: {error}");
             Gc::null()
         }
     }
 }
 
-/// Waits until no refresh is running. Fails with C#'s
+/// Whether there are no levels yet, but will be. Later refreshes put theirs in the same
+/// repository, and tell the menu.
+fn is_loading(songs: &SongLoader) -> bool {
+    songs.library().is_none() && songs.is_refreshing()
+}
+
+/// Waits for the first levels. Fails with C#'s
 /// `OperationCanceledException` if `source`, which a token may not have, cancels.
 /// Checks both every frame, on the main thread.
-async fn refreshed(
+async fn loaded(
     songs: Arc<SongLoader>,
     source: Option<SafePtr<CancellationTokenSource>>,
 ) -> lapiz_rs::Result<()> {
-    while songs.are_songs_refreshing() {
+    while is_loading(&songs) {
         if let Some(source) = &source {
             let mut token = CancellationToken { _source: source.as_gc() };
             token.ThrowIfCancellationRequested()?;

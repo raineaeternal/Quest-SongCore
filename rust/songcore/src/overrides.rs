@@ -93,7 +93,7 @@ fn try_of_level<T>(
     let Some(id) = setup.beatmapLevel.as_ref().and_then(|level| level.levelID.as_ref()) else {
         return Ok(None);
     };
-    let Some(level) = songs.levels.by_id(&Il2CppString::to_string_lossy(id)) else {
+    let Some(level) = songs.level_by_id(&Il2CppString::to_string_lossy(id)) else {
         return Ok(None);
     };
     let key = BeatmapKey::of(&setup.beatmapKey);

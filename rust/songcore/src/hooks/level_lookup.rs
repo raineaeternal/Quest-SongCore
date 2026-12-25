@@ -33,7 +33,7 @@ pub fn install(container: &mut DiContainer) {
 const CUSTOM_PREFIX: &str = "custom_level_";
 
 fn custom_level(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Option<Arc<CustomLevel>> {
-    SongLoader::of(loader)?.levels.by_id(&id.to_string_lossy())
+    SongLoader::of(loader)?.level_by_id(&id.to_string_lossy())
 }
 
 /// Null if there is no such level.

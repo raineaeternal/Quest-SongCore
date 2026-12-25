@@ -8,9 +8,8 @@ use log::{info, warn};
 use quest_hook::hook;
 use quest_hook::libil2cpp::{ByRefMut, Gc, Il2CppString, RefType};
 
-use crate::registry;
+use crate::registry::characteristics::CHARACTERISTICS;
 use crate::types::Characteristic;
-
 
 /// The characteristic the game falls back to when none is found.
 const MISSING_CHARACTERISTIC: &str = "MissingCharacteristic";
@@ -30,7 +29,7 @@ pub fn install() {
 // load before there is a loader.
 #[hook("", "BeatmapCharacteristicExtensions", "SerializedName")]
 fn characteristic_serialized_name(characteristic: Characteristic) -> Gc<Il2CppString> {
-    match registry::registered_characteristic(characteristic) {
+    match CHARACTERISTICS.by_characteristic(characteristic) {
         Some(info) => Il2CppString::new(&info.serialized_name),
         None => characteristic_serialized_name.original(characteristic),
     }
@@ -51,7 +50,7 @@ fn beatmap_characteristic_from_serialized_name(
     let Some(name) = name.as_nonnull() else {
         return false;
     };
-    match registry::registered_characteristic_by_name(&name.to_string_lossy()) {
+    match CHARACTERISTICS.by_name(&name.to_string_lossy()) {
         Some(info) => {
             characteristic.set(Characteristic(info.sorting_order));
             true
@@ -62,7 +61,7 @@ fn beatmap_characteristic_from_serialized_name(
 
 /// Null when no characteristic has this name.
 fn registered_so(serialized_name: &str) -> Gc<BeatmapCharacteristicSO> {
-    registry::registered_characteristic_by_name(serialized_name)
+    CHARACTERISTICS.by_name(serialized_name)
         .and_then(|info| info.characteristic_so)
         .map(|so| so.as_gc())
         .unwrap_or_default()

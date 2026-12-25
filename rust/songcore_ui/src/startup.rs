@@ -11,7 +11,8 @@ use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
 
 use songcore_core::bridge::sc_install;
 use songcore_core::config::{CONFIG, Config};
-use songcore_core::{assets, bridge, hooks, logging, registry, services};
+use songcore_core::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
+use songcore_core::{assets, bridge, hooks, logging, services};
 
 /// Called early while the game starts.
 #[unsafe(no_mangle)]
@@ -44,7 +45,7 @@ fn register_default_characteristics() {
     // SAFETY: BSML is initialized, so its sprite helper works.
     let sprite =
         |bytes: &[u8]| unsafe { bridge::sc_sprite_from_array(bytes.as_ptr(), bytes.len()) };
-    let missing = registry::CharacteristicInfo::create(
+    let missing = CharacteristicInfo::create(
         sprite(assets::MISSING_CHAR),
         "Missing Characteristic",
         "Missing Characteristic",
@@ -54,7 +55,7 @@ fn register_default_characteristics() {
         false,
         1000,
     );
-    let lightshow = registry::CharacteristicInfo::create(
+    let lightshow = CharacteristicInfo::create(
         sprite(assets::LIGHTSHOW),
         "Lightshow",
         "Lightshow",
@@ -64,7 +65,7 @@ fn register_default_characteristics() {
         false,
         100,
     );
-    let lawless = registry::CharacteristicInfo::create(
+    let lawless = CharacteristicInfo::create(
         sprite(assets::LAWLESS),
         "Lawless",
         "Lawless - Anything Goes",
@@ -74,9 +75,9 @@ fn register_default_characteristics() {
         false,
         101,
     );
-    registry::register_characteristic(missing);
-    registry::register_characteristic(lightshow);
-    registry::register_characteristic(lawless);
+    CHARACTERISTICS.register(missing);
+    CHARACTERISTICS.register(lightshow);
+    CHARACTERISTICS.register(lawless);
 }
 
 /// Logs what fails, because the mod can do without any of it.

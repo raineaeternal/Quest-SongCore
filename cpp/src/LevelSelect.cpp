@@ -15,9 +15,10 @@
 DEFINE_TYPE(SongCore, LevelSelect);
 
 namespace SongCore {
-    void LevelSelect::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
+    void LevelSelect::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, SongLoader::RuntimeSongLoader* runtimeSongLoader) {
         INVOKE_CTOR();
         _levelDetailViewController = levelDetailViewController;
+        _runtimeSongLoader = runtimeSongLoader;
     }
 
     void LevelSelect::Initialize() {
@@ -72,7 +73,7 @@ namespace SongCore {
                 eventArgs.details = details;
                 Guard("Showing the selected level", [&] { LevelWasSelected.invoke(eventArgs); });
             };
-            songcore_rs_level_details_of(key, [](void* context, songcore_rs_level_details const* details) {
+            songcore_rs_level_details_of(_runtimeSongLoader, key, [](void* context, songcore_rs_level_details const* details) {
                 (*static_cast<decltype(invoke)*>(context))(details);
             }, &invoke);
         } else {
@@ -80,7 +81,7 @@ namespace SongCore {
         }
 
         // The public event; Rust works out the custom level's parts itself.
-        songcore_rs_level_selected(eventArgs.levelPack, eventArgs.beatmapLevel, key);
+        songcore_rs_level_selected(_runtimeSongLoader, eventArgs.levelPack, eventArgs.beatmapLevel, key);
     }
 
     GlobalNamespace::BeatmapLevelPack* LevelSelect::GetSelectedLevelPack() {
