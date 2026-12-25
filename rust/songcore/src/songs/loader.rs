@@ -1,6 +1,7 @@
 //! The song loader, which has all state of one run of the game, and the Zenject
 //! service that owns it.
 
+use std::mem;
 use std::num::NonZero;
 use std::ptr;
 use std::sync::atomic::AtomicBool;
@@ -14,13 +15,14 @@ use bs_cordl::GlobalNamespace::{
 };
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
+use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
 use song_load_rs::{LevelLoader, Library, RefreshQueue, Scope};
 
-use super::events::Events;
+use super::events::{Events, Outcome};
 use super::level::{CustomLevel, LevelFactory};
 use super::packs::Packs;
-use super::refresh::Waiting;
+use super::refresh::{OnDone, Waiting};
 use crate::characteristics::Characteristics;
 use crate::config::CONFIG;
 use crate::runtime::Runtime;
@@ -32,6 +34,10 @@ const CACHE_FILE: &str =
 /// For the C ABI, which has no loader to pass. Everything else gets the loader from
 /// Zenject.
 static CURRENT: RwLock<Weak<SongLoader>> = RwLock::new(Weak::new());
+
+/// Mods that asked for a refresh while there was no loader. They stay here until the first
+/// refresh of the next one ends, which tells them. Static because mods load before the game starts.
+static EARLY: Mutex<Vec<OnDone>> = Mutex::new(Vec::new());
 
 /// The C++ custom type that Zenject makes in the App container, as declared in
 /// `cpp/include/SongLoader/RuntimeSongLoader.hpp`. Inject it into an affinity
@@ -53,25 +59,63 @@ const _: () = assert!(size_of::<RuntimeSongLoader>() == 24);
 pub struct SongLoader {
     /// `None` until the first refresh is done. Each one that finds changes replaces it.
     library: RwLock<Option<Arc<Library<CustomLevel>>>>,
-    pub events: Events,
     pub(super) loader: LevelLoader,
-    pub(super) factory: LevelFactory,
+    pub(super) queue: Mutex<RefreshQueue<Waiting>>,
+    pub events: Events,
+
+    pub packs: Packs,
+    /// Whether to publish the packs in the next frame, because those of mods changed.
+    pub(super) packs_changed: AtomicBool,
+
     pub characteristics: Arc<Characteristics>,
+    pub(super) factory: LevelFactory,
     pub(super) model: SafePtr<BeatmapLevelsModel>,
     /// `None` if the game does not have one.
     pub(super) scenes: Option<SafePtr<GameScenesManager>>,
+
     /// The game's main thread. Work on it is cancelled when the game restarts.
     pub main: UnityExecutor,
     /// For everything else. Its work holds the loader, so it is done when both are freed.
     pub(super) background: Runtime,
-    pub packs: Packs,
-
-    pub(super) queue: Mutex<RefreshQueue<Waiting>>,
-    /// Whether to publish the packs in the next frame, because those of mods changed.
-    pub(super) packs_changed: AtomicBool,
 }
 
 impl SongLoader {
+    /// `container` is the App container, with everything bound. Logs an error. Main thread.
+    pub fn new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
+        Self::try_new(container).inspect_err(|error| {
+            error!("Cannot make the song loader, so there are no custom levels: {error:#}");
+            // Without a loader there is no first refresh to tell them.
+            Self::end_early_requests(Outcome::Failed);
+        })
+    }
+
+    fn try_new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
+        let characteristics = Characteristics::new(
+            zenject::resolve::<BeatmapCharacteristicCollection>(container)?,
+            zenject::resolve::<AppStaticSettingsSO>(container)?,
+        );
+        let scenes = zenject::try_resolve::<GameScenesManager>(container)?;
+        let config = CONFIG.read().expect("the config lock is never poisoned");
+        let unpack_folder = config.unpack_folder();
+        drop(config);
+        Ok(Arc::new(SongLoader {
+            library: RwLock::default(),
+            loader: LevelLoader::new(CACHE_FILE.into(), unpack_folder, thread_count()),
+            queue: Mutex::default(),
+            events: Events::new(),
+            packs: Packs::new().context("cannot make the level packs")?,
+            packs_changed: AtomicBool::new(false),
+            characteristics,
+            factory: LevelFactory::new(container).context("cannot make the level factory")?,
+            model: SafePtr::new(zenject::resolve(container)?),
+            scenes: scenes.as_nonnull().map(SafePtr::new),
+            main: UnityExecutor::resolve(zenject::to_lapiz(container))
+                .context("cannot resolve the main-thread executor")?
+                .context("the main-thread executor is not bound")?,
+            background: Runtime::new().context("cannot start the background threads")?,
+        }))
+    }
+
     /// The running game's loader, for the C ABI. `None` before the game starts.
     pub fn current() -> Option<Arc<Self>> {
         CURRENT.read().expect("the loader lock is never poisoned").upgrade()
@@ -91,37 +135,10 @@ impl SongLoader {
         }
     }
 
-    /// `container` is the App container, with everything bound. Main thread.
-    pub fn new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
-        let characteristics = Characteristics::new(
-            zenject::resolve::<BeatmapCharacteristicCollection>(container)?,
-            zenject::resolve::<AppStaticSettingsSO>(container)?,
-        );
-        let scenes = zenject::try_resolve::<GameScenesManager>(container)?;
-        let config = CONFIG.read().expect("the config lock is never poisoned");
-        let unpack_folder = config.unpack_folder();
-        drop(config);
-        Ok(Arc::new(SongLoader {
-            library: RwLock::default(),
-            events: Events::new(),
-            loader: LevelLoader::new(CACHE_FILE.into(), unpack_folder, thread_count()),
-            factory: LevelFactory::new(container)?,
-            characteristics,
-            model: SafePtr::new(zenject::resolve(container)?),
-            scenes: scenes.as_nonnull().map(SafePtr::new),
-            main: UnityExecutor::resolve(zenject::to_lapiz(container))?
-                .context("the main-thread executor is not bound")?,
-            background: Runtime::new()?,
-            packs: Packs::new()?,
-            queue: Mutex::default(),
-            packs_changed: AtomicBool::new(false),
-        }))
-    }
-
     /// Loads every level. Zenject's `Initialize`.
     pub fn start(self: &Arc<Self>) {
         *CURRENT.write().expect("the loader lock is never poisoned") = Arc::downgrade(self);
-        self.refresh(Scope::New, Box::new(|_| ()));
+        self.refresh(Scope::New, Box::new(Self::end_early_requests));
         self.background.spawn(self.clone().refresh_wip_levels());
     }
 
@@ -144,15 +161,6 @@ impl SongLoader {
         self.library.read().expect("the library lock is never poisoned").clone()
     }
 
-    /// Returns the old library.
-    pub(super) fn replace_library(
-        &self,
-        library: Option<Arc<Library<CustomLevel>>>,
-    ) -> Option<Arc<Library<CustomLevel>>> {
-        let mut current = self.library.write().expect("the library lock is never poisoned");
-        std::mem::replace(&mut *current, library)
-    }
-
     /// For a single question.
     pub fn level_by_id(&self, id: &str) -> Option<Arc<CustomLevel>> {
         self.library()?.by_id(id).cloned()
@@ -167,6 +175,38 @@ impl SongLoader {
     /// How many levels the refresh has finished, and how many there are.
     pub fn progress(&self) -> (usize, usize) {
         self.loader.progress()
+    }
+
+    /// [`Self::refresh`] with the running game's loader, for the C ABI. Without one, this
+    /// waits for the first refresh of the next, which loads every level anyway.
+    pub fn refresh_current(scope: Scope, done: OnDone) {
+        // Locked before looking for the loader, so that the first refresh cannot
+        // miss `done`.
+        let mut early = EARLY.lock().expect("the early requests lock is never poisoned");
+        let Some(songs) = Self::current() else {
+            return early.push(done);
+        };
+        drop(early);
+        songs.refresh(scope, done);
+    }
+
+    /// Tells the mods in [`EARLY`] how the first refresh ended, or that there is no loader
+    /// to run it. Main thread.
+    fn end_early_requests(outcome: Outcome) {
+        // Not locked while they run, because they may request a refresh.
+        let early = mem::take(&mut *EARLY.lock().expect("the early requests lock is never poisoned"));
+        for done in early {
+            done(outcome);
+        }
+    }
+
+    /// Returns the old library.
+    pub(super) fn replace_library(
+        &self,
+        library: Option<Arc<Library<CustomLevel>>>,
+    ) -> Option<Arc<Library<CustomLevel>>> {
+        let mut current = self.library.write().expect("the library lock is never poisoned");
+        mem::replace(&mut *current, library)
     }
 }
 

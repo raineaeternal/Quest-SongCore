@@ -542,28 +542,20 @@ const SCOPE_CHANGED: i32 = 1;
 /// `songcore_done`, which may be null. Gets a `songcore_result`.
 type Done = Option<extern "C" fn(*mut c_void, i32)>;
 
-/// Runs `start` with the running game's loader. Without one, the work fails.
-fn with_songs(work: &str, done: Done, user: *mut c_void, start: impl FnOnce(Arc<SongLoader>, OnDone)) {
+fn on_done(done: Done, user: *mut c_void) -> OnDone {
     let user = User(user);
-    let on_done: OnDone = Box::new(move |outcome| {
+    Box::new(move |outcome| {
         let user = user;
         if let Some(done) = done {
             done(user.0, outcome as i32);
         }
-    });
-    match SongLoader::current() {
-        Some(songs) => start(songs, on_done),
-        None => {
-            warn!("Cannot {work}, the game has not started");
-            on_done(Outcome::Failed);
-        }
-    }
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_refresh(scope: i32, done: Done, user: *mut c_void) {
     let scope = if scope == SCOPE_CHANGED { Scope::Changed } else { Scope::New };
-    with_songs("refresh songs", done, user, |songs, done| songs.refresh(scope, done));
+    SongLoader::refresh_current(scope, on_done(done, user));
 }
 
 /// # Safety
@@ -578,7 +570,7 @@ pub unsafe extern "C" fn songcore_refresh_folders(
     // SAFETY: the caller vouches for the arguments.
     let paths = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(paths, count) } };
     let paths = paths.iter().map(|path| unsafe { path_of(*path) }).collect();
-    with_songs("refresh songs", done, user, |songs, done| songs.refresh(Scope::Folders(paths), done));
+    SongLoader::refresh_current(Scope::Folders(paths), on_done(done, user));
 }
 
 /// # Safety
@@ -592,10 +584,14 @@ pub unsafe extern "C" fn songcore_delete_level(level: *const CustomLevel, done: 
             Arc::from_raw(level)
         }
     });
-    with_songs("delete a song", done, user, |songs, done| match level {
-        Some(level) => songs.delete(level, done),
-        None => done(Outcome::Failed),
-    });
+    let done = on_done(done, user);
+    match (SongLoader::current(), level) {
+        (Some(songs), Some(level)) => songs.delete(level, done),
+        _ => {
+            warn!("Cannot delete a song: there is no such song, or the game has not started");
+            done(Outcome::Failed);
+        }
+    }
 }
 
 /// Whether a refresh that a mod or the player asked for is running or queued.

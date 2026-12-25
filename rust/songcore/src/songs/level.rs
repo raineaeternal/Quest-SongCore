@@ -1,7 +1,6 @@
 //! The game's objects for a level. Loading needs none of them, see
 //! `song_load_rs`.
 
-use std::collections::HashMap;
 use std::iter::repeat_n;
 use std::ops::Deref;
 use std::path::PathBuf;
@@ -10,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Context, Result, ensure};
 use bs_cordl::GlobalNamespace::{
     AudioClipAsyncLoader, BeatmapBasicData, BeatmapLevel, ColorScheme, EnvironmentName,
-    EnvironmentType, EnvironmentsListModel, FileDifficultyBeatmap, FileSystemBeatmapLevelData,
+    EnvironmentsListModel, FileDifficultyBeatmap, FileSystemBeatmapLevelData,
     FileSystemPreviewMediaData, SpriteAsyncLoader,
 };
 use bs_cordl::System::Collections::Generic::Dictionary_2;
@@ -18,14 +17,13 @@ use bs_cordl::Zenject::DiContainer;
 use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString, NonNullGc, SafePtr};
 use song_load_rs::Level;
-use song_load_rs::info::{self, DifficultyInfo, Environments, Info, InfoVersion};
+use song_load_rs::info::{self, Environments, Info, InfoVersion};
 
+use super::game::Game;
 use crate::Str;
 use crate::bridge::{LevelArgs, sc_new_level};
 use crate::characteristics::Characteristics;
-use crate::types::{
-    BasicDataKey, Characteristic, CharacteristicDifficulty, Difficulty, GameplayType,
-};
+use crate::types::{BasicDataKey, CharacteristicDifficulty, GameplayType};
 use crate::utils::{ExceptionText, color};
 use crate::zenject;
 
@@ -61,7 +59,7 @@ impl CustomLevel {
     /// remove characteristics.
     pub(super) fn is_current(&self, game: &Game) -> bool {
         let mut names = self.info.difficulties.iter().map(|map| &map.characteristic);
-        names.all(|name| self.game.characteristics.get(name) == game.characteristics.get(name))
+        names.all(|name| self.game.has_same_characteristic(game, name))
     }
 
     /// The `IBeatmapLevelData`, which names the files to play. Null after logging
@@ -113,49 +111,6 @@ impl CustomLevel {
     }
 }
 
-/// What levels need to know from the game. Read once for each refresh on the main
-/// thread, because it is in Unity objects, and then used by all threads.
-pub(super) struct Game {
-    /// By serialized name: the game's value, and whether they rotate.
-    characteristics: HashMap<String, (Characteristic, bool)>,
-    /// The serialized names by themselves, and by the environments' regular names, which
-    /// some levels have instead.
-    environments: HashMap<String, SafePtr<Il2CppString>>,
-    default_environment: SafePtr<Il2CppString>,
-    /// For levels that rotate.
-    default_circle_environment: SafePtr<Il2CppString>,
-}
-
-impl Game {
-    /// The game's key for a difficulty, and whether it rotates.
-    fn key(&self, map: &DifficultyInfo) -> Result<(CharacteristicDifficulty, bool)> {
-        let name = &map.characteristic;
-        let &(characteristic, rotates) = self
-            .characteristics
-            .get(name)
-            .with_context(|| format!("unknown characteristic '{name}'"))?;
-        let difficulty = map.difficulty.context("unknown difficulty")?;
-        let difficulty = Difficulty(difficulty as i32);
-        Ok((CharacteristicDifficulty { characteristic, difficulty }, rotates))
-    }
-
-    /// Serialized names of the environments that difficulties have an index into.
-    /// `self` keeps them alive.
-    fn environments(&self, environments: &Environments) -> Vec<Gc<Il2CppString>> {
-        // The default if the game does not have it.
-        let find = |name, default| self.environments.get(name).unwrap_or(default).as_gc();
-        match environments {
-            Environments::Listed(names) => {
-                names.iter().map(|name| find(name, &self.default_environment)).collect()
-            }
-            Environments::ByRotation { still, rotating } => vec![
-                find(still, &self.default_environment),
-                find(rotating, &self.default_circle_environment),
-            ],
-        }
-    }
-}
-
 /// Makes [`CustomLevel`]s with the game's services.
 pub struct LevelFactory {
     sprites: SafePtr<SpriteAsyncLoader>,
@@ -177,44 +132,7 @@ impl LevelFactory {
 
     /// Main thread.
     pub(super) fn read_game(&self, characteristics: &Characteristics) -> Result<Game> {
-        let mut model = self.environments.as_weak();
-        let mut default = |of: EnvironmentType| {
-            let info = model.GetFirstEnvironmentInfoWithType(of).exception_text()?;
-            let name = info.as_ref().context("there is no default environment")?._serializedName;
-            Ok::<_, anyhow::Error>(SafePtr::new(name.as_nonnull().context("it has no name")?))
-        };
-        let default_environment = default(EnvironmentType::Normal)?;
-        let default_circle_environment = default(EnvironmentType::Circle)?;
-
-        let model = self.environments.as_weak();
-        let infos = model._envInfos.as_ref().context("there are no environments")?;
-        let mut environments = HashMap::new();
-        let mut regular = Vec::new();
-        for info in infos.as_slice().iter().filter_map(|info| info.as_ref()) {
-            let Some(serialized) = info._serializedName.as_nonnull().map(SafePtr::new) else {
-                continue;
-            };
-            if let Some(name) = info._environmentName.as_ref() {
-                regular.push((name.to_string_lossy(), serialized.clone()));
-            }
-            environments.insert(serialized.to_string_lossy(), serialized);
-        }
-        for (name, serialized) in regular {
-            environments.entry(name).or_insert(serialized);
-        }
-        Ok(Game {
-            characteristics: characteristics
-                .all()
-                .into_iter()
-                .map(|info| {
-                    let value = Characteristic(info.sorting_order);
-                    (info.serialized_name, (value, info.contains_rotation_events))
-                })
-                .collect(),
-            environments,
-            default_environment,
-            default_circle_environment,
-        })
+        Game::read(self.environments.as_weak(), characteristics)
     }
 
     /// Fails if the game could not play any of its difficulties. Any thread.
@@ -254,7 +172,7 @@ impl LevelFactory {
                 map.jump_speed,
                 map.jump_offset,
                 EnvironmentName {
-                    _environmentName: environment,
+                    _environmentName: Il2CppString::new(environment),
                 },
                 at(schemes.as_slice(), map.color_scheme).unwrap_or(Gc::null()),
                 0,
@@ -320,14 +238,6 @@ impl LevelFactory {
     }
 }
 
-/// `None` if `index`, which comes from the level, is out of range.
-fn at<T: Copy>(items: &[T], index: i32) -> Option<T> {
-    items.get(usize::try_from(index).ok()?).copied()
-}
-
-fn strings(texts: &[String]) -> Gc<Il2CppArray<Gc<Il2CppString>>> {
-    Il2CppArray::new(texts.iter().map(Il2CppString::new))
-}
 
 /// In a managed array, because the GC does not see Rust's heap.
 fn color_schemes(info: &Info) -> Result<Gc<Il2CppArray<Gc<ColorScheme>>>> {

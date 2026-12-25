@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use beatmap_models::CustomColor;
 use bs_cordl::Zenject::DiContainer;
-use log::error;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
 use songcore_core::Str;
 use songcore_core::config::{CONFIG, Config};
@@ -69,16 +68,12 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
 /// The loader for a new `RuntimeSongLoader`. Null after logging an error.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_song_loader_new(container: NonNullGc<DiContainer>) -> *const SongLoader {
-    match SongLoader::new(container) {
-        Ok(songs) => {
-            songs.events.forward_to(&api::MOD_EVENTS);
-            Arc::into_raw(songs)
-        }
-        Err(error) => {
-            error!("Cannot load songs: {error:#}");
-            null()
-        }
-    }
+    // It has logged the error.
+    let Ok(songs) = SongLoader::new(container) else {
+        return null();
+    };
+    songs.events.forward_to(&api::MOD_EVENTS);
+    Arc::into_raw(songs)
 }
 
 /// # Safety
