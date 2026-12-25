@@ -4,6 +4,8 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use common::{INFO, Setup};
 use song_load_rs::{Root, Scope};
@@ -76,4 +78,22 @@ async fn follows_symlinked_files_and_prefers_lowercase() {
     setup.refresh(Scope::New).await;
     assert_eq!(setup.level("wip/a").stamps[0].name, "Info.dat");
     assert_eq!(setup.level("wip/a").id, old);
+}
+
+#[tokio::test]
+async fn loads_a_level_in_two_roots_once() {
+    let setup = Setup::new();
+    setup.add("songs/inner/a");
+    let roots = ["songs", "songs/inner"].map(|name| Root { path: setup.path(name), wip: false });
+    let created = Arc::new(AtomicUsize::new(0));
+    let count = created.clone();
+    let create = move |level| {
+        count.fetch_add(1, Relaxed);
+        Ok(level)
+    };
+    let library = setup.library.clone();
+    setup.loader.refresh(library, &Scope::New, roots.to_vec(), create, |_| true).await.unwrap();
+    assert_eq!(created.load(Relaxed), 1);
+    // `inner` turned out not to be a level.
+    assert_eq!(setup.loader.progress(), (1, 1));
 }

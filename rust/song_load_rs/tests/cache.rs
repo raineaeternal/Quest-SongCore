@@ -22,20 +22,20 @@ fn level(size: u64, length: f32) -> CachedLevel {
     }
 }
 
-#[tokio::test]
-async fn compares_stamps_that_do_not_come_from_files() {
+#[test]
+fn compares_stamps_that_do_not_come_from_files() {
     let temp = tempdir().unwrap();
     let file = temp.path().join("cache.json");
     let (a, b) = (level(1, 123.456), level(2, 0.0));
-    let mut cache = Cache::load(&file).await;
+    let mut cache = Cache::load(&file);
     // Any text names a level.
     cache.insert("ftp://example.com/a".into(), a.clone());
     cache.insert("memory:b".into(), b.clone());
-    cache.save(&file).await.unwrap();
+    cache.save(&file).unwrap();
     // No temporary file is left.
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
 
-    let mut cache = Cache::load(&file).await;
+    let mut cache = Cache::load(&file);
     assert_eq!(cache.get("ftp://example.com/a", &a.stamps), Some(&a));
     assert_eq!(cache.get("memory:b", &b.stamps), Some(&b));
     // Another version, one that appeared, a missing stamp, and another level.
@@ -47,36 +47,36 @@ async fn compares_stamps_that_do_not_come_from_files() {
     assert_eq!(cache.get("memory:c", &b.stamps), None);
 
     cache.retain(|level| level.starts_with("memory:"));
-    cache.save(&file).await.unwrap();
-    let cache = Cache::load(&file).await;
+    cache.save(&file).unwrap();
+    let cache = Cache::load(&file);
     assert_eq!(cache.get("ftp://example.com/a", &a.stamps), None);
     assert_eq!(cache.get("memory:b", &b.stamps), Some(&b));
 }
 
-#[tokio::test]
-async fn writes_only_changes() {
+#[test]
+fn writes_only_changes() {
     let temp = tempdir().unwrap();
     let file = temp.path().join("cache.json");
-    let mut cache = Cache::load(&file).await;
+    let mut cache = Cache::load(&file);
     cache.insert("a".into(), level(1, 1.0));
-    cache.save(&file).await.unwrap();
-    let mut cache = Cache::load(&file).await;
+    cache.save(&file).unwrap();
+    let mut cache = Cache::load(&file);
     cache.retain(|_| true);
     fs::remove_file(&file).unwrap();
-    cache.save(&file).await.unwrap();
+    cache.save(&file).unwrap();
     assert!(!file.exists());
 }
 
-#[tokio::test]
-async fn a_failed_save_is_tried_again() {
+#[test]
+fn a_failed_save_is_tried_again() {
     let temp = tempdir().unwrap();
     let mut cache = Cache::default();
     let level = level(1, 1.0);
     cache.insert("a".into(), level.clone());
-    assert!(cache.save(&temp.path().join("missing/cache.json")).await.is_err());
+    assert!(cache.save(&temp.path().join("missing/cache.json")).is_err());
     let file = temp.path().join("cache.json");
-    cache.save(&file).await.unwrap();
-    assert!(Cache::load(&file).await.get("a", &level.stamps).is_some());
+    cache.save(&file).unwrap();
+    assert!(Cache::load(&file).get("a", &level.stamps).is_some());
 }
 
 #[tokio::test]
@@ -140,7 +140,7 @@ async fn forgets_levels_that_are_gone() {
     setup.add("songs/a");
     setup.add("songs/b");
     setup.refresh(Scope::New).await;
-    setup.delete("songs/a").await;
+    setup.delete("songs/a");
     setup.refresh(setup.folders(&["songs/a"])).await;
     let saved = fs::read_to_string(setup.path("cache.json")).unwrap();
     assert!(!saved.contains("songs/a") && saved.contains("songs/b"), "{saved}");

@@ -127,12 +127,15 @@ impl SongLoader {
         };
 
         // Before the scan, so that it finds these levels gone.
-        for path in deleted {
-            info!("Deleting {}", path.display());
-            if let Err(error) = delete_level(&path).await {
-                warn!("Cannot delete {}: {error}", path.display());
+        let deleting = spawn_blocking(move || {
+            for path in deleted {
+                info!("Deleting {}", path.display());
+                if let Err(error) = delete_level(&path) {
+                    warn!("Cannot delete {}: {error}", path.display());
+                }
             }
-        }
+        });
+        deleting.await.expect("deleting does not panic");
 
         // Scan, compare, load and create.
         let library = self.library();

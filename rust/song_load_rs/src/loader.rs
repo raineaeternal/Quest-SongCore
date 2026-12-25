@@ -1,14 +1,13 @@
-//! The level loader, which refreshes the library: scan the disk, compare it with the known
-//! levels, and load the difference.
+//! The level loader, which refreshes the library: scan the disk, and compare each level with the
+//! known one and load it as soon as it is found.
 //!
 //! ```text
 //!  roots, Scope                known Library           cache file
 //!       │                            │                      │ first refresh only
 //!       ▼                            │                      ▼
-//!  ┌─────────┐  Found per level  ┌───┴───────────────────────────┐
-//!  │  scan   ├──────────────────>│ run, for `threads` levels     │
-//!  └────┬────┘                   │ at once                       │
-//!       │                        │                               │
+//!  ┌─────────┐  FoundLevel, on   ┌───┴───────────────────────────┐
+//!  │  scan   ├──────────────────>│ LevelJob                      │
+//!  └────┬────┘  the same thread  │                               │
 //!       │                        │ unchanged ────> keep          │
 //!       │                        │ not current ──> create again  │
 //!       │                        │ new, changed ─> load, create  │
@@ -26,16 +25,15 @@
 //!
 //! "Not current" is what `is_current` says. Only one refresh runs at a time.
 //!
-//! The async functions need a Tokio runtime. What blocks or takes long runs on its
-//! blocking threads, so awaiting them never holds up another task.
+//! Only [`LevelLoader::refresh`] and the scan are async: they decide what runs, and wait for it.
+//! A folder is one blocking job on one of Tokio's threads, from listing it to creating its level,
+//! because changing the thread takes longer than most file requests.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use anyhow::Result;
-use futures_util::{StreamExt, stream};
 use log::{error, warn};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
@@ -45,40 +43,15 @@ use crate::beatmap::BeatmapSource;
 use crate::cache::{Cache, CachedLevel, Stamp};
 use crate::level::Level;
 use crate::library::Library;
+use crate::progress::Progress;
 use crate::queue::Scope;
 use crate::refresh::Refreshed;
-use crate::scan::{Found, Root, scan};
-
-/// How far a refresh is. One number, so that both parts always fit together.
-/// 
-/// First half: how many levels have finished. 
-/// Second half: how many there are in total.
-/// finished|total
-#[derive(Debug, Default)]
-struct Progress(AtomicU64);
-
-impl Progress {
-    /// The count of finished levels is in the upper half.
-    const ONE: u64 = 1 << 32;
-
-    fn start(&self, total: usize) {
-        self.0.store(total as u64 & (Self::ONE - 1), Relaxed);
-    }
-
-    fn finish_one(&self) {
-        self.0.fetch_add(Self::ONE, Relaxed);
-    }
-
-    fn get(&self) -> (usize, usize) {
-        let value = self.0.load(Relaxed);
-        ((value / Self::ONE) as usize, (value % Self::ONE) as usize)
-    }
-}
+use crate::scan::{FoundLevel, Root, Scan, scan};
 
 /// Loads levels, and remembers the hashes and lengths of their files.
 pub struct LevelLoader {
     cache_file: PathBuf,
-    unpack_folder: PathBuf,
+    unpack_folder: Arc<Path>,
     threads: usize,
     /// Locked while a refresh runs, so that only one does.
     state: Mutex<State>,
@@ -88,12 +61,11 @@ pub struct LevelLoader {
 
 impl LevelLoader {
     /// The first refresh reads `cache_file`. Zips are unpacked in `unpack_folder`.
-    /// `threads` is how many levels or folders to work on at once, each with one thread
-    /// at a time.
+    /// `threads` is how many folders to work on at once.
     pub fn new(cache_file: PathBuf, unpack_folder: PathBuf, threads: usize) -> Self {
         LevelLoader {
             cache_file,
-            unpack_folder,
+            unpack_folder: unpack_folder.into(),
             threads,
             state: Mutex::default(),
             progress: Arc::default(),
@@ -101,7 +73,8 @@ impl LevelLoader {
         }
     }
 
-    /// How many levels the refresh has finished, and how many there are.
+    /// How many levels the refresh has finished, and how many there are. Folders that were not
+    /// listed yet count as levels, so the total can still change.
     pub fn progress(&self) -> (usize, usize) {
         self.progress.get()
     }
@@ -127,155 +100,85 @@ impl LevelLoader {
         is_current: impl Fn(&T) -> bool + Send + Sync + 'static,
     ) -> Option<Refreshed<T>> {
         // Held until the end, so another refresh waits here.
-        // TODO: A slow server would hold up the local levels too, so remote roots need timeouts
-        // or a refresh of their own.
+        // TODO: Download remote levels before this, or a slow server holds up the local ones. See
+        // "Network: a hybrid" in docs/song-loading-target.md.
         let mut state = self.state.lock().await;
-        self.progress.start(0);
+        self.progress.reset();
         let mut cache = match state.cache.take() {
             Some(cache) => cache,
-            None => Arc::new(Cache::load(&self.cache_file).await),
+            None => {
+                let file = self.cache_file.clone();
+                let cache = spawn_blocking(move || Cache::load(&file));
+                Arc::new(cache.await.expect("reading the cache does not panic"))
+            }
         };
 
-        // Scan. A partial one does not log what it skips, because the WIP timer runs it over
-        // and over.
+        // Scan, and compare and load each level as soon as it is found. `load` owns what it uses,
+        // because it runs on other threads.
+        let load = {
+            let (known, cache) = (known.clone(), cache.clone());
+            let unpack_folder = self.unpack_folder.clone();
+            let check_all = *scope != Scope::New;
+            move |found: FoundLevel, source: BeatmapSource| {
+                let job = LevelJob {
+                    known: known.loaded_from(&found.path).cloned(),
+                    check: found.wip || check_all,
+                    found,
+                    source,
+                };
+                job.run(&cache, &unpack_folder, &create, &is_current)
+            }
+        };
         let folders = scope.folders();
-        let scan = scan(&roots, folders, self.threads, &self.cancelled).await;
+        let (scan, done) =
+            scan(&roots, folders, self.threads, &self.cancelled, &self.progress, load).await;
+        // A partial scan does not log what it skips, because the WIP timer runs it over and over.
         if folders.is_none() {
             scan.log_skipped();
         }
-
-        // Compare and load. `run` decides for each level whether it has to be loaded.
-        let jobs: Vec<_> = scan
-            .levels
-            .values()
-            .map(|found| LevelJob {
-                known: known.loaded_from(&found.path).cloned(),
-                check: found.wip || *scope != Scope::New,
-                found: found.clone(),
-            })
-            .collect();
-        
-        // begin 
-        self.progress.start(jobs.len());
-        let create = Arc::new(create);
-        let is_current = Arc::new(is_current);
-
-        // Each future owns what it uses, because creating a level moves to a blocking thread.
-        let load = |job: LevelJob<T>| {
-            let source = BeatmapSource::new(&job.found);
-            let cache = cache.clone();
-            let (create, is_current) = (create.clone(), is_current.clone());
-            let progress = self.progress.clone();
-            async move {
-                let done = self.run(job, source, &cache, create, &*is_current).await;
-                progress.finish_one();
-                done
-            }
-        };
-        // Cancelling starts no more levels, but lets those that are loading finish.
-        let done: Vec<_> = stream::iter(jobs)
-            .take_until(self.cancelled.cancelled())
-            .map(load)
-            .buffer_unordered(self.threads)
-            .collect()
-            .await;
         let cancelled = self.cancelled.is_cancelled();
 
-        // Merge. Levels that were not scanned, or whose folder could not be read, stay.
-        let mut levels: BTreeMap<_, _> = known
-            .all()
-            .iter()
-            .map(|level| (level.as_ref().as_ref().path.clone(), level.clone()))
-            .filter(|(path, _)| !scan.is_gone(path))
-            .collect();
-        // remove stale failures
-        state.failed.retain(|path, _| !scan.is_gone(path));
+        // Update what is remembered about the files.
         let new_cache = Arc::make_mut(&mut cache);
         // A cancelled scan may have missed levels that are still there.
         if !cancelled {
             new_cache.retain(|path| !scan.is_gone(Path::new(path)));
         }
-        for LevelDone { path, level, cached, stamps } in done {
+        // remove stale failures
+        state.failed.retain(|path, _| !scan.is_gone(path));
+        // By path, and `None` for those that failed.
+        let mut loaded = Vec::new();
+        for LevelDone { path, level, cached, stamps } in done.into_iter().flatten() {
             // A path that is not UTF-8 is not remembered.
             if let (Some(cached), Some(path)) = (cached, path.to_str()) {
                 new_cache.insert(path.to_owned(), cached);
             }
             // handle level result
-            match level {
-                Ok(level) => {
-                    state.failed.remove(&path);
-                    levels.insert(path, level);
+            if let Err(error) = &level {
+                // Only logged again if its files changed.
+                if state.failed.get(&path) != Some(&stamps) {
+                    warn!("Cannot load {}: {error:#}", path.display());
                 }
-                Err(error) => {
-                    // Only logged again if its files changed.
-                    if state.failed.get(&path) != Some(&stamps) {
-                        warn!("Cannot load {}: {error:#}", path.display());
-                    }
-                    levels.remove(&path);
-                    state.failed.insert(path, stamps);
-                }
+                state.failed.insert(path.clone(), stamps);
+            } else {
+                state.failed.remove(&path);
             }
+            loaded.push((path, level.ok()));
         }
 
-        // Also when cancelled, so that the hashes made so far are not lost.
-        if let Err(error) = new_cache.save(&self.cache_file).await {
-            error!("Cannot save {}: {error}", self.cache_file.display());
-        }
-        state.cache = Some(cache);
-        if cancelled {
-            return None;
-        }
-
-        // On a blocking thread, because it goes through the whole library.
-        let refreshed = spawn_blocking(move || Refreshed::compare(known, levels));
-        Some(refreshed.await.expect("making the library does not panic"))
-    }
-
-    /// Keeps the known level if it did not change, or else loads it.
-    async fn run<T: AsRef<Level> + Send + Sync + 'static>(
-        &self,
-        job: LevelJob<T>,
-        mut source: BeatmapSource,
-        cache: &Cache,
-        create: Arc<impl Fn(Level) -> Result<T> + Send + Sync + 'static>,
-        is_current: impl Fn(&T) -> bool,
-    ) -> LevelDone<T> {
-        let LevelJob { found, known, check } = job;
-
-        // Compare. Without `check`, a known level counts as unchanged.
-        let is_unchanged = match &known {
-            Some(known) => {
-                let level = known.as_ref().as_ref();
-                level.wip == found.wip && (!check || source.is_unchanged(&level.stamps).await)
+        // Save the cache and make the library, at the same time. If cancelled, only the cache, so
+        // that the hashes made so far are not lost.
+        let file = self.cache_file.clone();
+        let saving = spawn_blocking(move || {
+            if let Err(error) = Arc::make_mut(&mut cache).save(&file) {
+                error!("Cannot save {}: {error}", file.display());
             }
-            None => false,
-        };
-
-        // Load, if the files changed. `cached` is `None` if the cache is right already.
-        let known = known.filter(|_| is_unchanged);
-        let (loaded, cached) = match known {
-            // Nothing changed, so keep it.
-            Some(known) if is_current(&known) => {
-                let stamps = source.into_stamps();
-                return LevelDone { path: found.path, level: Ok(known), cached: None, stamps };
-            }
-            // Only what `create` made is outdated, so the files need not be read again.
-            Some(known) => (Ok(known.as_ref().as_ref().clone()), None),
-            None => match Level::load(&mut source, &found, cache, &self.unpack_folder).await {
-                Ok((level, cached)) => (Ok(level), cached),
-                Err(error) => (Err(error), None),
-            },
-        };
-
-        // Create. If this fails, `cached` is still right, because it is only about the files.
-        let level = match loaded {
-            Ok(level) => spawn_blocking(move || create(level))
-                .await
-                .expect("creating does not panic")
-                .map(Arc::new),
-            Err(error) => Err(error),
-        };
-        LevelDone { path: found.path, level, cached, stamps: source.into_stamps() }
+            cache
+        });
+        let refreshed =
+            (!cancelled).then(|| spawn_blocking(move || merge(known, &scan, loaded)));
+        state.cache = Some(saving.await.expect("saving the cache does not panic"));
+        Some(refreshed?.await.expect("making the library does not panic"))
     }
 }
 
@@ -291,19 +194,73 @@ struct State {
 
 /// One level to compare and maybe load.
 struct LevelJob<T> {
-    found: Found,
+    found: FoundLevel,
+    source: BeatmapSource,
     known: Option<Arc<T>>,
     /// Whether to look for changes in the known level.
     check: bool,
 }
 
-/// What became of a [`LevelJob`].
+impl<T: AsRef<Level>> LevelJob<T> {
+    /// Loads the level, or returns `None` if the known one did not change and stays. Blocks.
+    fn run(
+        self,
+        cache: &Cache,
+        unpack_folder: &Path,
+        create: impl Fn(Level) -> Result<T>,
+        is_current: impl Fn(&T) -> bool,
+    ) -> Option<LevelDone<T>> {
+        let LevelJob { found, mut source, known, check } = self;
+
+        // Compare. Without `check`, a known level counts as unchanged.
+        let unchanged = known.filter(|known| {
+            let level = T::as_ref(known);
+            level.wip == found.wip && (!check || source.is_unchanged(&level.stamps))
+        });
+
+        // Load, if the files changed. `cached` is `None` if the cache is right already.
+        let (loaded, cached) = match unchanged {
+            // Nothing changed, so keep it.
+            Some(known) if is_current(&known) => return None,
+            // Only what `create` made is outdated, so the files need not be read again.
+            Some(known) => (Ok(T::as_ref(&known).clone()), None),
+            None => match Level::load(&mut source, &found, cache, unpack_folder) {
+                Ok((level, cached)) => (Ok(level), cached),
+                Err(error) => (Err(error), None),
+            },
+        };
+
+        // Create. If this fails, `cached` is still right, because it is only about the files.
+        let level = loaded.and_then(create).map(Arc::new);
+        Some(LevelDone { path: found.path, level, cached, stamps: source.into_stamps() })
+    }
+}
+
+/// What became of a [`LevelJob`] that loaded its level.
 struct LevelDone<T> {
     path: PathBuf,
-    /// The known level if it was kept, or else a new one.
     level: Result<Arc<T>>,
     /// What to remember in the cache.
     cached: Option<CachedLevel>,
     /// The stamps that were taken.
     stamps: Vec<Stamp>,
+}
+
+/// The new library: the known levels without those that are gone or failed, and with those that
+/// were loaded. Levels that were not scanned, or whose folder could not be read, stay.
+fn merge<T: AsRef<Level>>(
+    known: Arc<Library<T>>,
+    scan: &Scan,
+    loaded: Vec<(PathBuf, Option<Arc<T>>)>,
+) -> Refreshed<T> {
+    let kept = known.all().iter().filter(|level| !scan.is_gone(&T::as_ref(level).path));
+    let mut levels: BTreeMap<_, _> =
+        kept.map(|level| (T::as_ref(level).path.clone(), level.clone())).collect();
+    for (path, level) in loaded {
+        match level {
+            Some(level) => levels.insert(path, level),
+            None => levels.remove(&path),
+        };
+    }
+    Refreshed::compare(known, levels)
 }

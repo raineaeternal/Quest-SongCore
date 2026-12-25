@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use beatmap_models::{v2, v4};
 use log::warn;
-use tokio::task::spawn_blocking;
 
 use crate::audio;
 use crate::beatmap::BeatmapSource;
@@ -16,7 +15,7 @@ use crate::details::{CharacteristicDetails, LevelDetails};
 use crate::hash;
 use crate::info::{Info, is_v4};
 use crate::library::hash_from_level_id;
-use crate::scan::Found;
+use crate::scan::FoundLevel;
 
 /// What the files of a level say. All that its Info.dat names exist.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,28 +46,23 @@ impl AsRef<Level> for Level {
 impl Level {
     /// Loads the level at `found` from its `source`. If the game cannot read it there, it
     /// is unpacked into a folder of its own in `unpack_folder`. Also returns what to
-    /// cache, or `None` if the cache has it.
-    pub async fn load(
+    /// cache, or `None` if the cache has it. Blocks.
+    pub fn load(
         source: &mut BeatmapSource,
-        found: &Found,
+        found: &FoundLevel,
         cache: &Cache,
         unpack_folder: &Path,
     ) -> Result<(Self, Option<CachedLevel>)> {
         // Read and parse the Info.dat.
-        let (info_name, info_text) = source.read_info().await.context("cannot read info.dat")?;
+        let (info_name, info_text) = source.read_info().context("cannot read info.dat")?;
         let info_text = String::from_utf8(info_text).context("info.dat is not UTF-8")?;
-        let (info_text, parsed) = spawn_blocking(move || {
-            let parsed = parse(&info_text);
-            (info_text, parsed)
-        })
-        .await?;
-        let (info, details) = parsed.context("invalid info.dat")?;
+        let (info, details) = parse(&info_text).context("invalid info.dat")?;
         ensure!(!info.difficulties.is_empty(), "no difficulties");
 
         // Take the stamps before reading the files, so that a change meanwhile is noticed.
         let mut names = info.files();
         names.insert(0, &info_name);
-        let (stamps, missing) = source.check(&names).await?;
+        let (stamps, missing) = source.check(&names)?;
         if let Some(name) = missing {
             bail!("missing level file '{name}'");
         }
@@ -79,10 +73,9 @@ impl Level {
             Some(cached) => (cached.clone(), None),
             None => {
                 let hash = hash::hash(source, &info_text, &info.hashed_files())
-                    .await
                     .context("cannot hash the level")?;
-                let mut song = source.open(&info.song_file).await.context("cannot open the song")?;
-                let length = spawn_blocking(move || audio::length(&mut *song)).await?;
+                let mut song = source.open(&info.song_file).context("cannot open the song")?;
+                let length = audio::length(&mut *song);
                 // NaN and infinity cannot be saved, and are of no use to the game.
                 let length = length.filter(|length| length.is_finite()).unwrap_or_else(|| {
                     let path = found.path.display();
@@ -98,7 +91,7 @@ impl Level {
         // with C++ custom types implementing `IBeatmapLevelData` and
         // `IPreviewMediaData` that read from a `BeatmapSource`. Then zips need no
         // unpacking.
-        let folder = source.unpack(unpack_folder).await.context("cannot unpack")?;
+        let folder = source.unpack(unpack_folder).context("cannot unpack")?;
         let suffix = if found.wip { " WIP" } else { "" };
         let level = Level {
             path: found.path.clone(),

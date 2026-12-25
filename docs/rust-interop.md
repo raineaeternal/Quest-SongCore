@@ -8,7 +8,7 @@
 | `shared` | The public C ABI, one header per area, and `songcore.hpp`, its C++ bindings in UTF-8 strings and the game's own types. Its path is part of the published package. |
 | `rust/sha1_neon` | `SHA1_NEON` from `main`: the same interface, output and NEON rounds, with a portable fallback for CPUs without the SHA-1 instructions. |
 | `rust/beatmap_models` | Serde models of the Info.dat formats, `v2` for V2 and V3 maps and `v4`. Only data. |
-| `rust/song_load_rs` | Song loading: finding, comparing, checking, hashing, timing, keeping and deleting levels, asynchronously, and the cache. No il2cpp, so it is tested on a PC. |
+| `rust/song_load_rs` | Song loading: finding, comparing, checking, hashing, timing, keeping and deleting levels, on several threads, and the cache. No il2cpp, so it is tested on a PC. |
 | `rust/songcore` | The Rust core, all that needs the game: creating level objects, running refreshes and their events, the level packs, characteristics, capabilities, play button, level select, hooks and Zenject services. An rlib. |
 | `rust/songcore_ui` | `libsongcore.so`: the entry points, the C ABI in `api`, the `songcore_rs_*` functions the C++ calls in `ffi`, and the `build.rs` that compiles `cpp` into the library. |
 

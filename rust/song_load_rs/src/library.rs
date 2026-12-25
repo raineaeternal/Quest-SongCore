@@ -1,6 +1,6 @@
 //! Looking up the loaded levels.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -31,20 +31,16 @@ impl<T> Default for Library<T> {
 impl<T: AsRef<Level>> Library<T> {
     /// Of several levels from one path, keeps the last.
     pub fn new(levels: impl IntoIterator<Item = Arc<T>>) -> Self {
-        let by_path: HashMap<_, _> = levels
-            .into_iter()
-            .map(|level| (level.as_ref().as_ref().path.clone(), level))
-            .collect();
-        // get all 
+        // Sorts them, too.
+        let by_path: BTreeMap<_, _> =
+            levels.into_iter().map(|level| (T::as_ref(&level).path.clone(), level)).collect();
         let mut all: Vec<_> = by_path.values().cloned().collect();
-        all.sort_by(|a, b| {
-            let (a, b) = (a.as_ref().as_ref(), b.as_ref().as_ref());
-            (a.wip, &a.path).cmp(&(b.wip, &b.path))
-        });
-
+        // Keeps those that are both WIP or not in order.
+        all.sort_by_key(|level| T::as_ref(level).wip);
+        let by_path = by_path.into_iter().collect();
         let by_id = all
             .iter()
-            .map(|level| (level.as_ref().as_ref().id.to_ascii_lowercase(), level.clone()))
+            .map(|level| (T::as_ref(level).id.to_ascii_lowercase(), level.clone()))
             .collect();
         Library { all, by_path, by_id }
     }
@@ -61,7 +57,7 @@ impl<T: AsRef<Level>> Library<T> {
 
     /// The level loaded from `path`, or else the one whose files are there.
     pub fn by_path(&self, path: &Path) -> Option<&Arc<T>> {
-        let in_folder = || self.all.iter().find(|level| level.as_ref().as_ref().folder == path);
+        let in_folder = || self.all.iter().find(|level| T::as_ref(level).folder == path);
         self.by_path.get(path).or_else(in_folder)
     }
 

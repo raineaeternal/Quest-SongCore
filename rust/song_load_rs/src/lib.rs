@@ -18,6 +18,9 @@ pub mod info;
 mod level;
 mod library;
 mod loader;
+mod open_folder;
+mod parallel;
+mod progress;
 mod queue;
 mod refresh;
 mod scan;
@@ -31,7 +34,7 @@ pub use library::{Library, hash_from_level_id};
 pub use loader::LevelLoader;
 pub use queue::{RefreshQueue, Requested, Scope};
 pub use refresh::Refreshed;
-pub use scan::{Found, Root};
+pub use scan::{FoundLevel, Root};
 
 /// Compiles the examples in the README.
 #[cfg(doctest)]

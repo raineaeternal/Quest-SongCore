@@ -38,7 +38,7 @@ impl<T: AsRef<Level>> Refreshed<T> {
         let removed: Vec<_> = known
             .all()
             .iter()
-            .filter(|level| !is_same(levels.get(&level.as_ref().as_ref().path), level))
+            .filter(|level| !is_same(levels.get(&T::as_ref(level).path), level))
             .cloned()
             .collect();
         let library = if added.is_empty() && removed.is_empty() {

@@ -1,22 +1,27 @@
-//! Finding out which folders are levels.
+//! Finding out which folders are levels, and loading each as soon as it is found.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
+use std::collections::BTreeSet;
+use std::fs;
 use std::io::{self, ErrorKind};
+use std::mem;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
-use futures_util::{StreamExt, stream};
 use log::warn;
-use tokio::fs;
 use tokio_util::sync::CancellationToken;
+
+use crate::beatmap::{BeatmapSource, INFO_NAMES};
+use crate::open_folder::{Entry, OpenFolder};
+use crate::parallel::run_all;
+use crate::progress::Progress;
 
 /// Whether zips are levels. Off until the game can read levels in them without
 /// unpacking, and that is tested on a headset.
 const FIND_ZIPS: bool = false;
 
 /// A folder to search for levels.
-// TODO: Allow roots that are not on disk, such as FTP. `path` would become a location that
-// is a path or a URL, also in `Found` and `Scope::Folders`. See "Other sources" in docs/song-loading-target.md.
+// Always on disk. Levels from a server are downloaded into one, see "Network: a hybrid" in
+// docs/song-loading-target.md.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
     pub path: PathBuf,
@@ -26,7 +31,7 @@ pub struct Root {
 
 /// A level on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Found {
+pub struct FoundLevel {
     pub path: PathBuf,
     pub wip: bool,
     /// The name of its Info.dat. `None` for a zip, whose contents are not known yet.
@@ -35,14 +40,14 @@ pub struct Found {
 
 #[derive(Debug, Default)]
 pub struct Scan {
-    /// By path.
-    pub levels: BTreeMap<PathBuf, Found>,
+    /// The paths of all levels, also of those that did not load.
+    levels: BTreeSet<PathBuf>,
     /// Folders in the roots that are not levels.
     without_info: Vec<PathBuf>,
     /// Folders that exist but could not be listed, so nobody knows what is in them.
     unreadable: Vec<(PathBuf, io::Error)>,
     /// What was scanned. `None` for every root.
-    folders: Option<Vec<PathBuf>>,
+    folders: Option<BTreeSet<PathBuf>>,
 }
 
 impl Scan {
@@ -53,7 +58,7 @@ impl Scan {
             .as_ref()
             .is_none_or(|folders| folders.iter().any(|folder| path.starts_with(folder)));
         let unknown = || self.unreadable.iter().any(|(folder, _)| path.starts_with(folder));
-        scanned && !self.levels.contains_key(path) && !unknown()
+        scanned && !self.levels.contains(path) && !unknown()
     }
 
     /// Logs every folder without a level.
@@ -77,180 +82,148 @@ struct Folder {
     in_level: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    File,
-    Folder,
-    /// To either.
-    Symlink,
+impl Folder {
+    /// Whether the progress counts it before it is listed. Folders in levels rarely are levels.
+    fn is_expected(&self, roots: &[Root]) -> bool {
+        !self.in_level
+            && !is_autosaves(&self.path)
+            && roots.iter().all(|root| root.path != self.path)
+    }
 }
 
-/// Something in a folder.
-struct Entry {
-    name: OsString,
-    kind: Kind,
-}
-
-/// What listing one folder showed.
-struct Visited {
-    folder: PathBuf,
+/// What was in one folder.
+struct Visited<R> {
+    /// To search next.
+    subfolders: Vec<Folder>,
+    /// The levels that it is or has as zips, with what `load` returned.
+    levels: Vec<(PathBuf, R)>,
     /// Whether it could be a level, but has no Info.dat.
     without_info: bool,
-    levels: io::Result<Vec<Found>>,
 }
 
 /// Finds every level in `roots`, or only those in `folders`, which can be levels
 /// themselves. A level in two roots belongs to the first.
-pub(crate) async fn scan(
+///
+/// Calls `load` with each level right after listing its folder, on the same thread, and returns
+/// the results. `load` gets the folder still open, and the system may still have the details of the
+/// files from the listing.
+pub(crate) async fn scan<R: Send + 'static>(
     roots: &[Root],
     folders: Option<&BTreeSet<PathBuf>>,
     threads: usize,
     cancelled: &CancellationToken,
-) -> Scan {
-    let folders: Option<Vec<_>> =
+    progress: &Arc<Progress>,
+    load: impl Fn(FoundLevel, BeatmapSource) -> R + Send + Sync + 'static,
+) -> (Scan, Vec<R>) {
+    let folders: Option<BTreeSet<_>> =
         folders.map(|folders| folders.iter().filter_map(|path| in_roots(roots, path)).collect());
-    // Where to start: the given folders, or every root.
-    let start: Vec<_> = match &folders {
+    let start = match &folders {
         Some(folders) => folders.clone(),
         None => roots.iter().map(|root| root.path.clone()).collect(),
     };
-    let mut next: Vec<_> = start
-        .into_iter()
-        .map(|path| Folder {
-            // A root is always searched.
-            symlink: roots.iter().any(|root| root.path == path).then_some(false),
-            path,
-            in_level: false,
-        })
-        .collect();
+    let first = start.iter().map(|path| Folder {
+        path: path.clone(),
+        // A root is always searched.
+        symlink: roots.iter().any(|root| root.path == *path).then_some(false),
+        in_level: false,
+    });
+    let mut next: Vec<_> = first.collect();
 
+    let shared = Arc::new((roots.to_vec(), load));
     let mut scan = Scan { folders, ..Scan::default() };
+    let mut loaded = Vec::new();
     // One depth after the other. Nearly every level is directly in a root.
     while !next.is_empty() {
-        let visits: Vec<_> = stream::iter(next)
-            .take_until(cancelled.cancelled())
-            .map(|folder| visit(roots, folder))
-            .buffer_unordered(threads)
-            .collect()
-            .await;
-        // Collect the levels, and the subfolders for the next depth.
-        next = Vec::new();
-        for (subfolders, Visited { folder, without_info, levels }) in visits {
-            next.extend(subfolders);
-            match levels {
-                Ok(levels) => {
-                    scan.levels.extend(levels.into_iter().map(|level| (level.path.clone(), level)));
-                    scan.without_info.extend(without_info.then_some(folder));
+        progress.expect(next.iter().filter(|folder| folder.is_expected(roots)).count());
+        let (shared, progress) = (shared.clone(), progress.clone());
+        let visits = run_all(mem::take(&mut next), threads, cancelled, move |folder| {
+            let (roots, load) = &*shared;
+            let visited = visit(roots, &folder, load);
+            let levels = visited.as_ref().map_or(0, |visited| visited.levels.len());
+            progress.finish(folder.is_expected(roots), levels);
+            (folder.path, visited)
+        })
+        .await;
+        for (folder, visited) in visits {
+            let visited = match visited {
+                Ok(visited) => visited,
+                Err(error) => {
+                    scan.unreadable.push((folder, error));
+                    continue;
                 }
-                Err(error) => scan.unreadable.push((folder, error)),
+            };
+            scan.without_info.extend(visited.without_info.then_some(folder));
+            for (path, level) in visited.levels {
+                scan.levels.insert(path);
+                loaded.push(level);
             }
+            // One root can be in another, but its levels must load only once.
+            let subfolders = visited.subfolders.into_iter();
+            next.extend(subfolders.filter(|folder| !start.contains(&folder.path)));
         }
     }
-    scan
+    (scan, loaded)
 }
 
-/// Lists a folder. Returns its subfolders to search, and the levels that it is or has
-/// as zips.
-async fn visit(roots: &[Root], folder: Folder) -> (Vec<Folder>, Visited) {
-    let Folder { path, symlink, in_level } = folder;
-    let entries = match list(&path).await {
-        Ok(entries) => entries,
-        Err(error) => {
-            return (Vec::new(), Visited { folder: path, without_info: false, levels: Err(error) });
+/// Lists a folder, and loads the levels in it. Blocks. A folder that does not exist is empty.
+fn visit<R>(
+    roots: &[Root],
+    folder: &Folder,
+    load: impl Fn(FoundLevel, BeatmapSource) -> R,
+) -> io::Result<Visited<R>> {
+    let path = &folder.path;
+    let (opened, entries) = match OpenFolder::open(path) {
+        Ok(mut opened) => {
+            let entries = opened.list()?;
+            (Some(opened), entries)
         }
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            (None, Vec::new())
+        }
+        Err(error) => return Err(error),
     };
 
-    // Editors' backups are not levels, but are searched.
-    let is_autosaves = path.as_os_str().as_encoded_bytes().ends_with(b"autosaves");
-    let info = find_info(&path, &entries).await;
-    let in_level = in_level || info.is_some();
-    let root = root_of(roots, &path).filter(|_| !is_autosaves);
-    // Worth a warning. An empty folder is not.
-    let without_info = root.is_some() && info.is_none() && !entries.is_empty();
+    // The level that it is.
+    let is_file = |name: &&str| entries.iter().any(|entry| entry.name == **name && entry.kind.is_file());
+    let info = INFO_NAMES.into_iter().find(is_file);
+    let root = root_of(roots, path).filter(|_| !is_autosaves(path));
     let mut levels = Vec::new();
     if let (Some(root), Some(info)) = (root, info) {
-        levels.push(Found { path: path.clone(), wip: root.wip, info: Some(info.to_owned()) });
+        let found = FoundLevel { path: path.clone(), wip: root.wip, info: Some(info.to_owned()) };
+        let source = BeatmapSource::with_folder(&found, opened);
+        levels.push((path.clone(), load(found, source)));
     }
+    // Worth a warning. An empty folder is not.
+    let without_info = root.is_some() && info.is_none() && !entries.is_empty();
 
-    // The subfolders to search, also those of a level, and the zips.
-    let mut folders = Vec::new();
-    for Entry { name, kind } in entries {
-        let is_zip = || Path::new(&name).extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-        let path = path.join(&name);
-        let is_folder = match kind {
-            Kind::File => false,
-            Kind::Folder => true,
-            Kind::Symlink => fs::metadata(&path).await.is_ok_and(|target| target.is_dir()),
-        };
-        if is_folder {
-            folders.push(Folder { path, symlink: Some(kind == Kind::Symlink), in_level });
+    // The zips and subfolders in it, also in a level.
+    let in_level = folder.in_level || info.is_some();
+    let mut subfolders = Vec::new();
+    for Entry { name, is_symlink, kind } in entries {
+        let path = path.join(name);
+        if kind.is_dir() {
+            subfolders.push(Folder { path, symlink: Some(is_symlink), in_level });
         } else if FIND_ZIPS
-            && is_zip()
             && !in_level
+            && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
             && let Some(root) = root_of(roots, &path)
         {
-            levels.push(Found { path, wip: root.wip, info: None });
+            let found = FoundLevel { path: path.clone(), wip: root.wip, info: None };
+            let source = BeatmapSource::new(&found);
+            levels.push((path, load(found, source)));
         }
     }
-    // The subfolders of a symlink are not searched. Whether this is one is only looked up
-    // if it matters.
-    if !folders.is_empty() {
-        let symlink = match symlink {
-            Some(symlink) => symlink,
-            None => fs::symlink_metadata(&path).await.is_ok_and(|folder| folder.is_symlink()),
-        };
-        if symlink {
-            folders.clear();
-        }
+    // Those of a symlink are not searched. Whether it is one is only looked up if it matters.
+    let is_symlink = || fs::symlink_metadata(path).is_ok_and(|folder| folder.is_symlink());
+    if !subfolders.is_empty() && folder.symlink.unwrap_or_else(is_symlink) {
+        subfolders.clear();
     }
-    (folders, Visited { folder: path, without_info, levels: Ok(levels) })
+    Ok(Visited { subfolders, levels, without_info })
 }
 
-/// Everything in a folder, or nothing if there is no such folder.
-// TODO: List remote roots here. A lost connection must be an error, not an empty folder, or
-// all levels in it would be forgotten.
-async fn list(folder: &Path) -> io::Result<Vec<Entry>> {
-    let mut listed = match fs::read_dir(folder).await {
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(Vec::new());
-        }
-        listed => listed?,
-    };
-    let mut entries = Vec::new();
-    while let Some(entry) = listed.next_entry().await? {
-        // Usually part of the listing, so this does not look up the file.
-        let kind = entry.file_type().await?;
-        let kind = if kind.is_symlink() {
-            Kind::Symlink
-        } else if kind.is_dir() {
-            Kind::Folder
-        } else {
-            Kind::File
-        };
-        entries.push(Entry { name: entry.file_name(), kind });
-    }
-    Ok(entries)
-}
-
-/// The name of the Info.dat. `info.dat` takes priority over `Info.dat`.
-async fn find_info(folder: &Path, entries: &[Entry]) -> Option<&'static str> {
-    let mut found = None;
-    for Entry { name, kind } in entries {
-        let name = match name.to_str() {
-            Some("info.dat") => "info.dat",
-            Some("Info.dat") => "Info.dat",
-            _ => continue,
-        };
-        let is_file = match kind {
-            Kind::File => true,
-            Kind::Folder => false,
-            Kind::Symlink => fs::metadata(folder.join(name)).await.is_ok_and(|file| file.is_file()),
-        };
-        if is_file && found != Some("info.dat") {
-            found = Some(name);
-        }
-    }
-    found
+/// Editors' backups are not levels, but are searched.
+fn is_autosaves(folder: &Path) -> bool {
+    folder.as_os_str().as_encoded_bytes().ends_with(b"autosaves")
 }
 
 /// The first root that `path` is in. A root is not in itself.

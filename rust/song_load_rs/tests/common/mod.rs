@@ -91,8 +91,8 @@ impl Setup {
         self.write(&format!("{name}/map"), name);
     }
 
-    pub async fn delete(&self, name: &str) {
-        song_load_rs::delete_level(&self.path(name)).await.unwrap();
+    pub fn delete(&self, name: &str) {
+        song_load_rs::delete_level(&self.path(name)).unwrap();
     }
 
     /// Changes only the modification time.
