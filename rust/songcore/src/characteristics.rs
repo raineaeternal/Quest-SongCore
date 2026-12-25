@@ -5,12 +5,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use bs_cordl::GlobalNamespace::{
-    AppStaticSettingsSO, BeatmapCharacteristic, BeatmapCharacteristicCollection,
-};
-use bs_cordl::System::Collections::Generic::{IReadOnlyList_1, List_1};
-use log::{error, warn};
-use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr};
+use bs_cordl::GlobalNamespace::{AppStaticSettingsSO, BeatmapCharacteristicCollection};
+use log::error;
+use quest_hook::libil2cpp::{Il2CppString, NonNullGc, SafePtr};
 
 use crate::registry::EventKind;
 use crate::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
@@ -28,19 +25,19 @@ pub struct Characteristics {
 impl Characteristics {
     /// Adds what is registered already, and follows the registry from then on.
     pub fn new(
-        collection: NonNullGc<BeatmapCharacteristicCollection>,
+        mut collection: NonNullGc<BeatmapCharacteristicCollection>,
         settings: NonNullGc<AppStaticSettingsSO>,
     ) -> Arc<Self> {
-        let enabled = game_list(
-            collection,
-            collection.beatmapCharacteristics,
-            "BeatmapCharacteristicCollection",
-        );
-        let disabled = game_list(
-            collection,
-            collection.disabledBeatmapCharacteristics,
-            "Disabled BeatmapCharacteristicCollection",
-        );
+        // The game's own, also those that it disables.
+        let enabled = (0..)
+            .map_while(|value| Characteristic(value).declared())
+            .map(|characteristic| {
+                let icon = collection
+                    .GetBeatmapCharacteristicIcon(characteristic)
+                    .unwrap_or_default();
+                CharacteristicInfo::from_game(characteristic, icon)
+            })
+            .collect();
         let this = Arc::new_cyclic(|this: &Weak<Self>| {
             let this = this.clone();
             let subscription = CHARACTERISTICS.updated.subscribe(move |(info, kind)| {
@@ -55,7 +52,7 @@ impl Characteristics {
             Characteristics {
                 collection: SafePtr::new(collection),
                 enable_360_degree_levels: settings.enable360DegreeLevels,
-                lists: Mutex::new(Lists { enabled, disabled }),
+                lists: Mutex::new(Lists { enabled, disabled: Vec::new() }),
                 subscription,
             }
         });
@@ -152,36 +149,4 @@ impl Drop for Characteristics {
 struct Lists {
     enabled: Vec<CharacteristicInfo>,
     disabled: Vec<CharacteristicInfo>,
-}
-
-fn game_list(
-    mut collection: NonNullGc<BeatmapCharacteristicCollection>,
-    list: Gc<IReadOnlyList_1<BeatmapCharacteristic>>,
-    what: &str,
-) -> Vec<CharacteristicInfo> {
-    // The same C# list, with the enum as a plain integer.
-    let list = match list.cast::<List_1<Characteristic>>() {
-        Ok(list) => list.as_nonnull(),
-        Err(error) => {
-            error!("{what}: {error}");
-            return Vec::new();
-        }
-    };
-    let Some(list) = list else {
-        error!("{what} is null!");
-        return Vec::new();
-    };
-    list._items.as_slice()[..list._size as usize]
-        .iter()
-        .filter_map(|characteristic| {
-            let Some(characteristic) = characteristic.declared() else {
-                warn!("{what} has an unknown characteristic: {}", characteristic.0);
-                return None;
-            };
-            let icon = collection
-                .GetBeatmapCharacteristicIcon(characteristic)
-                .unwrap_or_default();
-            Some(CharacteristicInfo::from_game(characteristic, icon))
-        })
-        .collect()
 }

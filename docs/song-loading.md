@@ -51,22 +51,22 @@ File requests decide how long loading takes, because `/sdcard` is a FUSE mount. 
 | Cached level, after a restart | 1 | *n* + 1 | 1 |
 | Level that is not cached | 1 | *n* + 1 | *n* + 1, each once |
 
-Only symlinks may cost more. The tests check these numbers, so everything that reads a level or
-searches for one goes through `Disk`, which counts.
+Only symlinks may cost more. No test checks these numbers, so keep them in mind when you change how
+levels are found or read.
 
 ## Structure
 
 | Part | Crate | Role |
 | --- | --- | --- |
 | `v2::Info`, `v4::Info` | `beatmap_models` | An `Info.dat` as serde reads it. |
-| `disk` | `song_load_rs` | Lists, looks up and opens files, and counts it. Deletes levels. |
 | `scan` | `song_load_rs` | Finds out which folders are levels. |
-| `beatmap` | `song_load_rs` | `BeatmapSource`: a level's files and their stamps, from a folder or a zip. |
+| `beatmap` | `song_load_rs` | `BeatmapSource`: a level's files and their stamps, from a folder or a zip. Deletes levels. |
 | `cache` | `song_load_rs` | Keeps stamps, hashes and lengths, and saves them. |
 | `level` | `song_load_rs` | Reads, checks, hashes and times one level. |
 | `library` | `song_load_rs` | The immutable library and its lookups. |
 | `queue` | `song_load_rs` | The scopes, and which refresh runs next. |
-| `refresh` | `song_load_rs` | `LevelLoader`: scans, compares and loads in parallel. |
+| `loader` | `song_load_rs` | `LevelLoader`: scans, compares and loads in parallel. |
+| `refresh` | `song_load_rs` | `Refreshed`: a new library and what changed. |
 | `LevelFactory` | `songcore` | Creates the game's objects. |
 | `Packs` | `songcore` | Prepares and publishes the level packs. |
 | `Events` | `songcore` | Tells the menu and mods. |
@@ -403,7 +403,7 @@ Before the loader starts, refreshing and deleting fail at once, and there is no 
 
 `cargo test -p beatmap_models -p song_load_rs -p sha1_neon` covers this on a PC:
 
-- The file requests for each case, each row of the compare table, and each scope.
+- Each row of the compare table, for each scope.
 - Adding, changing, removing and breaking levels gives the same library as loading from nothing, with
   1 thread and with many.
 - Cancelling, and the queue.

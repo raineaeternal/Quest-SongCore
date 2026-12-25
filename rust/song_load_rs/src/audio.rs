@@ -90,6 +90,7 @@ pub fn ogg_vorbis_length(file: &mut (impl Read + Seek + ?Sized)) -> Result<f32, 
     file.read_exact(&mut head[..size.min(HEAD as u64) as usize])
         .map_err(|_| ScanError::SeekFailed)?;
 
+    // The file starts with the first page of each stream. Find the Vorbis one.
     let mut offset = 0;
     while offset < HEAD - PAGE_HEADER {
         let page = Page::parse(&head[offset..]).ok_or(ScanError::InvalidOggPageMagic)?;
@@ -106,6 +107,7 @@ pub fn ogg_vorbis_length(file: &mut (impl Read + Seek + ?Sized)) -> Result<f32, 
             }
         };
 
+        // Then find the last page of that stream, whose granule is the number of samples.
         let tail_size = size.min(TAIL);
         file.seek(SeekFrom::Start(size - tail_size))
             .map_err(|_| ScanError::SeekFailed)?;

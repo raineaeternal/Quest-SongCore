@@ -61,8 +61,8 @@ fn environment_by_serialized_name(
 
 Use `#[affinity_hook]` from lapiz when the hook needs state. `#[inject]` names the Zenject
 service that has it. Lapiz installs the hook with the container and removes it when the container
-is disposed. Call the module's `install` from `hooks::install_app` or `hooks::install_game_core`,
-whichever container has the service.
+is disposed. Call the module's `install` from `hooks::install_app`, `hooks::install_menu` or
+`hooks::install_game_core`, whichever container has the service.
 
 ```rust
 pub fn install(container: &mut DiContainer) {
@@ -141,7 +141,7 @@ BSML calls back.
 | --- | --- |
 | Needs the main thread: Unity objects, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
 | Background work | `songs.background.spawn`, on the loader's Tokio runtime from lapiz |
-| Files | `tokio::fs`. For a level's files, `Disk` in `song_load_rs`, which counts the requests |
+| Files | `tokio::fs`. Make few requests for a level's files, see [song-loading.md](docs/song-loading.md#file-requests) |
 | Blocking or heavy work, such as hashing | `spawn_blocking` from Tokio |
 | A C# `Task` for the game | `.into_il2cpp_task()`, or `completed_task` if the value is ready |
 

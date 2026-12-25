@@ -50,6 +50,7 @@ fn override_color_scheme(
     if !obstacles_on && !environment_on && !notes_on {
         return Ok(base);
     }
+    // Find the colors of this difficulty.
     let Some(songs) = SongLoader::of(loader) else {
         return Ok(base);
     };
@@ -91,6 +92,7 @@ fn override_color_scheme(
             *target = Color { r, g, b, a };
         }
     };
+    // Replace what the map sets and the player allows.
     if obstacles_on {
         set(&mut obstacles, colors.obstacle_color);
     }
@@ -109,6 +111,7 @@ fn override_color_scheme(
         set(&mut environment_1_boost, colors.env_color_right_boost);
         set(&mut environment_w_boost, colors.env_color_white_boost);
     }
+    // Without both boost colors, the game uses the normal ones.
     let use_boost = !is_clear(&environment_0_boost) && !is_clear(&environment_1_boost);
     let name = Il2CppString::new("SongCoreOverrideColorScheme");
     ColorScheme::New_Il2CppString_Il2CppString__cordl_bool_Il2CppString__cordl_bool__cordl_bool_Color_Color__cordl_bool_Color_Color_Color__cordl_bool_Color_Color_Color_Color1(

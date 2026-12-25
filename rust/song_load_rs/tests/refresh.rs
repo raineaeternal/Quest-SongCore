@@ -1,4 +1,4 @@
-//! Comparing, loading, and how often files are accessed.
+//! Comparing and loading.
 
 mod common;
 
@@ -7,49 +7,18 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use anyhow::bail;
-use common::{INFO, NAMED, Setup, sha1, wav};
+use common::{INFO, Setup, sha1, wav};
 use song_load_rs::Level;
-use song_load_rs::disk::Requests;
 use song_load_rs::info::InfoVersion;
 use song_load_rs::queue::Scope;
 
-/// What a refresh of `scope` with one level requested, without the root's own listing.
-async fn requests(setup: &mut Setup, scope: Scope) -> Requests {
-    let before = setup.loader.disk().requests();
-    let listed_roots = if matches!(scope, Scope::Folders(_)) { 0 } else { setup.roots().len() };
-    setup.refresh(scope).await;
-    let after = setup.loader.disk().requests();
-    Requests {
-        lists: after.lists - before.lists - listed_roots,
-        lookups: after.lookups - before.lookups,
-        opens: after.opens - before.opens,
-    }
+/// How many levels the saved cache has.
+fn cached(setup: &Setup) -> usize {
+    fs::read_to_string(setup.path("cache.json")).unwrap().matches("hash").count()
 }
 
 #[tokio::test]
-async fn makes_as_few_requests_as_specified() {
-    let mut setup = Setup::new();
-    setup.add("songs/a");
-    let named = NAMED;
-    let expected = |lookups, opens| Requests { lists: 1, lookups, opens };
-
-    // Not cached. The cover is not opened.
-    assert_eq!(requests(&mut setup, Scope::New).await, expected(named + 1, named));
-    // Known.
-    assert_eq!(requests(&mut setup, Scope::New).await, expected(0, 0));
-    assert_eq!(requests(&mut setup, Scope::Changed).await, expected(named + 1, 0));
-    let folder = setup.folders(&["songs/a"]);
-    assert_eq!(requests(&mut setup, folder).await, expected(named + 1, 0));
-    // Changed. No file is looked up twice, also those that were compared before.
-    setup.touch("songs/a/map");
-    assert_eq!(requests(&mut setup, Scope::Changed).await, expected(named + 1, named));
-    // Cached.
-    setup.restart();
-    assert_eq!(requests(&mut setup, Scope::New).await, expected(named + 1, 1));
-}
-
-#[tokio::test]
-async fn opens_a_file_that_difficulties_share_once() {
+async fn hashes_a_file_that_difficulties_share_for_each() {
     let mut setup = Setup::new();
     let info = r#"{
         "version": "4.0.1",
@@ -66,9 +35,7 @@ async fn opens_a_file_that_difficulties_share_once() {
     for name in ["audio", "lights", "map", "map2"] {
         setup.write(&format!("songs/a/{name}"), name);
     }
-    // The Info.dat, song, audio data, two maps and the lights.
-    let expected = Requests { lists: 1, lookups: 7, opens: 6 };
-    assert_eq!(requests(&mut setup, Scope::New).await, expected);
+    setup.refresh(Scope::New).await;
     let hash = sha1(&format!("{info}audiomaplightsmap2lightsmap"));
     assert_eq!(setup.level("songs/a").hash(), hash);
 }
@@ -205,8 +172,7 @@ async fn keeps_levels_in_folders_that_cannot_be_read() {
         assert_eq!(setup.names(&refreshed.removed), ["songs/b"]);
         assert!(Arc::ptr_eq(&old, &setup.level("songs/pack/a")));
         // Its cache entry stays too.
-        setup.restart();
-        assert_eq!(requests(&mut setup, Scope::New).await.opens, 1);
+        assert_eq!(cached(&setup), 1);
     }
 }
 
@@ -278,27 +244,23 @@ async fn creates_a_kept_level_again_if_it_is_not_current() {
     setup.add("songs/a");
     setup.add("songs/b");
     setup.refresh(Scope::New).await;
-    let before = setup.loader.disk().requests();
     let a = setup.path("songs/a");
     let (known, roots) = (setup.library.clone(), setup.roots());
     let is_current = move |level: &Level| level.path != a;
     let refreshed = setup.loader.refresh(known, &Scope::New, roots, Ok, is_current).await.unwrap();
     assert_eq!(setup.names(&refreshed.added), ["songs/a"]);
     assert_eq!(setup.names(&refreshed.removed), ["songs/a"]);
-    let after = setup.loader.disk().requests();
-    assert_eq!((after.lookups, after.opens), (before.lookups, before.opens));
 }
 
 #[tokio::test]
 async fn a_level_that_cannot_be_created_is_left_out_but_stays_cached() {
-    let mut setup = Setup::new();
+    let setup = Setup::new();
     setup.add("songs/a");
     let create = |_: Level| -> anyhow::Result<Level> { bail!("the game cannot play it") };
     let refresh =
         setup.loader.refresh(setup.library.clone(), &Scope::New, setup.roots(), create, |_| true);
     assert!(refresh.await.unwrap().is_unchanged());
-    // Only the Info.dat.
-    assert_eq!(requests(&mut setup, Scope::New).await.opens, 1);
+    assert_eq!(cached(&setup), 1);
 }
 
 #[tokio::test]
@@ -319,15 +281,13 @@ async fn cancelling_commits_nothing_but_saves_the_cache() {
     let refresh = setup.loader.refresh(known, &Scope::New, setup.roots(), create, |_: &Level| true);
     assert!(refresh.await.is_none());
     assert_eq!(setup.loader.progress(), (1, 10));
-    let saved = fs::read_to_string(setup.path("cache.json")).unwrap();
-    assert_eq!(saved.matches("hash").count(), 1);
+    assert_eq!(cached(&setup), 1);
 
     // Nothing starts any more.
     let refresh =
         setup.loader.refresh(setup.library.clone(), &Scope::New, setup.roots(), Ok, |_| true);
-    let before = setup.loader.disk().requests();
     assert!(refresh.await.is_none());
-    assert_eq!(setup.loader.disk().requests(), before);
+    assert_eq!(setup.loader.progress(), (0, 0));
 }
 
 #[tokio::test]
@@ -340,8 +300,7 @@ async fn cancelling_a_scan_does_not_forget_the_cache() {
     let refresh =
         setup.loader.refresh(setup.library.clone(), &Scope::New, setup.roots(), Ok, |_| true);
     assert!(refresh.await.is_none());
-    setup.restart();
-    assert_eq!(requests(&mut setup, Scope::New).await.opens, 1);
+    assert_eq!(cached(&setup), 1);
 }
 
 /// What SongCore's timer does.
@@ -377,5 +336,5 @@ async fn deletes_files_and_folders() {
     setup.delete("songs/a").await;
     assert!(!setup.path("songs/a").exists());
     // Already gone.
-    song_load_rs::disk::delete("/nonexistent/level".as_ref()).await.unwrap();
+    song_load_rs::beatmap::delete("/nonexistent/level".as_ref()).await.unwrap();
 }

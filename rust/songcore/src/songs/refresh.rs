@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use log::{error, info, warn};
 use quest_hook::libil2cpp::Il2CppString;
-use song_load_rs::disk;
+use song_load_rs::beatmap;
 use song_load_rs::queue::{RefreshQueue, Requested, Scope};
 use song_load_rs::refresh::Refreshed;
 use song_load_rs::scan::Root;
@@ -116,6 +116,7 @@ impl SongLoader {
     async fn find_changes(self: &Arc<Self>, scope: &Scope) -> lapiz_rs::Result<Result<Found>> {
         let started = Instant::now();
         let songs = self.clone();
+        // What needs the main thread, in one go.
         let (game, deleted) = self
             .main
             .run(async move {
@@ -128,13 +129,15 @@ impl SongLoader {
             Err(error) => return Ok(Err(error)),
         };
 
+        // Before the scan, so that it finds these levels gone.
         for path in deleted {
             info!("Deleting {}", path.display());
-            if let Err(error) = disk::delete(&path).await {
+            if let Err(error) = beatmap::delete(&path).await {
                 warn!("Cannot delete {}: {error}", path.display());
             }
         }
 
+        // Scan, compare, load and create.
         let library = self.library();
         let is_first = library.is_none();
         let (songs, now) = (self.clone(), game.clone());
@@ -151,10 +154,12 @@ impl SongLoader {
         let Some(refreshed) = refreshed else {
             return Ok(Ok(None));
         };
+        // The first refresh publishes the packs even if there are no levels.
         if refreshed.is_unchanged() && !is_first {
             return Ok(Ok(Some((refreshed, None))));
         }
 
+        // Sort the levels into packs here, so that the commit is short.
         let new = refreshed.library.clone();
         let contents = spawn_blocking(move || Contents::new(&new));
         let contents = contents.await.expect("sorting the levels does not panic");

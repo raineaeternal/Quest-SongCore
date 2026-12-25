@@ -1,15 +1,14 @@
 //! Finding out which folders are levels.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
+use std::ffi::OsString;
+use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 
 use futures_util::{StreamExt, stream};
 use log::warn;
 use tokio::fs;
 use tokio_util::sync::CancellationToken;
-
-use crate::disk::{Disk, Entry, Kind};
 
 /// Whether zips are levels. Off until the game can read levels in them without
 /// unpacking, and that is tested on a headset.
@@ -78,6 +77,20 @@ struct Folder {
     in_level: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    File,
+    Folder,
+    /// To either.
+    Symlink,
+}
+
+/// Something in a folder.
+struct Entry {
+    name: OsString,
+    kind: Kind,
+}
+
 /// What listing one folder showed.
 struct Visited {
     folder: PathBuf,
@@ -89,7 +102,6 @@ struct Visited {
 /// Finds every level in `roots`, or only those in `folders`, which can be levels
 /// themselves. A level in two roots belongs to the first.
 pub(crate) async fn scan(
-    disk: &Disk,
     roots: &[Root],
     folders: Option<&BTreeSet<PathBuf>>,
     threads: usize,
@@ -97,6 +109,7 @@ pub(crate) async fn scan(
 ) -> Scan {
     let folders: Option<Vec<_>> =
         folders.map(|folders| folders.iter().filter_map(|path| in_roots(roots, path)).collect());
+    // Where to start: the given folders, or every root.
     let start: Vec<_> = match &folders {
         Some(folders) => folders.clone(),
         None => roots.iter().map(|root| root.path.clone()).collect(),
@@ -116,10 +129,11 @@ pub(crate) async fn scan(
     while !next.is_empty() {
         let visits: Vec<_> = stream::iter(next)
             .take_until(cancelled.cancelled())
-            .map(|folder| visit(disk, roots, folder))
+            .map(|folder| visit(roots, folder))
             .buffer_unordered(threads)
             .collect()
             .await;
+        // Collect the levels, and the subfolders for the next depth.
         next = Vec::new();
         for (subfolders, Visited { folder, without_info, levels }) in visits {
             next.extend(subfolders);
@@ -137,9 +151,9 @@ pub(crate) async fn scan(
 
 /// Lists a folder. Returns its subfolders to search, and the levels that it is or has
 /// as zips.
-async fn visit(disk: &Disk, roots: &[Root], folder: Folder) -> (Vec<Folder>, Visited) {
+async fn visit(roots: &[Root], folder: Folder) -> (Vec<Folder>, Visited) {
     let Folder { path, symlink, in_level } = folder;
-    let entries = match disk.list(&path).await {
+    let entries = match list(&path).await {
         Ok(entries) => entries,
         Err(error) => {
             return (Vec::new(), Visited { folder: path, without_info: false, levels: Err(error) });
@@ -148,9 +162,10 @@ async fn visit(disk: &Disk, roots: &[Root], folder: Folder) -> (Vec<Folder>, Vis
 
     // Editors' backups are not levels, but are searched.
     let is_autosaves = path.as_os_str().as_encoded_bytes().ends_with(b"autosaves");
-    let info = find_info(disk, &path, &entries).await;
+    let info = find_info(&path, &entries).await;
     let in_level = in_level || info.is_some();
     let root = root_of(roots, &path).filter(|_| !is_autosaves);
+    // Worth a warning. An empty folder is not.
     let without_info = root.is_some() && info.is_none() && !entries.is_empty();
     let mut levels = Vec::new();
     if let (Some(root), Some(info)) = (root, info) {
@@ -163,6 +178,7 @@ async fn visit(disk: &Disk, roots: &[Root], folder: Folder) -> (Vec<Folder>, Vis
         });
     }
 
+    // The subfolders to search, also those of a level, and the zips.
     let mut folders = Vec::new();
     for Entry { name, kind } in entries {
         let is_zip = || Path::new(&name).extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
@@ -170,7 +186,7 @@ async fn visit(disk: &Disk, roots: &[Root], folder: Folder) -> (Vec<Folder>, Vis
         let is_folder = match kind {
             Kind::File => false,
             Kind::Folder => true,
-            Kind::Symlink => disk.look_up(&path).await.is_ok_and(|target| target.is_dir()),
+            Kind::Symlink => fs::metadata(&path).await.is_ok_and(|target| target.is_dir()),
         };
         if is_folder {
             folders.push(Folder { path, symlink: Some(kind == Kind::Symlink), in_level });
@@ -182,7 +198,8 @@ async fn visit(disk: &Disk, roots: &[Root], folder: Folder) -> (Vec<Folder>, Vis
             levels.push(Found { path, wip: root.wip, info: None, files: Vec::new() });
         }
     }
-    // Only looked up if it matters.
+    // The subfolders of a symlink are not searched. Whether this is one is only looked up
+    // if it matters.
     if !folders.is_empty() {
         let symlink = match symlink {
             Some(symlink) => symlink,
@@ -195,8 +212,32 @@ async fn visit(disk: &Disk, roots: &[Root], folder: Folder) -> (Vec<Folder>, Vis
     (folders, Visited { folder: path, without_info, levels: Ok(levels) })
 }
 
+/// Everything in a folder, or nothing if there is no such folder.
+async fn list(folder: &Path) -> io::Result<Vec<Entry>> {
+    let mut listed = match fs::read_dir(folder).await {
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(Vec::new());
+        }
+        listed => listed?,
+    };
+    let mut entries = Vec::new();
+    while let Some(entry) = listed.next_entry().await? {
+        // Usually part of the listing, so this does not look up the file.
+        let kind = entry.file_type().await?;
+        let kind = if kind.is_symlink() {
+            Kind::Symlink
+        } else if kind.is_dir() {
+            Kind::Folder
+        } else {
+            Kind::File
+        };
+        entries.push(Entry { name: entry.file_name(), kind });
+    }
+    Ok(entries)
+}
+
 /// The name of the Info.dat. `info.dat` takes priority over `Info.dat`.
-async fn find_info(disk: &Disk, folder: &Path, entries: &[Entry]) -> Option<&'static str> {
+async fn find_info(folder: &Path, entries: &[Entry]) -> Option<&'static str> {
     let mut found = None;
     for Entry { name, kind } in entries {
         let name = match name.to_str() {
@@ -207,7 +248,7 @@ async fn find_info(disk: &Disk, folder: &Path, entries: &[Entry]) -> Option<&'st
         let is_file = match kind {
             Kind::File => true,
             Kind::Folder => false,
-            Kind::Symlink => disk.look_up(&folder.join(name)).await.is_ok_and(|file| file.is_file()),
+            Kind::Symlink => fs::metadata(folder.join(name)).await.is_ok_and(|file| file.is_file()),
         };
         if is_file && found != Some("info.dat") {
             found = Some(name);

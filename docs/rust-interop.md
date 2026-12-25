@@ -68,6 +68,7 @@ hooks. Both sides assert its size; keep the fields the same.
 | Class | Container | State |
 | --- | --- | --- |
 | `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh queue and main-thread executor. |
+| `ObstacleMergingOverride` | Menu | Whether the map that the game is preparing keeps its obstacles unmerged. `hooks/obstacle_merging.rs` sets and reads it. |
 | `OneSaberOverride`, `RotationSpawnLinesOverride` | GameCore | Plain fields, which `overrides.rs` fills in from the level being played. |
 
 Statics are only for the mod API, which mods use before the App container exists and across soft

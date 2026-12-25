@@ -223,6 +223,7 @@ impl LevelFactory {
         let environments = game.environments(&info.environments);
         let schemes = color_schemes(info)?;
 
+        // The difficulties. One that the game cannot play is skipped, not the whole level.
         let mut skipped = Vec::new();
         let mut playable = Vec::with_capacity(info.difficulties.len());
         let mut basic_data = Dictionary_2::<BasicDataKey, Gc<BeatmapBasicData>>::New_0()
@@ -240,6 +241,7 @@ impl LevelFactory {
                 continue;
             }
 
+            // Old maps have one environment for each kind of characteristic, instead of a list.
             let environment = match info.environments {
                 Environments::Listed(_) => map.environment,
                 Environments::ByRotation { .. } => rotates.into(),
@@ -277,6 +279,7 @@ impl LevelFactory {
             warn!("Skipping difficulties of {}: {skipped}", level.folder.display());
         }
 
+        // The level itself, which C++ creates.
         let args = LevelArgs {
             folder: Str::path(&level.folder),
             id: Il2CppString::new(&level.id),

@@ -8,7 +8,7 @@ there.
 
 | Stage | Adds | State |
 | --- | --- | --- |
-| 1 | `disk`, the thread count, the parallel scan, and one listing per level | Done |
+| 1 | The thread count, the parallel scan, and one listing per level | Done |
 | 2 | Stamps and the new cache | Done |
 | 3 | The immutable library, comparing, the scopes, and creating in parallel | Done |
 | 4 | The commit in one frame, and the new interface for mods | Done |
