@@ -48,16 +48,6 @@ namespace SongCore::UI {
 
     void DeleteLevelButton::Dispose() {
         _levelSelect->LevelWasSelected -= {&DeleteLevelButton::LevelWasSelected, this};
-        if (_songDelete) songcore_completion_free(_songDelete);
-        _songDelete = nullptr;
-    }
-
-    void DeleteLevelButton::Tick() {
-        if (_songDelete && songcore_completion_is_done(_songDelete)) {
-            songcore_completion_free(_songDelete);
-            _songDelete = nullptr;
-            songcore_completion_free(songcore_refresh_songs(false));
-        }
     }
 
     void DeleteLevelButton::UpdateButtonState() {
@@ -67,17 +57,24 @@ namespace SongCore::UI {
     void DeleteLevelButton::AttemptDeleteCurrentlySelectedLevel() {
         // can't delete a level that isn't custom
         if (!_lastSelectedCustomLevel) return;
-        // we're still waiting for a delete to finish up
-        if (_songDelete) return;
         _levelText->text = _lastSelectedCustomLevel->songName;
         _deleteModal->Show();
     }
 
     void DeleteLevelButton::CommitDelete() {
-        if (!_lastSelectedCustomLevel || _songDelete) return;
-        _songDelete = songcore_delete_song(_lastSelectedCustomLevel->customLevelPath);
         _deleteModal->Hide();
-        _progressBar->ShowMessage("Deleting level!", 5);
+        if (!_lastSelectedCustomLevel) return;
+        // By path, because the level may have been loaded again since it was selected.
+        auto library = songcore_library_current();
+        auto level = library ? songcore_library_by_path(library, _lastSelectedCustomLevel->customLevelPath) : nullptr;
+        if (level) {
+            _progressBar->ShowMessage("Deleting level!", 5);
+            songcore_delete_level(level, nullptr, nullptr);
+        }
+        if (library) songcore_library_release(library);
+        // The song list selects another one when this is gone.
+        _lastSelectedCustomLevel = nullptr;
+        UpdateButtonState();
     }
 
     void DeleteLevelButton::LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs) {

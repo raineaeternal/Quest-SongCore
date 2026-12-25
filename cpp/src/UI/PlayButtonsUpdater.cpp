@@ -26,11 +26,11 @@ namespace SongCore::UI {
         _isRefreshing = songcore_are_songs_refreshing();
 
         // Rust runs these, so nothing may be thrown out of them.
-        _songsWillRefreshSubscription = songcore_on_songs_will_refresh([](void* self) {
-            Guard("Updating the play buttons", [&] { static_cast<PlayButtonsUpdater*>(self)->SongsWillRefresh(); });
+        _refreshStartedSubscription = songcore_on_refresh_started([](void* self) {
+            Guard("Updating the play buttons", [&] { static_cast<PlayButtonsUpdater*>(self)->SetIsRefreshing(true); });
         }, this);
-        _songsLoadedSubscription = songcore_on_songs_loaded([](void* self, songcore_level const* const*, size_t) {
-            Guard("Updating the play buttons", [&] { static_cast<PlayButtonsUpdater*>(self)->SongsLoaded(); });
+        _refreshEndedSubscription = songcore_on_refresh_ended([](void* self, songcore_result) {
+            Guard("Updating the play buttons", [&] { static_cast<PlayButtonsUpdater*>(self)->SetIsRefreshing(false); });
         }, this);
         _disablingModsSubscription = songcore_rs_on_play_button_disabling_mods_changed(&PlayButtonsUpdater::DisablingModsSink, this);
         _levelSelect->LevelWasSelected += {&PlayButtonsUpdater::LevelWasSelected, this};
@@ -39,8 +39,8 @@ namespace SongCore::UI {
     }
 
     void PlayButtonsUpdater::Dispose() {
-        songcore_off_songs_will_refresh(_songsWillRefreshSubscription);
-        songcore_off_songs_loaded(_songsLoadedSubscription);
+        songcore_off_refresh_started(_refreshStartedSubscription);
+        songcore_off_refresh_ended(_refreshEndedSubscription);
         songcore_rs_off_play_button_disabling_mods_changed(_disablingModsSubscription);
         _levelSelect->LevelWasSelected -= {&PlayButtonsUpdater::LevelWasSelected, this};
 
@@ -69,13 +69,8 @@ namespace SongCore::UI {
         _playButton->set_interactable(IsPlayButtonInteractable);
     }
 
-    void PlayButtonsUpdater::SongsWillRefresh() {
-        _isRefreshing = true;
-        UpdatePlayButtonsState();
-    }
-
-    void PlayButtonsUpdater::SongsLoaded() {
-        _isRefreshing = false;
+    void PlayButtonsUpdater::SetIsRefreshing(bool isRefreshing) {
+        _isRefreshing = isRefreshing;
         UpdatePlayButtonsState();
     }
 

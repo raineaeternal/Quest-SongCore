@@ -5,43 +5,49 @@
 //! call. Those passed out are valid until the call or callback returns,
 //! except the strings of a held `songcore_level`, which live as long as it.
 
-use std::ffi::c_void;
+use std::ffi::{OsStr, c_void};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
 
 use log::warn;
 use songcore_core::config::CONFIG;
 use songcore_core::level_select::{self, LevelWasSelected};
-use songcore_core::registry::{self, CharacteristicInfo, EventKind};
-use songcore_core::registry::play_button::DisablingMod;
-use songcore_core::songs::{self, Completion, CustomLevel, SongLoader};
+use songcore_core::registry::EventKind;
+use songcore_core::registry::capabilities::{CAPABILITIES, Capability};
+use songcore_core::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
+use songcore_core::registry::level_packs::LEVEL_PACKS;
+use songcore_core::registry::play_button::{DisablingMod, PLAY_BUTTON};
+use songcore_core::songs::{CustomLevel, Events, OnDone, Outcome, SongLoader};
 use songcore_core::types::BeatmapKey;
 use songcore_core::Str;
 use quest_hook::libil2cpp::Gc;
+use song_load_rs::library::Library;
+use song_load_rs::queue::Scope;
 
 // Capabilities
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_register_capability(capability: Str) {
     // SAFETY: the caller passes `len` readable bytes.
-    registry::capabilities::register(unsafe { capability.read() });
+    CAPABILITIES.register(Capability::new(unsafe { capability.read_string() }));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_unregister_capability(capability: Str) {
-    registry::capabilities::unregister(unsafe { capability.read() });
+    CAPABILITIES.unregister(Capability::new(unsafe { capability.read_string() }));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_is_capability_registered(capability: Str) -> bool {
-    registry::capabilities::is_registered(unsafe { capability.read() })
+    CAPABILITIES.is_registered(&Capability::new(unsafe { capability.read_string() }))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_capabilities(visit: extern "C" fn(*mut c_void, Str), user: *mut c_void) {
-    for capability in registry::capabilities::registered() {
-        visit(user, Str::new(&capability));
+    for capability in CAPABILITIES.all() {
+        visit(user, Str::of(&capability.normalized()));
     }
 }
 
@@ -51,15 +57,15 @@ pub extern "C" fn songcore_on_capabilities_updated(
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
-    registry::capabilities::UPDATED.subscribe(move |(capability, kind)| {
+    CAPABILITIES.updated.subscribe(move |(capability, kind)| {
         let user = user;
-        callback(user.0, Str::new(capability), *kind as i32);
+        callback(user.0, Str::of(capability.as_str()), *kind as i32);
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_off_capabilities_updated(subscription: u64) -> bool {
-    registry::capabilities::UPDATED.unsubscribe(subscription)
+    CAPABILITIES.updated.unsubscribe(subscription)
 }
 
 // Play button
@@ -74,8 +80,8 @@ fn with_disabling_mods(mods: &[DisablingMod], f: impl FnOnce(*const DisablingMod
     let entries: Vec<DisablingModC> = mods
         .iter()
         .map(|info| DisablingModC {
-            mod_id: Str::new(&info.id),
-            reason: Str::new(&info.reason),
+            mod_id: Str::of(&info.id),
+            reason: Str::of(&info.reason),
         })
         .collect();
     f(entries.as_ptr(), entries.len());
@@ -84,12 +90,12 @@ fn with_disabling_mods(mods: &[DisablingMod], f: impl FnOnce(*const DisablingMod
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_disable_play_button(mod_id: Str, reason: Str) {
     // SAFETY: the caller passes each text's `len` readable bytes.
-    registry::play_button::disable(unsafe { mod_id.read() }, unsafe { reason.read() });
+    PLAY_BUTTON.disable(unsafe { mod_id.read_string() }, unsafe { reason.read_string() });
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_enable_play_button(mod_id: Str) {
-    registry::play_button::enable(unsafe { mod_id.read() });
+    PLAY_BUTTON.enable(&unsafe { mod_id.read_string() });
 }
 
 #[unsafe(no_mangle)]
@@ -97,7 +103,7 @@ pub extern "C" fn songcore_play_button_disabling_mods(
     visit: extern "C" fn(*mut c_void, *const DisablingModC, usize),
     user: *mut c_void,
 ) {
-    with_disabling_mods(&registry::play_button::disabling_mods(), |mods, count| {
+    with_disabling_mods(&PLAY_BUTTON.disabling_mods(), |mods, count| {
         visit(user, mods, count)
     });
 }
@@ -108,7 +114,7 @@ pub extern "C" fn songcore_on_play_button_disabling_mods_changed(
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
-    registry::play_button::DISABLING_MODS_CHANGED.subscribe(move |mods| {
+    PLAY_BUTTON.changed.subscribe(move |mods| {
         let user = user;
         with_disabling_mods(mods, |mods, count| callback(user.0, mods, count));
     })
@@ -116,7 +122,7 @@ pub extern "C" fn songcore_on_play_button_disabling_mods_changed(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_off_play_button_disabling_mods_changed(subscription: u64) -> bool {
-    registry::play_button::DISABLING_MODS_CHANGED.unsubscribe(subscription)
+    PLAY_BUTTON.changed.unsubscribe(subscription)
 }
 
 // Characteristics
@@ -171,10 +177,6 @@ pub struct songcore_beatmap_level_pack {
     _opaque: [u8; 0],
 }
 #[repr(C)]
-pub struct songcore_beatmap_levels_repository {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
 pub struct songcore_characteristic_so {
     _opaque: [u8; 0],
 }
@@ -207,13 +209,13 @@ pub extern "C" fn songcore_register_characteristic(
     contains_rotation_events: bool,
     sorting_order: i32,
 ) {
-    let read = |text: Str| String::from_utf8_lossy(unsafe { text.read() }).into_owned();
+    let read = |text: Str| unsafe { text.read_string() };
     let icon = if icon.is_null() {
         Gc::null()
     } else {
         Gc::new(icon.cast())
     };
-    registry::register_characteristic(CharacteristicInfo::create(
+    CHARACTERISTICS.register(CharacteristicInfo::create(
         icon,
         &read(name_localization_key),
         &read(description_localization_key),
@@ -227,8 +229,8 @@ pub extern "C" fn songcore_register_characteristic(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_unregister_characteristic(serialized_name: Str) {
-    let name = String::from_utf8_lossy(unsafe { serialized_name.read() }).into_owned();
-    registry::unregister_characteristic(&name);
+    let name = unsafe { serialized_name.read_string() };
+    CHARACTERISTICS.unregister(&name);
 }
 
 /// Calls `visit` and returns true if a registered characteristic has this
@@ -239,8 +241,8 @@ pub extern "C" fn songcore_characteristic_by_serialized_name(
     visit: extern "C" fn(*mut c_void, *const CharacteristicC),
     user: *mut c_void,
 ) -> bool {
-    let name = String::from_utf8_lossy(unsafe { serialized_name.read() }).into_owned();
-    visit_characteristic(registry::registered_characteristic_by_name(&name), visit, user)
+    let name = unsafe { serialized_name.read_string() };
+    visit_characteristic(CHARACTERISTICS.by_name(&name), visit, user)
 }
 
 /// As [`songcore_characteristic_by_serialized_name`], by sorting order.
@@ -251,7 +253,7 @@ pub extern "C" fn songcore_characteristic_by_value(
     user: *mut c_void,
 ) -> bool {
     visit_characteristic(
-        registry::registered_characteristic(songcore_core::types::Characteristic(characteristic)),
+        CHARACTERISTICS.by_characteristic(songcore_core::types::Characteristic(characteristic)),
         visit,
         user,
     )
@@ -275,7 +277,7 @@ pub extern "C" fn songcore_characteristics(
     visit: extern "C" fn(*mut c_void, *const CharacteristicC),
     user: *mut c_void,
 ) {
-    for info in registry::registered_characteristics() {
+    for info in CHARACTERISTICS.all() {
         visit(user, &characteristic_c(&info));
     }
 }
@@ -286,7 +288,7 @@ pub extern "C" fn songcore_on_characteristics_updated(
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
-    registry::CHARACTERISTICS_UPDATED
+    CHARACTERISTICS.updated
         .subscribe(move |(info, kind): &(CharacteristicInfo, EventKind)| {
             let user = user;
             callback(user.0, &characteristic_c(info), *kind as i32);
@@ -295,52 +297,10 @@ pub extern "C" fn songcore_on_characteristics_updated(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_off_characteristics_updated(subscription: u64) -> bool {
-    registry::CHARACTERISTICS_UPDATED.unsubscribe(subscription)
-}
-
-// Completions
-
-/// Owned by the caller; free it with `songcore_completion_free`.
-pub struct CompletionC(Completion);
-
-fn completion(completion: Completion) -> *mut CompletionC {
-    Box::into_raw(Box::new(CompletionC(completion)))
-}
-
-/// # Safety
-/// `completion` came from SongCore and was not freed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_completion_is_done(completion: *const CompletionC) -> bool {
-    unsafe { completion.as_ref() }.is_none_or(|completion| completion.0.is_done())
-}
-
-/// Blocks until the work finishes. Never call it on the main thread, which
-/// the work may need.
-///
-/// # Safety
-/// As for [`songcore_completion_is_done`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_completion_wait(completion: *const CompletionC) {
-    if let Some(completion) = unsafe { completion.as_ref() } {
-        completion.0.wait();
-    }
-}
-
-/// # Safety
-/// As for [`songcore_completion_is_done`]. `completion` is not used again.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_completion_free(completion: *mut CompletionC) {
-    if !completion.is_null() {
-        drop(unsafe { Box::from_raw(completion) });
-    }
+    CHARACTERISTICS.updated.unsubscribe(subscription)
 }
 
 // Levels. A `songcore_level` is an `Arc<CustomLevel>`.
-
-/// Holds a level for the caller. Null for none.
-fn held(level: Option<Arc<CustomLevel>>) -> *const CustomLevel {
-    level.map_or(null(), Arc::into_raw)
-}
 
 /// Lends the levels to `visit`.
 fn lend(levels: &[Arc<CustomLevel>], visit: impl FnOnce(*const *const CustomLevel, usize)) {
@@ -348,7 +308,7 @@ fn lend(levels: &[Arc<CustomLevel>], visit: impl FnOnce(*const *const CustomLeve
     visit(levels.as_ptr(), levels.len());
 }
 
-/// Holds `level` past the callback it came from.
+/// Holds `level` past the callback or library it came from.
 ///
 /// # Safety
 /// `level` is a live `songcore_level`.
@@ -361,8 +321,7 @@ pub unsafe extern "C" fn songcore_level_retain(level: *const CustomLevel) -> *co
 }
 
 /// # Safety
-/// `level` came from a SongCore function that returns a held level, or from
-/// `songcore_level_retain`, and is released once.
+/// `level` came from `songcore_level_retain`, and is released once for each call of it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_level_release(level: *const CustomLevel) {
     if !level.is_null() {
@@ -447,143 +406,293 @@ pub unsafe extern "C" fn songcore_level_beatmap_level_data(
     unsafe { level.as_ref() }.map_or(null_mut(), |level| object(level.data()))
 }
 
-// Loading
+// Library. A `songcore_library` is an `Arc<Library<CustomLevel>>`.
 
-/// Runs `start` with the running game's loader. Without one, there is nothing to
-/// wait for.
-fn with_songs(work: &str, start: impl FnOnce(Arc<SongLoader>) -> Completion) -> Completion {
-    SongLoader::current().map_or_else(
-        || {
+/// The current one, held for the caller. Null before the first refresh is done.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_library_current() -> *const Library<CustomLevel> {
+    SongLoader::current().and_then(|songs| songs.library()).map_or(null(), Arc::into_raw)
+}
+
+/// Holds `library` past the callback it came from.
+///
+/// # Safety
+/// `library` is null or a live `songcore_library`, as for the functions below.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_library_retain(
+    library: *const Library<CustomLevel>,
+) -> *const Library<CustomLevel> {
+    if !library.is_null() {
+        unsafe { Arc::increment_strong_count(library) };
+    }
+    library
+}
+
+/// # Safety
+/// `library` came from `songcore_library_current` or `songcore_library_retain`, and is
+/// released once for each call of them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_library_release(library: *const Library<CustomLevel>) {
+    if !library.is_null() {
+        unsafe { Arc::decrement_strong_count(library) };
+    }
+}
+
+/// Those that are not WIP first.
+///
+/// # Safety
+/// As [`songcore_library_retain`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_library_levels(
+    library: *const Library<CustomLevel>,
+    visit: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
+    user: *mut c_void,
+) {
+    let levels = unsafe { library.as_ref() }.map_or(&[][..], Library::all);
+    lend(levels, |levels, count| visit(user, levels, count));
+}
+
+/// What `find` finds for a text, borrowed from the library. Null for nothing.
+///
+/// # Safety
+/// `library` as [`songcore_library_retain`], and `text` holds `len` readable bytes.
+unsafe fn find(
+    library: *const Library<CustomLevel>,
+    text: Str,
+    find: impl for<'a> FnOnce(&'a Library<CustomLevel>, &str) -> Option<&'a Arc<CustomLevel>>,
+) -> *const CustomLevel {
+    let (library, text) = unsafe { (library.as_ref(), text.read()) };
+    let found = library.and_then(|library| find(library, &String::from_utf8_lossy(text)));
+    found.map_or(null(), Arc::as_ptr)
+}
+
+/// # Safety
+/// As [`find`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_library_by_id(
+    library: *const Library<CustomLevel>,
+    id: Str,
+) -> *const CustomLevel {
+    unsafe { find(library, id, |library, id| library.by_id(id)) }
+}
+
+/// # Safety
+/// As [`find`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_library_by_hash(
+    library: *const Library<CustomLevel>,
+    hash: Str,
+) -> *const CustomLevel {
+    unsafe { find(library, hash, |library, hash| library.by_hash(hash)) }
+}
+
+/// # Safety
+/// As [`find`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_library_by_path(
+    library: *const Library<CustomLevel>,
+    path: Str,
+) -> *const CustomLevel {
+    unsafe { find(library, path, |library, path| library.by_path(Path::new(path))) }
+}
+
+// Refreshing
+
+/// `songcore_scope`.
+const SCOPE_CHANGED: i32 = 1;
+
+/// `songcore_done`, which may be null. Gets a `songcore_result`.
+type Done = Option<extern "C" fn(*mut c_void, i32)>;
+
+/// Runs `start` with the running game's loader. Without one, the work fails.
+fn with_songs(work: &str, done: Done, user: *mut c_void, start: impl FnOnce(Arc<SongLoader>, OnDone)) {
+    let user = User(user);
+    let on_done: OnDone = Box::new(move |outcome| {
+        let user = user;
+        if let Some(done) = done {
+            done(user.0, outcome as i32);
+        }
+    });
+    match SongLoader::current() {
+        Some(songs) => start(songs, on_done),
+        None => {
             warn!("Cannot {work}, the game has not started");
-            Completion::done()
-        },
-        start,
-    )
-}
-
-fn all_levels() -> Vec<Arc<CustomLevel>> {
-    SongLoader::current().map_or_else(Vec::new, |songs| songs.levels.all())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_refresh_songs(full: bool) -> *mut CompletionC {
-    completion(with_songs("refresh songs", |songs| songs.refresh(full)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_refresh_level_packs() {
-    if let Some(songs) = SongLoader::current() {
-        songs.refresh_level_packs();
+            on_done(Outcome::Failed);
+        }
     }
 }
 
-/// # Safety
-/// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_delete_song(path: Str) -> *mut CompletionC {
-    let path = PathBuf::from(String::from_utf8_lossy(unsafe { path.read() }).into_owned());
-    completion(with_songs("delete a song", |songs| songs.delete(path)))
+pub extern "C" fn songcore_refresh(scope: i32, done: Done, user: *mut c_void) {
+    let scope = if scope == SCOPE_CHANGED { Scope::Changed } else { Scope::New };
+    with_songs("refresh songs", done, user, |songs, done| songs.refresh(scope, done));
 }
 
 /// # Safety
-/// `level` is a live `songcore_level`.
+/// `paths` holds `count` texts, each with `len` readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_delete_level(level: *const CustomLevel) -> *mut CompletionC {
-    match unsafe { level.as_ref() } {
-        Some(level) => completion(with_songs("delete a song", |songs| songs.delete(level.path.clone()))),
-        None => completion(Completion::done()),
-    }
+pub unsafe extern "C" fn songcore_refresh_folders(
+    paths: *const Str,
+    count: usize,
+    done: Done,
+    user: *mut c_void,
+) {
+    let paths = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(paths, count) } };
+    let paths = paths.iter().map(|path| unsafe { path_of(*path) }).collect();
+    with_songs("refresh songs", done, user, |songs, done| songs.refresh(Scope::Folders(paths), done));
 }
 
-macro_rules! unit_event {
-    ($on:ident, $off:ident, $event:path) => {
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $on(callback: extern "C" fn(*mut c_void), user: *mut c_void) -> u64 {
-            let user = User(user);
-            $event.subscribe(move |_| {
-                let user = user;
-                callback(user.0)
-            })
-        }
-
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $off(subscription: u64) -> bool {
-            $event.unsubscribe(subscription)
-        }
-    };
-}
-
-unit_event!(songcore_on_songs_will_refresh, songcore_off_songs_will_refresh, songs::SONGS_WILL_REFRESH);
-unit_event!(songcore_on_song_deleted, songcore_off_song_deleted, songs::SONG_DELETED);
-
-macro_rules! repository_event {
-    ($on:ident, $off:ident, $event:path) => {
-        /// The callback gets the `CustomBeatmapLevelsRepository` the packs
-        /// went into.
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $on(
-            callback: extern "C" fn(*mut c_void, *mut songcore_beatmap_levels_repository),
-            user: *mut c_void,
-        ) -> u64 {
-            let user = User(user);
-            $event.subscribe(move |repository| {
-                let user = user;
-                callback(user.0, object(repository.0))
-            })
-        }
-
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $off(subscription: u64) -> bool {
-            $event.unsubscribe(subscription)
-        }
-    };
-}
-
-repository_event!(
-    songcore_on_custom_level_packs_will_refresh,
-    songcore_off_custom_level_packs_will_refresh,
-    songs::CUSTOM_LEVEL_PACKS_WILL_REFRESH
-);
-repository_event!(
-    songcore_on_custom_level_packs_refreshed,
-    songcore_off_custom_level_packs_refreshed,
-    songs::CUSTOM_LEVEL_PACKS_REFRESHED
-);
-
-/// The levels are borrowed for the callback.
+/// # Safety
+/// `level` is null or a live `songcore_level`.
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_on_songs_loaded(
-    callback: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
+pub unsafe extern "C" fn songcore_delete_level(level: *const CustomLevel, done: Done, user: *mut c_void) {
+    let level = (!level.is_null()).then(|| {
+        // SAFETY: the caller keeps its reference, so this takes another.
+        unsafe {
+            Arc::increment_strong_count(level);
+            Arc::from_raw(level)
+        }
+    });
+    with_songs("delete a song", done, user, |songs, done| match level {
+        Some(level) => songs.delete(level, done),
+        None => done(Outcome::Failed),
+    });
+}
+
+/// Whether a refresh that a mod or the player asked for is running or queued.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_are_songs_refreshing() -> bool {
+    SongLoader::current().is_some_and(|songs| songs.is_refreshing())
+}
+
+/// From 0 to 1, and 0 without levels.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_load_progress() -> f32 {
+    let (finished, total) = SongLoader::current().map_or((0, 0), |songs| songs.progress());
+    finished as f32 / total.max(1) as f32
+}
+
+// Events
+
+/// What mods subscribed to, for as long as the game's process runs. Mods subscribe when
+/// they load, before there is a loader, and a soft restart makes a new one. Every loader
+/// forwards its events to these.
+pub(crate) static MOD_EVENTS: Events = Events::new();
+
+/// `songcore_library_change`, borrowed for the callback.
+#[repr(C)]
+pub struct LibraryChangeC {
+    library: *const Library<CustomLevel>,
+    added: *const *const CustomLevel,
+    added_count: usize,
+    removed: *const *const CustomLevel,
+    removed_count: usize,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_on_refresh_started(
+    callback: extern "C" fn(*mut c_void),
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
-    songs::SONGS_LOADED.subscribe(move |levels| {
+    MOD_EVENTS.refresh_started.subscribe(move |()| {
         let user = user;
-        lend(levels, |levels, count| callback(user.0, levels, count));
+        callback(user.0);
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_off_songs_loaded(subscription: u64) -> bool {
-    songs::SONGS_LOADED.unsubscribe(subscription)
+pub extern "C" fn songcore_off_refresh_started(subscription: u64) -> bool {
+    MOD_EVENTS.refresh_started.unsubscribe(subscription)
+}
+
+/// The callback gets a `songcore_result`.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_on_refresh_ended(
+    callback: extern "C" fn(*mut c_void, i32),
+    user: *mut c_void,
+) -> u64 {
+    let user = User(user);
+    MOD_EVENTS.refresh_ended.subscribe(move |outcome| {
+        let user = user;
+        callback(user.0, *outcome as i32);
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_off_refresh_ended(subscription: u64) -> bool {
+    MOD_EVENTS.refresh_ended.unsubscribe(subscription)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_on_library_changed(
+    callback: extern "C" fn(*mut c_void, *const LibraryChangeC),
+    user: *mut c_void,
+) -> u64 {
+    let user = User(user);
+    MOD_EVENTS.library_changed.subscribe(move |change| {
+        let user = user;
+        lend(&change.added, |added, added_count| {
+            lend(&change.removed, |removed, removed_count| {
+                let library = Arc::as_ptr(&change.library);
+                let change = LibraryChangeC { library, added, added_count, removed, removed_count };
+                callback(user.0, &change);
+            });
+        });
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_off_library_changed(subscription: u64) -> bool {
+    MOD_EVENTS.library_changed.unsubscribe(subscription)
 }
 
 /// The level is borrowed for the callback.
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_on_song_will_be_deleted(
+pub extern "C" fn songcore_on_level_will_be_deleted(
     callback: extern "C" fn(*mut c_void, *const CustomLevel),
     user: *mut c_void,
 ) -> u64 {
     let user = User(user);
-    songs::SONG_WILL_BE_DELETED.subscribe(move |level| {
+    MOD_EVENTS.level_will_be_deleted.subscribe(move |level| {
         let user = user;
         callback(user.0, Arc::as_ptr(level));
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_off_song_will_be_deleted(subscription: u64) -> bool {
-    songs::SONG_WILL_BE_DELETED.unsubscribe(subscription)
+pub extern "C" fn songcore_off_level_will_be_deleted(subscription: u64) -> bool {
+    MOD_EVENTS.level_will_be_deleted.unsubscribe(subscription)
+}
+
+// Level packs
+
+/// Shows `pack` until it is removed, also after a refresh or a soft restart.
+///
+/// # Safety
+/// `pack` is null or a live `BeatmapLevelPack`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_add_level_pack(pack: *mut songcore_beatmap_level_pack) {
+    if let Some(pack) = NonNull::new(pack) {
+        LEVEL_PACKS.add(pack.cast().into());
+    }
+}
+
+/// # Safety
+/// As [`songcore_add_level_pack`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_remove_level_pack(pack: *mut songcore_beatmap_level_pack) {
+    if let Some(pack) = NonNull::new(pack) {
+        LEVEL_PACKS.remove(pack.cast().into());
+    }
+}
+
+// Folders
+
+/// # Safety
+/// `path` holds `len` readable bytes.
+unsafe fn path_of(path: Str) -> PathBuf {
+    PathBuf::from(OsStr::from_bytes(unsafe { path.read() }))
 }
 
 #[unsafe(no_mangle)]
@@ -618,7 +727,7 @@ pub extern "C" fn songcore_root_wip_level_paths(visit: extern "C" fn(*mut c_void
 /// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_add_level_path(path: Str, wip: bool) {
-    let path = PathBuf::from(String::from_utf8_lossy(unsafe { path.read() }).into_owned());
+    let path = unsafe { path_of(path) };
     let mut config = CONFIG.write().expect("the config lock is never poisoned");
     if config.add_level_path(&path, wip) {
         config.save();
@@ -629,86 +738,11 @@ pub unsafe extern "C" fn songcore_add_level_path(path: Str, wip: bool) {
 /// `path` holds valid UTF-8 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_remove_level_path(path: Str, wip: bool) {
-    let path = PathBuf::from(String::from_utf8_lossy(unsafe { path.read() }).into_owned());
+    let path = unsafe { path_of(path) };
     let mut config = CONFIG.write().expect("the config lock is never poisoned");
     if config.remove_level_path(&path, wip) {
         config.save();
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_are_songs_refreshing() -> bool {
-    SongLoader::current().is_some_and(|songs| songs.are_songs_refreshing())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_are_songs_loaded() -> bool {
-    SongLoader::current().is_some_and(|songs| songs.are_songs_loaded())
-}
-
-/// From 0 to 1, and 0 without levels.
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_load_progress() -> f32 {
-    let (tried, total) = SongLoader::current().map_or((0, 0), |songs| songs.counts());
-    tried as f32 / total.max(1) as f32
-}
-
-/// The levels are borrowed for the callback.
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_all_levels(
-    visit: extern "C" fn(*mut c_void, *const *const CustomLevel, usize),
-    user: *mut c_void,
-) {
-    lend(&all_levels(), |levels, count| visit(user, levels, count));
-}
-
-/// The custom levels' `BeatmapLevelPack`, or null before the loader starts.
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_custom_level_pack() -> *mut songcore_beatmap_level_pack {
-    SongLoader::current().map_or(null_mut(), |songs| object(songs.packs.levels.as_gc()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_custom_wip_level_pack() -> *mut songcore_beatmap_level_pack {
-    SongLoader::current().map_or(null_mut(), |songs| object(songs.packs.wip.as_gc()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_custom_beatmap_levels_repository() -> *mut songcore_beatmap_levels_repository {
-    SongLoader::current().map_or(null_mut(), |songs| object(songs.packs.repository.as_gc()))
-}
-
-/// # Safety
-/// `path` holds valid UTF-8 bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_by_path(path: Str) -> *const CustomLevel {
-    let text = String::from_utf8_lossy(unsafe { path.read() }).into_owned();
-    held(SongLoader::current().and_then(|songs| songs.levels.by_path(Path::new(&text))))
-}
-
-/// # Safety
-/// `level_id` holds valid UTF-8 bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_by_id(level_id: Str) -> *const CustomLevel {
-    let id = String::from_utf8_lossy(unsafe { level_id.read() }).into_owned();
-    held(SongLoader::current().and_then(|songs| songs.levels.by_id(&id)))
-}
-
-/// # Safety
-/// `hash` holds valid UTF-8 bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn songcore_level_by_hash(hash: Str) -> *const CustomLevel {
-    let hash = String::from_utf8_lossy(unsafe { hash.read() }).into_owned();
-    held(SongLoader::current().and_then(|songs| songs.levels.by_hash(&hash)))
-}
-
-/// The first level `predicate` accepts, held, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn songcore_level_by_function(
-    predicate: extern "C" fn(*mut c_void, *const CustomLevel) -> bool,
-    user: *mut c_void,
-) -> *const CustomLevel {
-    held(all_levels().into_iter().find(|level| predicate(user, Arc::as_ptr(level))))
 }
 
 // Level select

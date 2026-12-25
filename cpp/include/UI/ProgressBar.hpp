@@ -12,6 +12,8 @@
 
 #include "System/Action_2.hpp"
 #include "GlobalNamespace/GameScenesManager.hpp"
+#include "SongLoader/RuntimeSongLoader.hpp"
+#include "songcore.h"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/Rect.hpp"
@@ -25,7 +27,8 @@
 #include "bsml/BSML/Components/TextGradientUpdater.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, ProgressBar, System::Object, Zenject::IInitializable*, System::IDisposable*, Zenject::ITickable *) {
-    DECLARE_CTOR(ctor, GlobalNamespace::GameScenesManager* gameScenesManager);
+    DECLARE_CTOR(ctor, GlobalNamespace::GameScenesManager* gameScenesManager, SongLoader::RuntimeSongLoader* runtimeSongLoader);
+    DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
     DECLARE_INSTANCE_FIELD(GlobalNamespace::GameScenesManager*, _gameScenesManager);
 
     using SceneTransitionType = GlobalNamespace::GameScenesManager::SceneTransitionType;
@@ -74,11 +77,11 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, ProgressBar, System::Object, Zenj
     void ShowMessage(std::string message, float time);
     void ShowMessage(std::string message);
 
-    std::uint64_t _songsWillRefreshSubscription;
-    std::uint64_t _songsLoadedSubscription;
+    std::uint64_t _refreshStartedSubscription;
+    std::uint64_t _refreshEndedSubscription;
 
-    void SongsWillRefresh();
-    void SongsLoaded(size_t count);
+    void RefreshStarted();
+    void RefreshEnded(songcore_result result);
     void ShowCanvasForSeconds(float time);
     void HideCanvas();
     void UpdateLoadingBarColor();

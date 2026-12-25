@@ -8,21 +8,16 @@
 //! run's [`SongLoader`]. Hooks inject it. Mods call the C ABI in `api`, which uses
 //! [`SongLoader::current`].
 //!
-//! The events are statics, because mods subscribe before the game starts.
+//! The loader has the [`Events`] too. Only the subscriptions of mods are static, in
+//! `api`, because mods subscribe before the game starts.
 
-mod completion;
-mod delete;
 mod events;
 mod level;
 mod loader;
 mod packs;
 mod refresh;
 
-pub use completion::Completion;
-pub use events::{
-    CUSTOM_LEVEL_PACKS_REFRESHED, CUSTOM_LEVEL_PACKS_WILL_REFRESH, Repository, SONG_DELETED,
-    SONG_WILL_BE_DELETED, SONGS_LOADED, SONGS_WILL_REFRESH,
-};
+pub use events::{Events, Outcome};
 pub use level::CustomLevel;
 pub use loader::{RuntimeSongLoader, SongLoader};
-pub use packs::Packs;
+pub use refresh::OnDone;

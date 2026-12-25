@@ -1,30 +1,35 @@
 //! The song loader, which has all state of one run of the game, and the Zenject
 //! service that owns it.
 
+use std::num::NonZero;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::thread;
 
 use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
     AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevelsModel,
+    GameScenesManager,
 };
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
-use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
 use song_load_rs::library::Library;
-use song_load_rs::loader::LevelLoader;
-use song_load_rs::refresh::RefreshQueue;
+use song_load_rs::queue::{RefreshQueue, Scope};
+use song_load_rs::refresh::LevelLoader;
 
-use super::completion::Completion;
+use super::events::Events;
 use super::level::{CustomLevel, LevelFactory};
 use super::packs::Packs;
+use super::refresh::Waiting;
 use crate::characteristics::Characteristics;
+use crate::config::CONFIG;
+use crate::runtime::Runtime;
 use crate::zenject;
 
 const CACHE_FILE: &str =
-    "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CachedSongData.json";
+    "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/LevelCache.json";
 
 /// The C++ custom type that Zenject makes in the App container, as declared in
 /// `cpp/include/SongLoader/RuntimeSongLoader.hpp`. Inject it into an affinity
@@ -44,24 +49,28 @@ const _: () = assert!(size_of::<RuntimeSongLoader>() == 24);
 /// Finds, loads, keeps and deletes the levels of one run of the game. A soft
 /// restart makes a new one.
 pub struct SongLoader {
-    pub levels: Library<CustomLevel>,
+    /// `None` until the first refresh is done. Each one that finds changes replaces it.
+    library: RwLock<Option<Arc<Library<CustomLevel>>>>,
+    pub events: Events,
     pub(super) loader: LevelLoader,
     pub(super) factory: LevelFactory,
     pub characteristics: Arc<Characteristics>,
-    model: SafePtr<BeatmapLevelsModel>,
+    pub(super) model: SafePtr<BeatmapLevelsModel>,
+    /// `None` if the game does not have one.
+    pub(super) scenes: Option<SafePtr<GameScenesManager>>,
     /// The game's main thread. Work on it is cancelled when the game restarts.
     pub main: UnityExecutor,
+    /// For everything else. Its work holds the loader, so it is done when both are freed.
+    pub(super) background: Runtime,
     pub packs: Packs,
 
-    pub(super) refreshes: Mutex<RefreshQueue<Completion>>,
-    /// Whether the last refresh that started is done, and there was one.
-    pub(super) loaded: AtomicBool,
-    pub(super) tried: AtomicUsize,
-    pub(super) total: AtomicUsize,
+    pub(super) queue: Mutex<RefreshQueue<Waiting>>,
+    /// Whether to publish the packs in the next frame, because those of mods changed.
+    pub(super) packs_changed: AtomicBool,
 }
 
-/// The one static here. The C ABI has no loader to pass, so it needs the running
-/// one. Everything else gets the loader from Zenject.
+/// For the C ABI, which has no loader to pass. Everything else gets the loader from
+/// Zenject.
 static CURRENT: RwLock<Weak<SongLoader>> = RwLock::new(Weak::new());
 
 impl SongLoader {
@@ -90,29 +99,36 @@ impl SongLoader {
             zenject::resolve::<BeatmapCharacteristicCollection>(container)?,
             zenject::resolve::<AppStaticSettingsSO>(container)?,
         );
+        let scenes = zenject::try_resolve::<GameScenesManager>(container)?;
+        let config = CONFIG.read().expect("the config lock is never poisoned");
+        let unpack_folder = config.unpack_folder();
+        drop(config);
         Ok(Arc::new(SongLoader {
-            levels: Library::default(),
-            loader: LevelLoader::new(CACHE_FILE),
-            factory: LevelFactory::new(container, characteristics.clone())?,
+            library: RwLock::default(),
+            events: Events::new(),
+            loader: LevelLoader::new(CACHE_FILE.into(), unpack_folder, thread_count()),
+            factory: LevelFactory::new(container)?,
             characteristics,
             model: SafePtr::new(zenject::resolve(container)?),
+            scenes: scenes.as_nonnull().map(SafePtr::new),
             main: UnityExecutor::resolve(zenject::to_lapiz(container))?
                 .context("the main-thread executor is not bound")?,
+            background: Runtime::new()?,
             packs: Packs::new()?,
-            refreshes: Mutex::default(),
-            loaded: AtomicBool::new(false),
-            tried: AtomicUsize::new(0),
-            total: AtomicUsize::new(0),
+            queue: Mutex::default(),
+            packs_changed: AtomicBool::new(false),
         }))
     }
 
     /// Loads every level. Zenject's `Initialize`.
     pub fn start(self: &Arc<Self>) {
         *CURRENT.write().expect("the loader lock is never poisoned") = Arc::downgrade(self);
-        self.refresh(true);
+        self.refresh(Scope::New, Box::new(|_| ()));
+        self.background.spawn(self.clone().refresh_wip_levels());
     }
 
-    /// Forgets every level, because the game ends. Zenject's `Dispose`.
+    /// Ends the work and forgets every level, because the game ends. Zenject's
+    /// `Dispose`, on the main thread.
     pub fn stop(&self) {
         let mut current = CURRENT.write().expect("the loader lock is never poisoned");
         // A new game may have started already.
@@ -120,29 +136,41 @@ impl SongLoader {
             *current = Weak::new();
         }
         drop(current);
-        self.levels.replace(Vec::new());
+        self.cancel();
+        self.replace_library(None);
     }
 
-    /// Whether every level is loaded, and no refresh has started since.
-    pub fn are_songs_loaded(&self) -> bool {
-        self.loaded.load(Relaxed)
+    /// The levels, or `None` before the first refresh is done. For several questions,
+    /// ask the same library, so that the answers fit together.
+    pub fn library(&self) -> Option<Arc<Library<CustomLevel>>> {
+        self.library.read().expect("the library lock is never poisoned").clone()
     }
 
-    /// How many levels the refresh has tried, and how many there are.
-    pub fn counts(&self) -> (usize, usize) {
-        (self.tried.load(Relaxed), self.total.load(Relaxed))
+    /// Returns the old library.
+    pub(super) fn replace_library(
+        &self,
+        library: Option<Arc<Library<CustomLevel>>>,
+    ) -> Option<Arc<Library<CustomLevel>>> {
+        let mut current = self.library.write().expect("the library lock is never poisoned");
+        std::mem::replace(&mut *current, library)
     }
 
-    /// Gives the game the level packs again, in the next frame.
-    pub fn refresh_level_packs(self: &Arc<Self>) {
-        let songs = self.clone();
-        self.main.spawn(async move { songs.publish_packs() });
+    /// For a single question.
+    pub fn level_by_id(&self, id: &str) -> Option<Arc<CustomLevel>> {
+        self.library()?.by_id(id).cloned()
     }
 
-    /// Main thread.
-    pub(super) fn publish_packs(&self) {
-        if let Err(error) = self.packs.publish(&self.model) {
-            error!("Cannot refresh the level packs: {error:#}");
-        }
+    /// How many levels the refresh has finished, and how many there are.
+    pub fn progress(&self) -> (usize, usize) {
+        self.loader.progress()
     }
+}
+
+/// How many threads may load levels at once. At least 2, because a thread often waits
+/// for a file.
+fn thread_count() -> usize {
+    // The game's main and render threads need a core each.
+    const RESERVED: usize = 2;
+    let cores = thread::available_parallelism().map_or(1, NonZero::get);
+    cores.saturating_sub(RESERVED).max(2)
 }

@@ -5,13 +5,13 @@ only the glue for what Rust cannot do: `custom-types` classes and BSML UI.
 
 This file has the rules for changing the code. [docs/rust-interop.md](docs/rust-interop.md)
 explains the design in detail, and [docs/song-loading.md](docs/song-loading.md) specifies song
-loading. [docs/song-loading-target.md](docs/song-loading-target.md) is the design that song loading
-is moving to. Update them when you change the design.
+loading. [docs/song-loading-target.md](docs/song-loading-target.md) has what is still to come for
+it, and why the design is as it is. Update them when you change the design.
 
 ## Rules
 
 1. Write new code in Rust. Add C++ only for a `custom-types` class or BSML, and keep it a shim.
-2. Keep state in structs that Zenject owns, not in statics.
+2. Keep state in structs that Zenject owns. Statics are only for the mod API.
 3. Use an affinity hook when the hook needs state, and a plain hook when it does not.
 4. Use lapiz for async work. Never block the main thread.
 5. Call the game through `bs_cordl`. Avoid the raw IL2CPP API and `unsafe`.
@@ -105,8 +105,11 @@ it is needed.
 
 - In an affinity hook, get the loader with `SongLoader::of(hook_name.injected())`.
 - `SongLoader::current()` is for the C ABI only, which has no container.
-- The few other statics (config, registries, events, the Tokio runtime) exist before the App
-  container or outlive it. A new static needs a reason like that, in a comment.
+- Statics are only for the mod API: what mods register, their event subscriptions and the config.
+  Mods use these before the App container exists, and keep them across a soft restart. A new static
+  needs that reason, in a comment. Internal state never goes in one.
+- An event that SongCore raises belongs to the service, as in `songs::Events`. The service passes
+  it on to the static that has the mods' subscriptions.
 
 ## C++ glue
 
@@ -137,20 +140,23 @@ BSML calls back.
 | Work | Run it with |
 | --- | --- |
 | Needs the main thread: Unity objects, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
-| Background work | `runtime::spawn`, on lapiz's Tokio runtime |
-| Blocking or heavy work, such as files | `spawn_blocking` from Tokio |
+| Background work | `songs.background.spawn`, on the loader's Tokio runtime from lapiz |
+| Files | `tokio::fs`. For a level's files, `Disk` in `song_load_rs`, which counts the requests |
+| Blocking or heavy work, such as hashing | `spawn_blocking` from Tokio |
 | A C# `Task` for the game | `.into_il2cpp_task()`, or `completed_task` if the value is ready |
 
 ```rust
 let songs = self.clone();
 self.main
     .run(async move {
-        songs.publish_packs();
-        SONGS_LOADED.invoke(&levels);
+        songs.replace_library(Some(change.library.clone()));
+        songs.events.library_changed.invoke(&change);
     })
     .await?;
 ```
 
+- Use what Tokio and `futures-util` have, such as `buffer_unordered` for a limit, instead of helpers
+  of our own.
 - Do not start threads yourself. A thread must be attached to IL2CPP before it uses the game,
   and lapiz's runtime does that.
 - Never block the main thread on async work. That work may need the main thread, which would
@@ -167,8 +173,9 @@ transmute or do pointer arithmetic, look for the binding first.
 
 - Each class needs its feature in the `Cargo.toml` of the crate that names it. A missing type is
   usually a missing feature.
-- A reference that may be null is a `Gc<T>`. One that is never null is a `NonNullGc<T>`. Do not
-  write `Option<NonNullGc<T>>`.
+- A reference that may be null is a `Gc<T>`. One that is never null is a `NonNullGc<T>`.
+- **Never write `Option<NonNullGc<T>>`. Use `Gc<T>`**, also for what a function returns. Return
+  `Gc::null()` for nothing. Use `as_ref`, `as_mut` or `as_nonnull` where you need the object.
 - The garbage collector does not see Rust's heap. Keep an object there, or across an `.await`,
   only in a `SafePtr`.
 - After you store a reference in a field of a game object, call `write_barrier` on that field.

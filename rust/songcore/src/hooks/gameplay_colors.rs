@@ -46,7 +46,7 @@ fn override_color_scheme(
     let Some(songs) = SongLoader::of(loader) else {
         return base;
     };
-    let Some(custom) = songs.levels.by_id(&key.level_id()) else {
+    let Some(custom) = songs.level_by_id(&key.level_id()) else {
         return base;
     };
     let Some(info) = songs.characteristics.by_characteristic(key.characteristic) else {

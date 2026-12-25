@@ -24,6 +24,10 @@ namespace Zenject {
 class DiContainer;
 }
 
+namespace SongCore::SongLoader {
+class RuntimeSongLoader;
+}
+
 namespace SongCore::Overrides {
 class OneSaberOverride;
 class RotationSpawnLinesOverride;
@@ -83,8 +87,8 @@ void songcore_rs_song_loader_free(songcore_rs_song_loader const* loader);
 void songcore_rs_one_saber_override_init(SongCore::Overrides::OneSaberOverride* self, Zenject::DiContainer* container);
 void songcore_rs_rotation_spawn_lines_override_init(SongCore::Overrides::RotationSpawnLinesOverride* self, Zenject::DiContainer* container);
 
-// How many levels the refresh has tried, and how many there are.
-void songcore_rs_song_counts(size_t* tried, size_t* total);
+// How many levels the refresh has finished, and how many there are.
+void songcore_rs_refresh_progress(SongCore::SongLoader::RuntimeSongLoader* loader, size_t* finished, size_t* total);
 
 // The C++ LevelSelect watcher reports each selection; Rust works out the
 // custom level's parts and runs the public event. `key` is the detail view's
@@ -95,7 +99,7 @@ struct songcore_rs_beatmap_key {
     StringW level_id;
     int32_t gameplay_type;
 };
-void songcore_rs_level_selected(GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
+void songcore_rs_level_selected(SongCore::SongLoader::RuntimeSongLoader* loader, GlobalNamespace::BeatmapLevelPack* level_pack, GlobalNamespace::BeatmapLevel* beatmap_level, songcore_rs_beatmap_key const* key);
 
 // What the custom level and difficulty in `key` say about themselves. All of it
 // is valid during the call. `visit` always runs once, with null if there is
@@ -127,6 +131,6 @@ struct songcore_rs_level_details {
     // Null if the level does not say.
     bool const* one_saber;
 };
-void songcore_rs_level_details_of(songcore_rs_beatmap_key const* key, void (*visit)(void* context, songcore_rs_level_details const* details), void* context);
+void songcore_rs_level_details_of(SongCore::SongLoader::RuntimeSongLoader* loader, songcore_rs_beatmap_key const* key, void (*visit)(void* context, songcore_rs_level_details const* details), void* context);
 
 }

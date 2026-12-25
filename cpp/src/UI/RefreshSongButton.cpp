@@ -8,7 +8,7 @@ namespace SongCore::UI {
     void RefreshSongButton::ctor() {
         _menuButton = BSML::MenuButton::Make_new("Refresh Songs", "Refresh your loaded songs", [](){
             if (!songcore_are_songs_refreshing()) {
-                songcore_completion_free(songcore_refresh_songs(false));
+                songcore_refresh(SONGCORE_SCOPE_NEW, nullptr, nullptr);
             }
         });
     }

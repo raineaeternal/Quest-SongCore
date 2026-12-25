@@ -12,7 +12,7 @@ use quest_hook::libil2cpp::{Gc, NonNullGc};
 use song_load_rs::library;
 
 use crate::event::Event;
-use crate::songs::{CustomLevel, SongLoader};
+use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 use crate::types::BeatmapKey;
 use crate::CUSTOM_LEVEL_PREFIX;
 
@@ -33,6 +33,7 @@ pub struct LevelWasSelected {
     pub characteristic_name: Option<String>,
 }
 
+/// Static because only the C ABI uses it, and mods subscribe before the game starts.
 pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 
 /// `LevelSelect::StartLevelWasSelectedInvoke` and
@@ -41,6 +42,7 @@ pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 /// # Safety
 /// `key` points at the detail view's `BeatmapKey`, which lives past the call.
 pub unsafe fn select(
+    loader: Gc<RuntimeSongLoader>,
     level_pack: Gc<BeatmapLevelPack>,
     beatmap_level: Gc<BeatmapLevel>,
     key: *const BeatmapKey,
@@ -64,10 +66,10 @@ pub unsafe fn select(
         custom_level: None,
         characteristic_name: None,
     };
-    if is_custom && let Some(songs) = SongLoader::current() {
+    if is_custom && let Some(songs) = SongLoader::of(loader) {
         selected.is_wip = level_id.ends_with(" WIP");
         selected.hash = library::hash_from_level_id(&level_id).to_owned();
-        selected.custom_level = songs.levels.by_id(&level_id);
+        selected.custom_level = songs.level_by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.
         if let Some(name) = songs.characteristics.by_characteristic(key.characteristic)
