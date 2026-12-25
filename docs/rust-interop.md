@@ -85,6 +85,8 @@ has none to pass. The obstacle merging hooks also keep a flag in one, as the C++
 
 ## Song loading
 
+[song-loading.md](song-loading.md) is the specification. In short:
+
 `song_load_rs` does the work and `songcore` connects it to the game.
 
 - `beatmap_models` reads the `Info.dat`, with serde only. A member that is missing or has the

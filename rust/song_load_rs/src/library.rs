@@ -1,6 +1,6 @@
 //! Finding levels on disk, and looking up the loaded ones.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -88,44 +88,36 @@ pub fn hash_from_level_id(id: &str) -> &str {
         .map_or(id, |rest| rest.split(' ').next().unwrap_or(rest))
 }
 
+/// The levels at one moment. Never changed, only replaced by a new one.
 struct Levels<T> {
+    /// Sorted by path, with those that are not WIP first.
+    all: Vec<Arc<T>>,
     /// By the path they were loaded from.
-    levels: BTreeMap<PathBuf, Arc<T>>,
-    /// Paths by lowercase ID and hash.
-    ids: HashMap<String, PathBuf>,
-    hashes: HashMap<String, PathBuf>,
+    // TODO: Consider a binary search in a sorted `all` instead, to save memory. It
+    // is only fast if paths are compared as bytes, which needs one spelling of each.
+    by_path: HashMap<PathBuf, Arc<T>>,
+    /// By lowercase ID.
+    by_id: HashMap<String, Arc<T>>,
 }
 
 impl<T: AsRef<Level>> Levels<T> {
-    fn new(levels: BTreeMap<PathBuf, Arc<T>>) -> Self {
-        let mut levels = Levels {
-            levels,
-            ids: HashMap::new(),
-            hashes: HashMap::new(),
-        };
-        levels.index();
-        levels
-    }
+    /// Of several levels from one path, keeps the last.
+    fn new(levels: impl IntoIterator<Item = Arc<T>>) -> Self {
+        let by_path: HashMap<_, _> = levels
+            .into_iter()
+            .map(|level| (level.as_ref().as_ref().path.clone(), level))
+            .collect();
+        let mut all: Vec<_> = by_path.values().cloned().collect();
+        all.sort_by(|a, b| {
+            let (a, b) = (a.as_ref().as_ref(), b.as_ref().as_ref());
+            (a.wip, &a.path).cmp(&(b.wip, &b.path))
+        });
 
-    fn index(&mut self) {
-        let (mut ids, mut hashes) = (HashMap::new(), HashMap::new());
-        // WIP levels come last, so they win when both have the same hash.
-        for level in self.iter() {
-            let level = level.as_ref().as_ref();
-            let id = level.id.to_ascii_lowercase();
-            hashes.insert(hash_from_level_id(&id).to_owned(), level.path.clone());
-            ids.insert(id, level.path.clone());
-        }
-        self.ids = ids;
-        self.hashes = hashes;
-    }
-
-    /// Levels that are not WIP come first.
-    fn iter(&self) -> impl Iterator<Item = &Arc<T>> {
-        [false, true].into_iter().flat_map(|wip| {
-            let levels = self.levels.values();
-            levels.filter(move |level| level.as_ref().as_ref().wip == wip)
-        })
+        let by_id = all
+            .iter()
+            .map(|level| (level.as_ref().as_ref().id.to_ascii_lowercase(), level.clone()))
+            .collect();
+        Levels { all, by_path, by_id }
     }
 }
 
@@ -136,13 +128,8 @@ pub struct Library<T>(RwLock<Levels<T>>);
 
 impl<T: AsRef<Level>> Default for Library<T> {
     fn default() -> Self {
-        Library(RwLock::new(Levels::new(BTreeMap::new())))
+        Library(RwLock::new(Levels::new([])))
     }
-}
-
-fn by_path<T: AsRef<Level>>(levels: Vec<Arc<T>>) -> impl Iterator<Item = (PathBuf, Arc<T>)> {
-    let levels = levels.into_iter();
-    levels.map(|level| (level.as_ref().as_ref().path.clone(), level))
 }
 
 impl<T: AsRef<Level>> Library<T> {
@@ -159,54 +146,52 @@ impl<T: AsRef<Level>> Library<T> {
 
     /// Every level, with those that are not WIP first.
     pub fn all(&self) -> Vec<Arc<T>> {
-        self.read().iter().cloned().collect()
+        self.read().all.clone()
     }
 
     /// Whether a level was loaded from `path`.
     pub fn contains(&self, path: &Path) -> bool {
-        self.read().levels.contains_key(path)
+        self.read().by_path.contains_key(path)
     }
 
     /// The level loaded from `path`, or else the one whose files are there.
     pub fn by_path(&self, path: &Path) -> Option<Arc<T>> {
         let levels = self.read();
-        let level = levels.levels.get(path);
-        level
-            .or_else(|| levels.iter().find(|level| level.as_ref().as_ref().folder == path))
-            .cloned()
+        let in_folder = || levels.all.iter().find(|level| level.as_ref().as_ref().folder == path);
+        levels.by_path.get(path).or_else(in_folder).cloned()
     }
 
     /// Ignores case, as does [`Library::by_hash`].
     pub fn by_id(&self, id: &str) -> Option<Arc<T>> {
-        let levels = self.read();
-        let path = levels.ids.get(&id.to_ascii_lowercase())?;
-        levels.levels.get(path).cloned()
+        self.read().by_id.get(&id.to_ascii_lowercase()).cloned()
     }
 
+    /// A WIP level wins over a normal one with the same hash.
     pub fn by_hash(&self, hash: &str) -> Option<Arc<T>> {
+        let id = format!("custom_level_{hash}").to_ascii_lowercase();
         let levels = self.read();
-        let path = levels.hashes.get(&hash.to_ascii_lowercase())?;
-        levels.levels.get(path).cloned()
+        let wip = levels.by_id.get(&format!("{id} wip"));
+        wip.or_else(|| levels.by_id.get(&id)).cloned()
     }
 
     /// Forgets the levels it has, and keeps these.
     pub fn replace(&self, levels: Vec<Arc<T>>) {
-        // Indexed before locking.
-        let levels = Levels::new(by_path(levels).collect());
+        // Made before locking.
+        let levels = Levels::new(levels);
         *self.write() = levels;
     }
 
     pub fn add(&self, levels: Vec<Arc<T>>) {
         let mut library = self.write();
-        library.levels.extend(by_path(levels));
-        library.index();
+        *library = Levels::new(library.all.iter().cloned().chain(levels));
     }
 
     /// Forgets the level loaded from `path`.
     pub fn remove(&self, path: &Path) {
         let mut library = self.write();
-        if library.levels.remove(path).is_some() {
-            library.index();
+        if library.by_path.contains_key(path) {
+            let others = library.all.iter().filter(|level| level.as_ref().as_ref().path != path);
+            *library = Levels::new(others.cloned());
         }
     }
 }
