@@ -1,11 +1,8 @@
 // The C++ hooks that stay C++, see rust/songcore/src/hooks for the Rust ones
-// and docs/rust-interop.md for why. Only the repository hook below needs C++
-// custom types; the song audio ones are marked with what blocks their port.
+// and docs/rust-interop.md for why. They are marked with what blocks their port.
 
 #include "hooking.hpp"
 #include "logging.hpp"
-
-#include "SongLoader/CustomBeatmapLevelsRepository.hpp"
 
 #include "BGLib/DotnetExtension/Collections/LRUCache_2.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
@@ -98,24 +95,6 @@ MAKE_AUTO_ORIG_HOOK_MATCH(SongAudio_LoadSong, &AudioClipAsyncLoaderExtensions::L
     task = SongAudio_LoadSong(loader, data);
     if (task) levelAudioRequests[data] = task;
     return task;
-}
-
-// we return our own levels repository to which we can add packs we please
-// TODO: port to Rust. Blocked: it builds the C++ custom type CustomBeatmapLevelsRepository.
-// Rust creates no custom types (docs/rust-interop.md), so this stays C++ for good.
-MAKE_AUTO_ORIG_HOOK_MATCH(BeatmapLevelsModel_CreateAllLoadedBeatmapLevelPacks, &BeatmapLevelsModel::LoadAllBeatmapLevelPacks, void, BeatmapLevelsModel* self) {
-    BeatmapLevelsModel_CreateAllLoadedBeatmapLevelPacks(self);
-
-    auto custom = SongCore::SongLoader::CustomBeatmapLevelsRepository::New_ctor();
-    auto levelPacks = self->____allLoadedBeatmapLevelsRepository->____beatmapLevelPacks;
-    auto packCount = levelPacks.size();
-    for (int i = 0; i < packCount; i++) {
-        custom->AddLevelPack(levelPacks[i]);
-    }
-
-    custom->FixBackingDictionaries();
-
-    self->_allLoadedBeatmapLevelsRepository = custom;
 }
 
 // hook to ensure a beatmaps data is actually fully unloaded

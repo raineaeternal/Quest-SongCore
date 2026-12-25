@@ -135,13 +135,15 @@ sequenceDiagram
     B->>L: LevelLoader::refresh
     Note over L: Scan the folders<br/>Load what changed<br/>Make a CustomLevel from each
     L-->>B: New library, what changed
-    Note over B: Sort the levels into packs
+    B->>M: List the packs of the game and mods
+    M-->>B: Packs
+    Note over B: Sort the levels into packs<br/>Fill new repositories
     B->>M: Commit, in one frame
     Note over M: Replace the packs and the library<br/>Run library_changed, refresh_ended
     M-->>C: done(outcome)
 ```
 
-- The main thread only does the two short steps, so the game does not stutter.
+- The main thread only does the three short steps, so the game does not stutter.
 - A `Library` never changes. A refresh replaces it, so whoever holds the old one can keep reading it.
 - If nothing changed, the commit only ends the refresh.
 - A timer also refreshes the WIP levels every 5 seconds, except while a level is played. It runs no

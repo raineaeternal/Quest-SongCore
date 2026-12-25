@@ -28,7 +28,8 @@ impl Scope {
             _ => Scope::Changed,
         }
     }
-    
+
+    /// The only folders to scan, or `None` for every root.
     pub fn folders(&self) -> Option<&BTreeSet<PathBuf>> {
         match self {
             Scope::New => None,
@@ -66,6 +67,8 @@ impl<D> Default for RefreshQueue<D> {
 }
 
 impl<D> RefreshQueue<D> {
+    /// Asks for a refresh of `scope`. If one is running, it becomes part of the next, because the
+    /// running one may already have passed what changed.
     pub fn request(&mut self, scope: Scope, waiting: D) -> Requested<D> {
         if self.cancelled {
             return Requested::Cancelled(waiting);

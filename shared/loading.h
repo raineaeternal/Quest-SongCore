@@ -28,6 +28,7 @@ typedef enum {
 // Runs once on the main thread, after the game has the levels. If the game is ending, or a
 // level is deleted before it started, it runs during the call, with SONGCORE_CANCELLED or
 // SONGCORE_FAILED.
+// TODO: Decide whether to guarantee the main thread, see songs/events.rs.
 typedef void (*songcore_done)(void* user, songcore_result result);
 
 // These work in the background, from any thread. `done` may be null. Requests during a
@@ -45,6 +46,7 @@ void songcore_delete_level(songcore_level const* level, songcore_done done, void
 
 // Subscribe whenever you like, also before the game starts. A subscription lasts until
 // you end it, also through a soft restart. These run on the main thread.
+// TODO: Decide whether to guarantee the main thread, see songs/events.rs.
 //
 // SongCore also refreshes the WIP levels by itself every few seconds. Of that you only
 // get library_changed, if anything changed.

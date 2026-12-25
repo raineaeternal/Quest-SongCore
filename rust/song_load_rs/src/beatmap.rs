@@ -132,6 +132,7 @@ impl BeatmapSource {
         }
     }
 
+    /// The whole contents of a file.
     pub fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
         match self {
             BeatmapSource::Folder(folder) => {
@@ -244,6 +245,7 @@ fn file_version(details: Stat) -> Option<Version> {
     })
 }
 
+/// Unpacks into the folder `name` in `parent`, or returns that at once if it exists.
 fn unpack(archive: &mut ZipArchive<BufReader<File>>, parent: &Path, name: String) -> io::Result<PathBuf> {
     let folder = parent.join(&name);
     if folder.is_dir() {

@@ -4,8 +4,7 @@
 use std::ffi::c_char;
 
 use bs_cordl::GlobalNamespace::{
-    BeatmapBasicData, BeatmapLevel, BeatmapLevelPack, BeatmapLevelsRepository,
-    FileSystemPreviewMediaData,
+    BeatmapBasicData, BeatmapLevel, BeatmapLevelPack, FileSystemPreviewMediaData,
 };
 use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::UnityEngine::Sprite;
@@ -43,27 +42,13 @@ unsafe extern "C" {
     // `hooks` yet.
     pub fn sc_install();
 
-    // The level packs and their repositories. Main thread.
+    // The level packs. Main thread.
     /// A `CustomLevelPack` without levels. Null after logging an error.
     pub fn sc_new_level_pack(
         id: Gc<Il2CppString>,
         name: Gc<Il2CppString>,
         cover: Gc<Sprite>,
     ) -> Gc<BeatmapLevelPack>;
-    /// An empty `CustomBeatmapLevelsRepository`. Null after logging an error.
-    pub fn sc_new_repository() -> Gc<BeatmapLevelsRepository>;
-    // These need a `CustomBeatmapLevelsRepository`, which the game's own is too.
-    // The game sees added and removed packs after `sc_repository_update`.
-    pub fn sc_repository_add(
-        repository: Gc<BeatmapLevelsRepository>,
-        pack: Gc<BeatmapLevelPack>,
-    );
-    pub fn sc_repository_remove(
-        repository: Gc<BeatmapLevelsRepository>,
-        pack: Gc<BeatmapLevelPack>,
-    );
-    pub fn sc_repository_clear(repository: Gc<BeatmapLevelsRepository>);
-    pub fn sc_repository_update(repository: Gc<BeatmapLevelsRepository>);
 
     /// `BSML::Lite::ArrayToSprite`. Null on failure, which only a broken BSML
     /// does.

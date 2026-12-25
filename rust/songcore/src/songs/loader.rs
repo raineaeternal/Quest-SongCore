@@ -139,7 +139,7 @@ impl SongLoader {
         }
     }
 
-    /// Loads every level. Zenject's `Initialize`.
+    /// Loads every level. Zenject's `Initialize`, on the main thread.
     pub fn start(self: &Arc<Self>) {
         *CURRENT.write().expect("the loader lock is never poisoned") = Arc::downgrade(self);
         self.refresh(Scope::New, Box::new(Self::end_early_requests));

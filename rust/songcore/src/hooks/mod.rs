@@ -50,6 +50,7 @@ mod level_filtering;
 mod level_list_cells;
 mod level_lookup;
 mod level_packs;
+mod levels_repository;
 mod movement;
 mod note_spawn_lines;
 mod obstacle_merging;
@@ -69,6 +70,7 @@ pub fn install() {
     characteristics::install();
     level_bar::install();
     level_packs::install();
+    levels_repository::install();
     legacy_bpm_events::install();
     movement::install();
     custom_levels_tab::install();
