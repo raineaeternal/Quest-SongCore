@@ -133,3 +133,34 @@ fn refreshes_requested_meanwhile_are_merged() {
     assert_eq!(queue.finish(), None);
     assert_eq!(queue.request(false, 5), refresh(false, &[5]));
 }
+
+#[test]
+fn finds_paths_however_they_are_spelled() {
+    let library = library([level("custom_level_A", "/songs/a", false)]);
+    for path in ["/songs/a", "/songs/a/", "/songs//a", "/songs/./a"] {
+        assert!(library.contains(Path::new(path)), "{path}");
+        assert!(library.by_path(Path::new(path)).is_some(), "{path}");
+    }
+    assert!(!library.contains(Path::new("/songs/A")));
+    library.remove(Path::new("/songs/a/"));
+    assert!(library.all().is_empty());
+}
+
+#[test]
+fn keeps_levels_in_order_and_replaces_those_from_the_same_path() {
+    let library = library([
+        level("custom_level_C WIP", "/a", true),
+        level("custom_level_B", "/c", false),
+        level("custom_level_B", "/b", false),
+    ]);
+    let paths = || library.all().iter().map(|l| l.path.display().to_string()).collect::<Vec<_>>();
+    assert_eq!(paths(), ["/b", "/c", "/a"]);
+    // Of two levels with one ID, the last by path is found.
+    assert_eq!(library.by_id("custom_level_b").unwrap().path, Path::new("/c"));
+
+    library.add(vec![Arc::new(level("custom_level_D", "/c", false))]);
+    assert_eq!(paths(), ["/b", "/c", "/a"]);
+    assert_eq!(library.by_hash("d").unwrap().path, Path::new("/c"));
+    // The other level is found again once the one that hid it is gone.
+    assert_eq!(library.by_id("custom_level_b").unwrap().path, Path::new("/b"));
+}

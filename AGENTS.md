@@ -4,7 +4,9 @@ SongCore is a Beat Saber mod for Quest that loads custom songs. It is written in
 only the glue for what Rust cannot do: `custom-types` classes and BSML UI.
 
 This file has the rules for changing the code. [docs/rust-interop.md](docs/rust-interop.md)
-explains the design in detail. Update it when you change the design.
+explains the design in detail, and [docs/song-loading.md](docs/song-loading.md) specifies song
+loading. [docs/song-loading-target.md](docs/song-loading-target.md) is the design that song loading
+is moving to. Update them when you change the design.
 
 ## Rules
 
