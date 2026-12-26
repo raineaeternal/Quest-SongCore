@@ -48,7 +48,8 @@ impl Packs {
         })
     }
 
-    /// The packs of the game and of mods. Main thread, where they change.
+    /// The packs of the game and of mods. Any thread: their arrays are replaced and never changed,
+    /// and [`Repositories::is_current`] tells later whether these were.
     pub(super) fn list(&self, model: &BeatmapLevelsModel) -> Result<OtherPacks> {
         let shown = model._allLoadedBeatmapLevelsRepository;
         let shown = shown.as_nonnull().context("the game has no levels yet")?;
@@ -169,7 +170,7 @@ struct PackLevels {
 impl PackLevels {
     /// Those that are WIP, or those that are not.
     fn new(library: &Library<CustomLevel>, wip: bool) -> Result<Self> {
-        // Sorting many levels would drop frames.
+        // Sorting many levels there would drop frames.
         assert_background_thread();
         let levels = library.all().iter().filter(|level| level.wip == wip);
         // The library keeps them alive.
@@ -200,6 +201,8 @@ impl PackLevels {
 
 /// On April 1st, and otherwise one time in 20.
 fn has_evil_cover() -> Result<bool> {
+    // Unity's `Random` only works there.
+    assert_main_thread();
     let mut now = DateTime::get_Now().exception_text()?;
     let month = now.get_Month().exception_text()?;
     let day = now.get_Day().exception_text()?;
@@ -209,7 +212,7 @@ fn has_evil_cover() -> Result<bool> {
 
 /// An empty pack, with `cover` as an image file. Main thread.
 fn new_pack(id: &str, name: &str, cover: &[u8]) -> Result<SafePtr<BeatmapLevelPack>> {
-    // The sprite is a Unity object.
+    // Unity only makes sprites there.
     assert_main_thread();
     // SAFETY: `cover` is readable, and the strings and the sprite are live.
     let pack = unsafe {

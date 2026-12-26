@@ -23,7 +23,7 @@ use super::packs::Packs;
 use super::refresh::{OnDone, Waiting};
 use crate::characteristics::Characteristics;
 use crate::config::CONFIG;
-use crate::runtime::Runtime;
+use crate::runtime::{Runtime, assert_main_thread};
 use crate::zenject;
 
 const CACHE_FILE: &str =
@@ -94,6 +94,8 @@ impl SongLoader {
     }
 
     fn try_new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
+        // Zenject's containers are not thread-safe, and the packs need sprites.
+        assert_main_thread();
         let characteristics = Characteristics::new(
             zenject::resolve::<BeatmapCharacteristicCollection>(container)?,
             zenject::resolve::<AppStaticSettingsSO>(container)?,
@@ -156,7 +158,7 @@ impl SongLoader {
         }
         drop(current);
         self.cancel();
-        self.replace_library(None);
+        self.set_library(None);
     }
 
     /// The levels, or `None` before the first refresh is done. For several questions,
@@ -204,12 +206,7 @@ impl SongLoader {
         }
     }
 
-    /// Returns the old library.
-    pub(super) fn replace_library(
-        &self,
-        library: Option<Arc<Library<CustomLevel>>>,
-    ) -> Option<Arc<Library<CustomLevel>>> {
-        let mut current = self.library.write().expect("the library lock is never poisoned");
-        mem::replace(&mut *current, library)
+    pub(super) fn set_library(&self, library: Option<Arc<Library<CustomLevel>>>) {
+        *self.library.write().expect("the library lock is never poisoned") = library;
     }
 }

@@ -11,6 +11,7 @@ use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr, write_barrier}
 
 use super::EventKind;
 use crate::event::Event;
+use crate::runtime::assert_main_thread;
 use crate::types::Characteristic;
 use crate::utils::ExceptionText;
 
@@ -68,7 +69,7 @@ impl CharacteristicInfo {
         }
     }
 
-    /// A new characteristic, with its `BeatmapCharacteristicSO`.
+    /// A new characteristic, with its `BeatmapCharacteristicSO`. Main thread.
     #[allow(clippy::too_many_arguments)]
     pub fn create(
         icon: Gc<Sprite>,
@@ -80,6 +81,8 @@ impl CharacteristicInfo {
         contains_rotation_events: bool,
         sorting_order: i32,
     ) -> Self {
+        // Unity only makes `ScriptableObject`s and changes textures there.
+        assert_main_thread();
         if let Some(icon) = icon.as_nonnull()
             && let Err(error) = clamp_icon(icon)
         {

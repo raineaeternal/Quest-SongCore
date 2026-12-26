@@ -1,5 +1,22 @@
 //! Refreshing the levels and deleting them: `song_load_rs` finds out what changed and
 //! loads it, and this tells the game, the progress bar and the mods.
+//!
+//! A refresh runs in the background, and goes to the main thread only twice:
+//!
+//! ```text
+//!  background                              main thread, one frame each
+//!  ──────────                              ───────────────────────────
+//!  request ─> run ─> refresh_once ───────> start_refresh: run the events before it
+//!                                                │
+//!  find_changes: delete, scan, load,  <──────────┘
+//!  create, prepare the packs
+//!        └───────────────────────────────> commit: replace the library and the packs,
+//!                                                │  run the events after it
+//!  free the old library, next refresh <──────────┘
+//! ```
+//!
+//! `main.run` is how a task gets to the main thread, and [`blocking`] is for work that would hold
+//! up other tasks. Both are awaited, so the code reads from top to bottom.
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
@@ -9,14 +26,14 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use log::{error, info, warn};
 use quest_hook::libil2cpp::Il2CppString;
-use song_load_rs::{RefreshQueue, Refreshed, Requested, Root, Scope, delete_level};
-use tokio::task::spawn_blocking;
+use song_load_rs::{Library, RefreshQueue, Refreshed, Requested, Root, Scope, delete_level};
 use tokio::time::sleep;
 
 use super::events::Outcome;
 use super::packs::Contents;
 use super::{CustomLevel, SongLoader};
 use crate::config::CONFIG;
+use crate::runtime::{assert_background_thread, assert_main_thread, blocking};
 use crate::utils::ExceptionText;
 
 /// Between two refreshes of the WIP levels.
@@ -36,8 +53,12 @@ pub(super) enum Waiting {
     Delete(Arc<CustomLevel>, OnDone),
 }
 
-/// What a refresh found. `None` if the game ended.
-type Found = Option<(Refreshed<CustomLevel>, Option<Contents>)>;
+/// What a refresh found.
+struct Found {
+    refreshed: Refreshed<CustomLevel>,
+    /// What the menu gets. `None` if nothing changed.
+    contents: Option<Contents>,
+}
 
 impl SongLoader {
     fn queue(&self) -> MutexGuard<'_, RefreshQueue<Waiting>> {
@@ -79,6 +100,8 @@ impl SongLoader {
 
     /// Ends every refresh for good, because the game ends. Main thread.
     pub(super) fn cancel(&self) {
+        // Runs events, which change the UI.
+        assert_main_thread();
         self.loader.cancel();
         let was_refreshing = self.is_refreshing();
         let waiting = self.queue().cancel();
@@ -91,9 +114,10 @@ impl SongLoader {
     /// Runs `first`, and then what was requested meanwhile, until nothing is left. There is only
     /// one of these at a time, which [`Self::request`] starts. Ends early if the game ends.
     async fn run(self: Arc<Self>, first: Scope) {
+        assert_background_thread();
         let mut next = Some(first);
         while let Some(scope) = next {
-            next = match self.refresh_now(&scope).await {
+            next = match self.refresh_once(&scope).await {
                 Ok(next) => next,
                 // A soft restart. `cancel` tells those who wait, and the new game has a
                 // loader of its own.
@@ -102,58 +126,54 @@ impl SongLoader {
         }
     }
 
-    /// Runs one refresh, from telling the mods that it starts to committing what it found. If it
-    /// fails, that is logged, and those who wait are told.
-    ///
-    /// Returns the next refresh to run. Fails only if the game ends meanwhile.
-    async fn refresh_now(self: &Arc<Self>, scope: &Scope) -> lapiz_rs::Result<Option<Scope>> {
-        let found = match self.find_changes(scope).await? {
-            Ok(None) => return Ok(None),
+    /// Runs one refresh, and returns the next one to run. If it fails, that is logged, and those
+    /// who wait are told. Returns an error only if the game ended.
+    async fn refresh_once(self: &Arc<Self>, scope: &Scope) -> lapiz_rs::Result<Option<Scope>> {
+        assert_background_thread();
+        let songs = self.clone();
+        let deleted = self.main.run(async move { songs.start_refresh() }).await?;
+
+        let known = self.library();
+        let found = match self.find_changes(scope, known.clone(), deleted).await {
             Ok(Some(found)) => Some(found),
+            // Cancelled, because the game ended.
+            Ok(None) => return Ok(None),
             Err(error) => {
                 error!("Cannot refresh the songs: {error:#}");
                 None
             }
         };
+
         let songs = self.clone();
-        let (next, old) = self.main.run(async move { songs.commit(found) }).await?;
-        // Here, because freeing many levels takes long.
-        drop(old);
+        let next = self.main.run(async move { songs.commit(found) }).await?;
+        // Kept until here, so that the main thread does not have to free thousands of levels.
+        drop(known);
         Ok(next)
     }
 
-    /// Deletes the levels to delete, and loads what changed on disk. The game does not see any of
-    /// it before [`Self::commit`].
-    ///
-    /// The outer error means that the game ended, and the inner one that the refresh failed.
-    async fn find_changes(self: &Arc<Self>, scope: &Scope) -> lapiz_rs::Result<Result<Found>> {
+    /// Deletes the files in `deleted`, and loads what changed on disk since `known`. The game does
+    /// not see any of it before [`Self::commit`]. `None` if it was cancelled.
+    async fn find_changes(
+        self: &Arc<Self>,
+        scope: &Scope,
+        known: Option<Arc<Library<CustomLevel>>>,
+        deleted: Vec<PathBuf>,
+    ) -> Result<Option<Found>> {
+        // Takes seconds with many levels.
+        assert_background_thread();
         let started = Instant::now();
-        let songs = self.clone();
-        let deleted = self.main.run(async move { songs.start_refresh() }).await?;
-        let game = match self.factory.read_game(&self.characteristics) {
-            Ok(game) => Arc::new(game),
-            Err(error) => return Ok(Err(error)),
-        };
+        let game = Arc::new(self.factory.read_game(&self.characteristics)?);
 
         // Before the scan, so that it finds these levels gone.
-        let deleting = spawn_blocking(move || {
-            for path in deleted {
-                info!("Deleting {}", path.display());
-                if let Err(error) = delete_level(&path) {
-                    warn!("Cannot delete {}: {error}", path.display());
-                }
-            }
-        });
-        deleting.await.expect("deleting does not panic");
+        blocking(move || delete_files(&deleted)).await;
 
         // Scan, compare, load and create.
-        let library = self.library();
-        let is_first = library.is_none();
+        let is_first = known.is_none();
         let (songs, now) = (self.clone(), game.clone());
         let refreshed = self
             .loader
             .refresh(
-                library.unwrap_or_default(),
+                known.unwrap_or_default(),
                 scope,
                 roots(),
                 move |level| songs.factory.create(level, &now),
@@ -161,20 +181,21 @@ impl SongLoader {
             )
             .await;
         let Some(refreshed) = refreshed else {
-            return Ok(Ok(None));
+            return Ok(None);
         };
         // The first refresh publishes the packs even if there are no levels.
         if refreshed.is_unchanged() && !is_first {
-            return Ok(Ok(Some((refreshed, None))));
+            return Ok(Some(Found { refreshed, contents: None }));
         }
 
-        // Prepare the packs here, so that the commit is short. Without the game's packs, which
-        // it may not have yet, the commit does the rest.
-        let songs = self.clone();
-        let others = self.main.run(async move { songs.packs.list(&songs.model).ok() }).await?;
-        let (songs, new) = (self.clone(), refreshed.library.clone());
-        let contents = spawn_blocking(move || Contents::new(&new, &songs.packs, others));
-        let contents = contents.await.expect("preparing the packs does not panic");
+        // Prepare the packs here, so that the commit is short.
+        let (songs, library) = (self.clone(), refreshed.library.clone());
+        let contents = blocking(move || {
+            // The game may not have its packs yet. The commit does the rest then.
+            let others = songs.packs.list(&songs.model).ok();
+            Contents::new(&library, &songs.packs, others)
+        })
+        .await?;
         info!(
             "Loaded {} levels and forgot {} in {:?}, now there are {}",
             refreshed.added.len(),
@@ -182,11 +203,13 @@ impl SongLoader {
             started.elapsed(),
             refreshed.library.all().len(),
         );
-        Ok(contents.map(|contents| Some((refreshed, Some(contents)))))
+        Ok(Some(Found { refreshed, contents: Some(contents) }))
     }
 
     /// Runs the events before a refresh. Returns the files to delete. Main thread.
     fn start_refresh(&self) -> Vec<PathBuf> {
+        // Runs events, which change the UI.
+        assert_main_thread();
         let mut deleted = Vec::new();
         let queue = self.queue();
         let waiting = queue.running().unwrap_or_default();
@@ -219,18 +242,16 @@ impl SongLoader {
     }
 
     /// Gives the levels to the game and the mods, and ends the refresh. `None` if it
-    /// failed. Returns the next refresh, and what to free. Main thread.
-    fn commit(
-        &self,
-        found: Option<(Refreshed<CustomLevel>, Option<Contents>)>,
-    ) -> (Option<Scope>, impl Send + use<>) {
+    /// failed. Returns the next refresh. Main thread.
+    fn commit(&self, found: Option<Found>) -> Option<Scope> {
+        // Changes the packs that the menu reads, and runs events, which change the UI.
+        assert_main_thread();
         // The game ended, and those who waited know it.
         if self.queue().running().is_none() {
-            return (None, (found, None));
+            return None;
         }
-        let mut old = None;
-        if let Some((refreshed, Some(contents))) = &found {
-            old = self.replace_library(Some(refreshed.library.clone()));
+        if let Some(Found { refreshed, contents: Some(contents) }) = &found {
+            self.set_library(Some(refreshed.library.clone()));
             let published = self.packs.set(contents, &self.model);
             self.end_publishing(published, refreshed);
         }
@@ -245,11 +266,13 @@ impl SongLoader {
             Some(level) if library.loaded_from(&level.path).is_some() => Outcome::Failed,
             _ => outcome,
         });
-        (next, (found, old))
+        next
     }
 
     /// Tells the menu and the mods, once the game has the packs. Main thread.
     fn end_publishing(&self, published: Result<()>, change: &Refreshed<CustomLevel>) {
+        // Runs events, which change the UI.
+        assert_main_thread();
         if let Err(error) = published {
             error!("Cannot update the level packs: {error:#}");
         }
@@ -278,27 +301,17 @@ impl SongLoader {
     pub(super) async fn refresh_wip_levels(self: Arc<Self>) {
         loop {
             sleep(WIP_INTERVAL).await;
-            let songs = self.clone();
-            let ticked = self.main.run(async move { songs.refresh_wip_levels_now() }).await;
-            match ticked {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    return error!("Stopped looking for changed WIP levels: {error:#}");
-                }
-                // The game ended.
-                Err(_) => return,
+            if self.library().is_none() || self.queue().running().is_some() {
+                continue;
+            }
+            let Some(is_playing) = self.is_playing().await else {
+                return info!("Stopped looking for changed WIP levels");
+            };
+            if !is_playing {
+                let wip = roots().into_iter().filter(|root| root.wip).map(|root| root.path);
+                self.request(Scope::Folders(wip.collect()), Waiting::Quiet);
             }
         }
-    }
-
-    /// Main thread.
-    fn refresh_wip_levels_now(self: &Arc<Self>) -> Result<()> {
-        if self.library().is_none() || self.queue().running().is_some() || self.is_playing()? {
-            return Ok(());
-        }
-        let wip = roots().into_iter().filter(|root| root.wip).map(|root| root.path).collect();
-        self.request(Scope::Folders(wip), Waiting::Quiet);
-        Ok(())
     }
 
     /// Loads `level` again in the background if its files changed, because refreshes do not
@@ -311,30 +324,31 @@ impl SongLoader {
         let songs = self.clone();
         self.background.spawn(async move {
             let path = level.path.clone();
-            let unchanged = spawn_blocking(move || level.is_unchanged());
-            if unchanged.await.expect("comparing files does not panic") {
+            if blocking(move || level.is_unchanged()).await {
                 return;
             }
-            let main = songs.main.clone();
-            let checked = main.run(async move {
-                // Replacing levels could drop frames. The next time it is opened will do.
-                if !songs.is_playing()? {
-                    info!("Loading {} again, because its files changed", path.display());
-                    songs.request(Scope::Folders([path].into()), Waiting::Quiet);
-                }
-                anyhow::Ok(())
-            });
-            // The outer error means that the game ended.
-            if let Ok(Err(error)) = checked.await {
-                error!("Cannot check an opened level: {error:#}");
+            // Replacing levels could drop frames. The next time it is opened will do.
+            if songs.is_playing().await == Some(false) {
+                info!("Loading {} again, because its files changed", path.display());
+                songs.request(Scope::Folders([path].into()), Waiting::Quiet);
             }
         });
     }
 
-    /// Whether a level is being played. Main thread, where the scenes change.
-    fn is_playing(&self) -> Result<bool> {
-        let mut scenes = self.scenes.as_ref().context("there is no GameScenesManager")?.as_weak();
-        scenes.IsSceneInStack(Il2CppString::new("GameCore")).exception_text()
+    /// Whether a level is being played. `None` if the game ended, or after logging an error.
+    async fn is_playing(self: &Arc<Self>) -> Option<bool> {
+        let songs = self.clone();
+        let is_playing = self.main.run(async move {
+            // The list of scenes changes there, without a lock.
+            assert_main_thread();
+            let scenes = songs.scenes.as_ref().context("there is no GameScenesManager")?;
+            scenes.as_weak().IsSceneInStack(Il2CppString::new("GameCore")).exception_text()
+        });
+        is_playing
+            .await
+            .ok()?
+            .inspect_err(|error| error!("Cannot tell whether a level is being played: {error:#}"))
+            .ok()
     }
 }
 
@@ -350,6 +364,17 @@ fn end(waited: impl IntoIterator<Item = Waiting>, outcome: impl Fn(Option<&Custo
             Waiting::Quiet => {}
             Waiting::Request(done) => done(outcome(None)),
             Waiting::Delete(level, done) => done(outcome(Some(&*level))),
+        }
+    }
+}
+
+/// Blocks. What cannot be deleted is logged and stays.
+fn delete_files(paths: &[PathBuf]) {
+    assert_background_thread();
+    for path in paths {
+        info!("Deleting {}", path.display());
+        if let Err(error) = delete_level(path) {
+            warn!("Cannot delete {}: {error}", path.display());
         }
     }
 }

@@ -220,7 +220,16 @@ version when it is there.
 
 ### Threads
 
-A refresh has two layers:
+A refresh runs in the background, and goes to the main thread twice, for one frame each:
+
+| Step | Thread | Function in `songs/refresh.rs` |
+| --- | --- | --- |
+| Run the events before it | Main | `start_refresh` |
+| Delete, scan, compare, load, create, prepare the packs | Background | `find_changes` |
+| [Commit](#commit) | Main | `commit` |
+| Free the old library, and go on with the next refresh | Background | `refresh_once`, `run` |
+
+The background work has two layers:
 
 | Layer | Does | Code |
 | --- | --- | --- |
@@ -388,9 +397,9 @@ finds them in two repositories: ours has these and the packs that mods registere
 own packs and all of ours. Filling them takes an insert or two for each level, so a refresh does that in
 the background:
 
-1. On the main thread, list the packs of the game and of mods. The game's are those in its repository that
+1. In the background, list the packs of the game and of mods. The game's are those in its repository that
    are not in ours.
-2. In the background, make two new repositories from these and our two packs with their new levels.
+2. Also there, make two new repositories from these and our two packs with their new levels.
 3. In the commit, put the contents of the new ones in the old ones. The objects stay the same, so whoever
    has one sees the new packs, and the menu never reads one that is being filled.
 

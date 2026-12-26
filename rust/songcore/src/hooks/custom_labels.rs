@@ -22,6 +22,7 @@ use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
 use crate::bridge;
+use crate::runtime::assert_main_thread;
 use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 use crate::types::{BeatmapKey, Characteristic, Difficulty, DifficultyMask};
 use crate::utils::ExceptionText;
@@ -133,6 +134,8 @@ fn set_characteristic_labels(
 
 /// Null if there is no such file.
 fn load_icon(path: &Path) -> Gc<Sprite> {
+    // Unity only makes sprites there.
+    assert_main_thread();
     // A path with a null in it is no file either.
     let path = CString::new(path.as_os_str().as_bytes()).unwrap_or_default();
     // SAFETY: `path` is null-terminated and lives this long.

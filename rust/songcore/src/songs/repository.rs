@@ -5,6 +5,7 @@ use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack, BeatmapLevelsRep
 use log::warn;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppList, NonNullGc, SafePtr, write_barrier};
 
+use crate::runtime::assert_main_thread;
 use crate::utils::ExceptionText;
 
 /// A pack for a repository, and the levels to find in it. Can go to another thread.
@@ -58,6 +59,8 @@ pub fn new_repository(packs: &[ListedPack]) -> Result<NonNullGc<BeatmapLevelsRep
 /// Gives `repository` the contents of `new`, so that whoever has it sees them too. Main
 /// thread, because the menu reads it without a lock.
 pub fn replace_contents(repository: &mut BeatmapLevelsRepository, new: &BeatmapLevelsRepository) {
+    // The menu would see some of the old contents with some of the new.
+    assert_main_thread();
     repository._beatmapLevelPacks = new._beatmapLevelPacks;
     write_barrier(&mut repository._beatmapLevelPacks);
     repository._idToBeatmapLevelPack = new._idToBeatmapLevelPack;

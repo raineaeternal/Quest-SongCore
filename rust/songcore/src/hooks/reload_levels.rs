@@ -14,6 +14,7 @@ use log::error;
 use quest_hook::libil2cpp::{Gc, SafePtr};
 
 use crate::hooks::completed_task;
+use crate::runtime::assert_main_thread;
 use crate::songs::{RuntimeSongLoader, SongLoader};
 
 pub fn install(container: &mut DiContainer) {
@@ -62,6 +63,8 @@ async fn loaded(
     songs: Arc<SongLoader>,
     source: Option<SafePtr<CancellationTokenSource>>,
 ) -> lapiz_rs::Result<()> {
+    // Only there does `yield_now` wait for the next frame.
+    assert_main_thread();
     while is_loading(&songs) {
         if let Some(source) = &source {
             let mut token = CancellationToken { _source: source.as_gc() };

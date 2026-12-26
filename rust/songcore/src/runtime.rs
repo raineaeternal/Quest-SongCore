@@ -7,6 +7,7 @@ use std::io;
 use bs_cordl::UnityEngine::Object;
 use lapiz_rs::task::tokio_builder;
 use log::error;
+use tokio::task::spawn_blocking;
 
 /// A Tokio runtime whose threads are attached to il2cpp. Make it once il2cpp has started.
 pub struct Runtime(
@@ -38,8 +39,14 @@ impl Drop for Runtime {
     }
 }
 
-/// For code that uses Unity objects. Only checked in debug builds, where
-/// being wrong aborts the game.
+/// Runs `work`, which blocks or takes long, on a thread where it holds up nothing else. Only from a
+/// task of a [`Runtime`].
+pub async fn blocking<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
+    spawn_blocking(work).await.expect("background work does not panic")
+}
+
+/// For code that does not work on another thread: it calls a Unity API, or changes what the game
+/// reads there without a lock. Only checked in debug builds, where being wrong aborts the game.
 #[track_caller]
 pub fn assert_main_thread() {
     if cfg!(debug_assertions) {

@@ -139,31 +139,34 @@ BSML calls back.
 
 | Work | Run it with |
 | --- | --- |
-| Needs the main thread: Unity objects, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
+| Needs the main thread: Unity's APIs, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
 | Background work | `songs.background.spawn`, on the loader's Tokio runtime from lapiz |
 | Files | One `spawn_blocking` with `std::fs` for all requests that belong together, as `tokio::fs` changes the thread for each one. Make few requests for a level's files, and look them up in the open folder, see [song-loading.md](docs/song-loading.md#file-requests) |
-| Blocking or heavy work, such as hashing | `spawn_blocking` from Tokio |
+| Blocking or heavy work, such as hashing | `blocking(..).await` from `runtime.rs`, or `spawn_blocking` from Tokio in `song_load_rs` |
 | A C# `Task` for the game | `.into_il2cpp_task()`, or `completed_task` if the value is ready |
 
 ```rust
 let songs = self.clone();
-self.main
-    .run(async move {
-        songs.replace_library(Some(change.library.clone()));
-        songs.events.library_changed.invoke(&change);
-    })
-    .await?;
+let deleted = self.main.run(async move { songs.start_refresh() }).await?;
+blocking(move || delete_files(&deleted)).await;
 ```
 
+- Write a job as one async function that reads from top to bottom, and goes to the main thread as
+  rarely as it can. `songs/refresh.rs` has a diagram of the refresh.
 - Use what Tokio and `futures-util` have, such as `buffer_unordered` for a limit, instead of helpers
   of our own.
 - Do not start threads yourself. A thread must be attached to IL2CPP before it uses the game,
   and lapiz's runtime does that.
-- Where code itself needs the main thread, or must not run on it, use `assert_main_thread` or
-  `assert_background_thread` from `runtime.rs`, with a line above that says why. Code needs the main
-  thread if it does not work on another, because it calls a Unity API, such as making a sprite. Reading
-  the fields of a Unity object or calling the game's plain C# methods does not. Do not add them to
-  functions that only call such code. Debug builds check them. A release does not.
+- Show and check where code runs with `assert_main_thread` and `assert_background_thread` from
+  `runtime.rs`, with a line above that says why if that is not obvious. Debug builds check them. A
+  release does not. Put one at the start of:
+  - code that calls a Unity API that is not thread-safe, such as making a sprite or a
+    `ScriptableObject`, or `Random`. These matter most, because such code does not work elsewhere.
+  - code that changes what the game reads on the main thread without a lock, or that runs events.
+  - each step of a job that changes threads, such as those in `songs/refresh.rs`.
+  - code that blocks or takes long, with `assert_background_thread`.
+
+  Reading the fields of a Unity object or calling the game's plain C# methods works on any thread.
 - Never block the main thread on async work. That work may need the main thread, which would
   deadlock.
 - To wait on the main thread, `.await` in a loop with `yield_now()`, which continues next frame.
