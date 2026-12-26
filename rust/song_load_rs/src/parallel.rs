@@ -22,6 +22,8 @@ where
     T: Send + 'static,
     R: Send + 'static,
 {
+    // Without a thread, no item would run, and nobody would notice.
+    assert!(threads > 0);
     let threads = threads.min(items.len());
     let shared = Arc::new((Mutex::new(items.into_iter()), run));
     let workers = iter::repeat_with(|| {
@@ -29,10 +31,14 @@ where
         let cancelled = cancelled.clone();
         spawn_blocking(move || {
             let (items, run) = &*shared;
-            let next = || items.lock().expect("the queue lock is never poisoned").next();
-            iter::from_fn(|| if cancelled.is_cancelled() { None } else { next() })
-                .map(run)
-                .collect::<Vec<_>>()
+            let mut done = Vec::new();
+            while !cancelled.is_cancelled() {
+                // Only locked for this line, so the others can go on while `run` does.
+                let next = items.lock().expect("the queue lock is never poisoned").next();
+                let Some(item) = next else { break };
+                done.push(run(item));
+            }
+            done
         })
     });
     let done = join_all(workers.take(threads)).await;

@@ -142,7 +142,7 @@ impl LevelLoader {
         let cancelled = self.cancelled.is_cancelled();
 
         // Update what is remembered about the files.
-        let new_cache = Arc::make_mut(&mut cache);
+        let new_cache = Arc::get_mut(&mut cache).expect("the scan is done with the cache");
         // A cancelled scan may have missed levels that are still there.
         if !cancelled {
             new_cache.retain(|path| !scan.is_gone(Path::new(path)));
@@ -176,7 +176,8 @@ impl LevelLoader {
         // that the hashes made so far are not lost.
         let file = self.cache_file.clone();
         let saving = spawn_blocking(move || {
-            if let Err(error) = Arc::make_mut(&mut cache).save(&file) {
+            let new_cache = Arc::get_mut(&mut cache).expect("the scan is done with the cache");
+            if let Err(error) = new_cache.save(&file) {
                 error!("Cannot save {}: {error}", file.display());
             }
             cache

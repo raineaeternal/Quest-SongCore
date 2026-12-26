@@ -229,13 +229,8 @@ pub extern "C" fn songcore_register_characteristic(
 ) {
     // SAFETY: the caller passes `len` readable bytes.
     let read = |text: Str| unsafe { text.read_string() };
-    let icon = if icon.is_null() {
-        Gc::null()
-    } else {
-        Gc::new(icon.cast())
-    };
     CHARACTERISTICS.register(CharacteristicInfo::create(
-        icon,
+        Gc::new(icon.cast()),
         &read(name_localization_key),
         &read(description_localization_key),
         &read(serialized_name),

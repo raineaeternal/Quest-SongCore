@@ -99,9 +99,6 @@ pub fn try_resolve<T: RefType>(mut container: NonNullGc<DiContainer>) -> Result<
     let object = container
         .TryResolve_Type1(type_object(T::class())?)
         .exception_text()?;
-    if object.is_null() {
-        return Ok(Gc::null());
-    }
     Ok(object.cast::<T>()?)
 }
 

@@ -114,6 +114,8 @@ pub fn ogg_vorbis_length(file: &mut (impl Read + Seek + ?Sized)) -> Result<f32, 
         let mut tail = vec![0u8; tail_size as usize];
         file.read_exact(&mut tail).map_err(|_| ScanError::SeekFailed)?;
 
+        // The file is at least that long, see above.
+        assert!(tail.len() >= PAGE_HEADER);
         // Offset 0 is never examined, as in the C++ loop bound.
         let granule = (1..=tail.len() - PAGE_HEADER)
             .rev()

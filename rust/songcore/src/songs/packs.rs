@@ -93,9 +93,9 @@ impl Packs {
         // the last time and may be outdated. The next loop adds the current ones.
         let shown = model._allLoadedBeatmapLevelsRepository.as_nonnull().map(SafePtr::new);
         if let Some(shown) = &shown {
-            let ours = self.repository._beatmapLevelPacks.as_slice();
+            let old_ours = self.repository._beatmapLevelPacks.as_slice();
             for pack in shown._beatmapLevelPacks.as_slice() {
-                if ours.contains(pack) {
+                if old_ours.contains(pack) {
                     continue;
                 }
                 let Some(pack) = pack.as_nonnull() else { continue };

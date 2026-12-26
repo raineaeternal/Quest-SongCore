@@ -249,6 +249,10 @@ impl SongLoader {
         // Runs events, which change the UI.
         assert_main_thread();
         let mut requests = self.requests();
+        // `commit` or `cancel` has told those of the last refresh.
+        assert!(requests.running.is_empty(), "only one refresh runs at a time");
+        // `request` queues who waits before it sends the scope.
+        assert!(count <= requests.queued.len(), "every scope has somebody who waits");
         requests.running = requests.queued.drain(..count).collect();
         let mut deleted = Vec::new();
         for waiting in &requests.running {

@@ -2,8 +2,6 @@
 //! registers the levels it hands out in the game's data cache, so eviction
 //! still unloads them.
 
-use std::sync::Arc;
-
 use bs_cordl::GlobalNamespace::{
     BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelsModel,
     BeatmapLevelsRepository, IBeatmapLevelData, LoadBeatmapLevelDataResult,
@@ -29,15 +27,6 @@ pub fn install(container: &mut DiContainer) {
         level_data_exists,
         load_level_data,
     );
-}
-
-fn custom_level(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Option<Arc<CustomLevel>> {
-    SongLoader::of(loader)?.level_by_id(&id.to_string_lossy())
-}
-
-/// Null if there is no such level.
-fn level_object(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Gc<BeatmapLevel> {
-    custom_level(loader, id).map(|level| level.object.as_gc()).unwrap_or_default()
 }
 
 /// What the game's own repository hands out for a level it does not have.
@@ -67,10 +56,12 @@ fn get_level_by_id(
     ignore_case: bool,
 ) -> Gc<BeatmapLevel> {
     let result = get_level_by_id.original(this, level_id, ignore_case);
-    if !result.is_null() || !custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
+    if !result.is_null() || level_id.is_null() {
         return result;
     }
-    level_object(get_level_by_id.injected(), level_id)
+    let songs = SongLoader::of(get_level_by_id.injected());
+    let level = songs.and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
+    level.map_or(result, |level| level.object.as_gc())
 }
 
 #[affinity_hook("", "BeatmapLevelsModel", "GetBeatmapLevel")]
@@ -81,10 +72,12 @@ fn get_level(
     ignore_case: bool,
 ) -> Gc<BeatmapLevel> {
     let result = get_level.original(this, level_id, ignore_case);
-    if !result.is_null() || !custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
+    if !result.is_null() || level_id.is_null() {
         return result;
     }
-    level_object(get_level.injected(), level_id)
+    let songs = SongLoader::of(get_level.injected());
+    let level = songs.and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
+    level.map_or(result, |level| level.object.as_gc())
 }
 
 #[affinity_hook("", "BeatmapLevelsModel", "CheckBeatmapLevelDataExistsAsync")]
@@ -98,7 +91,9 @@ fn level_data_exists(
     if custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         // The C++ answered this on a StartTask worker. The library read is a
         // map lookup, so the answer can go straight back.
-        return completed_task(custom_level(level_data_exists.injected(), level_id).is_some());
+        let songs = SongLoader::of(level_data_exists.injected());
+        let level = songs.and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
+        return completed_task(level.is_some());
     }
     level_data_exists.original(this, level_id, version, token)
 }

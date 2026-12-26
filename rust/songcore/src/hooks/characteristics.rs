@@ -38,9 +38,8 @@ fn characteristic_serialized_name(characteristic: Characteristic) -> Gc<Il2CppSt
 #[hook("", "BeatmapCharacteristicExtensions", "BeatmapCharacteristicFromSerializedName")]
 fn beatmap_characteristic_from_serialized_name(
     name: Gc<Il2CppString>,
-    characteristic: ByRefMut<Characteristic>,
+    mut characteristic: ByRefMut<Characteristic>,
 ) -> bool {
-    let mut characteristic = characteristic;
     // Built-in characteristics first, so a custom one never replaces them.
     let built_in =
         beatmap_characteristic_from_serialized_name.original(name, ByRefMut::new(&mut *characteristic));
@@ -62,8 +61,7 @@ fn beatmap_characteristic_from_serialized_name(
 /// Null when no characteristic has this name.
 fn registered_so(serialized_name: &str) -> Gc<BeatmapCharacteristicSO> {
     CHARACTERISTICS.by_name(serialized_name)
-        .and_then(|info| info.characteristic_so)
-        .map(|so| so.as_gc())
+        .map(|info| info.so())
         .unwrap_or_default()
 }
 

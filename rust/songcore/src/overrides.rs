@@ -9,7 +9,7 @@ use beatmap_models::v4::DifficultyCustomData;
 use bs_cordl::GlobalNamespace::GameplayCoreSceneSetupData;
 use bs_cordl::Zenject::DiContainer;
 use log::error;
-use quest_hook::libil2cpp::{Il2CppObject, Il2CppString, NonNullGc, unsafe_impl_reference_type};
+use quest_hook::libil2cpp::{Il2CppObject, NonNullGc, unsafe_impl_reference_type};
 
 use crate::config::CONFIG;
 use crate::songs::{RuntimeSongLoader, SongLoader};
@@ -90,10 +90,7 @@ fn try_of_level<T>(
     let (Some(setup), Some(songs)) = (setup.as_ref(), songs) else {
         return Ok(None);
     };
-    let Some(id) = setup.beatmapLevel.as_ref().and_then(|level| level.levelID.as_ref()) else {
-        return Ok(None);
-    };
-    let Some(level) = songs.level_by_id(&Il2CppString::to_string_lossy(id)) else {
+    let Some(level) = songs.level_of(setup.beatmapLevel) else {
         return Ok(None);
     };
     let key = BeatmapKey::of(&setup.beatmapKey);

@@ -39,14 +39,11 @@ fn override_color_scheme(
     base: Gc<ColorScheme>,
     key: &BeatmapKey,
 ) -> Result<Gc<ColorScheme>> {
-    let (obstacles_on, environment_on, notes_on) = {
-        let config = CONFIG.read().expect("the config lock is never poisoned");
-        (
-            config.custom_song_obstacle_colors,
-            config.custom_song_environment_colors,
-            config.custom_song_note_colors,
-        )
-    };
+    let config = CONFIG.read().expect("the config lock is never poisoned");
+    let obstacles_on = config.custom_song_obstacle_colors;
+    let environment_on = config.custom_song_environment_colors;
+    let notes_on = config.custom_song_note_colors;
+    drop(config);
     if !obstacles_on && !environment_on && !notes_on {
         return Ok(base);
     }
