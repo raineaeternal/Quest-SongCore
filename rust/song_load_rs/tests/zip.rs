@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 
-use song_load_rs::cache::Cache;
+use song_load_rs::cache::{Cache, Stamps};
 use song_load_rs::{BeatmapSource, FoundLevel, Level};
 use tempfile::tempdir;
 use zip::write::{SimpleFileOptions, ZipWriter};
@@ -32,12 +32,12 @@ fn source(found: &FoundLevel) -> BeatmapSource {
 
 fn load(found: &FoundLevel, unpack_folder: &Path) -> anyhow::Result<Level> {
     let mut cache = Cache::default();
-    let (level, cached) = Level::load(&mut source(found), found, &cache, unpack_folder)?;
+    let (level, cached) = Level::load(&mut source(found), found, &cache, unpack_folder, true)?;
     // The cache entry counts as long as the level does not change.
     cache.insert(found.path.to_str().unwrap().into(), cached.unwrap());
-    let again = Level::load(&mut source(found), found, &cache, unpack_folder)?;
+    let again = Level::load(&mut source(found), found, &cache, unpack_folder, true)?;
     assert_eq!(again, (level.clone(), None));
-    assert!(source(found).is_unchanged(&level.stamps));
+    assert!(level.is_unchanged());
     Ok(level)
 }
 
@@ -50,7 +50,7 @@ fn loads_like_its_folder() {
     let files: [(&str, &[u8]); 4] = [("Info.dat", info), ("song", &song), ("cover", b""), ("map", b"map")];
     zipped(&path, &files);
     let zip = load(&found(&path, None), &temp.path().join("unpacked")).unwrap();
-    assert_eq!(zip.stamps.len(), 1);
+    assert!(matches!(zip.stamps, Stamps::Zip(_)));
     assert_eq!(zip.duration, 2.0);
 
     let folder = load(&found(&zip.folder, Some("Info.dat")), Path::new("/nonexistent")).unwrap();
@@ -58,7 +58,7 @@ fn loads_like_its_folder() {
     assert_eq!(folder.folder, zip.folder);
 
     zipped(&path, &files[..3]);
-    assert!(!source(&found(&path, None)).is_unchanged(&zip.stamps));
+    assert!(!zip.is_unchanged());
     let error = load(&found(&path, None), temp.path()).unwrap_err();
     assert_eq!(error.to_string(), "missing level file 'map'");
 }

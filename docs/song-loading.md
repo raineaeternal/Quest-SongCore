@@ -48,7 +48,8 @@ File requests decide how long loading takes, because `/sdcard` is a FUSE mount. 
 | --- | --- | --- | --- |
 | Known level, not checked for changes | 1 | 0 | 0 |
 | Known level, checked and unchanged | 1 | *n* + 1 | 0 |
-| Cached level, after a restart | 1 | *n* + 1 | 1 |
+| Cached level after a restart, not checked | 1 | 0 | 1 |
+| Cached level after a restart, checked | 1 | *n* + 1 | 1 |
 | Level that is not cached | 1 | *n* + 1 | *n* + 1, each once |
 
 Only symlinks may cost more. No test checks these numbers, so keep them in mind when you change how
@@ -121,15 +122,13 @@ because only it knows what the level is made of:
 
 | Source | Stamps |
 | --- | --- |
-| Folder | One for the `Info.dat`, then one for each file that it names, also in subfolders |
-| Zip | One for the whole zip |
+| Folder | One for the `Info.dat` and one for each file that it names, also in subfolders, by file name |
+| Zip | One, for the zip itself |
 
 ```rust
-pub struct Stamp {
-    /// The name of a file in the level, or empty for the whole level.
-    pub name: String,
-    /// `None` if it does not exist.
-    pub version: Option<Version>,
+pub enum Stamps {
+    Files(BTreeMap<String, Version>),
+    Zip(Version),
 }
 
 pub enum Version {
@@ -139,6 +138,7 @@ pub enum Version {
 
 - A level is unchanged if its source gives the same stamps again. A folder must also still use the
   same name for its `Info.dat`.
+- A file that does not exist has no entry.
 - Files that the `Info.dat` does not name do not matter.
 - A stamp is taken before the file is read. If the file changes meanwhile, the stamp does not match
   the next time.
@@ -148,8 +148,9 @@ pub enum Version {
 
 ### Cache
 
-`LevelCache.json` has the stamps, hash and length of each level by its path. An entry counts if its
-stamps match.
+`LevelCache.json` has the stamps, hash and length of each level by its path. For a level that is
+[checked](#requests), an entry counts if its stamps match. For any other, it always counts, and the level
+gets the stamps of the entry. So [opening it](#opened-levels) shows whether the entry was outdated.
 
 - The cache only stores and compares. It never touches a level's files.
 - The file has a format number. If it is damaged or has another format, it is ignored and replaced.
@@ -169,20 +170,23 @@ stamps match.
 
 ### Requests
 
-| Scope | Scans | Checks known levels for changes |
+| Scope | Scans | Checks the files of levels |
 | --- | --- | --- |
 | `New` | Every root | Only WIP ones |
-| `Changed` | Every root | All |
+| `NewAnd` | Every root | WIP ones, and all in these folders |
 | `Folders` | Only these folders, which must be in a root | All in them |
 
-Every scope forgets the levels that are gone from what it scans.
+Every scope forgets the levels that are gone from what it scans. For that, listing a folder is enough: it
+shows whether there is an `Info.dat`. Looking up the files of every level is slow and rarely finds
+anything, so no scope does it. `NewAnd` is only what `New` and `Folders` become when they are merged.
 
 | Caller | Scope |
 | --- | --- |
 | The start of the game | `New`. The library is empty, so it loads every level. |
 | The player, with the refresh button | `New` |
 | A mod that downloaded or changed levels | `Folders` |
-| A mod that does not know what changed | `New` or `Changed` |
+| A mod that does not know what changed | `New` |
+| [Opening a level](#opened-levels) whose files changed | `Folders`, with that level |
 | Deleting | `Folders`, with the deleted level |
 | The [WIP timer](#wip-levels) | `Folders`, with the WIP roots |
 
@@ -202,6 +206,17 @@ menu does not show loading. Only `library_changed` runs, if there is a change.
   changed, and loads it again.
 - A level that fails is logged once, until its files change.
 - Folders without a level are only logged when every root is scanned.
+
+### Opened levels
+
+When the game loads the data of a normal level, `SongLoader::check_opened` compares the level's stamps
+with its files in the background. If they differ, it refreshes that level's folder, quietly as the timer
+does. The game does not wait for this: it gets the data that is known, and the menu selects the new
+version when it is there.
+
+- Only the first time while the level is in the game's data cache, because then the game does not ask
+  for the data again.
+- While a level is being played, nothing is replaced. The change is found the next time it is opened.
 
 ### Threads
 
@@ -262,6 +277,8 @@ Listing, comparing and loading a level are one job, so the source's stamps are u
 ### Load
 
 If a step fails, the level is logged and left out. A known level that no longer loads is forgotten.
+
+A cached level that is not [checked](#requests) skips step 3, and takes no stamps.
 
 1. Take the stamp of the `Info.dat` and read it, once. It must be UTF-8.
 2. Pick the format and parse it. See [below](#infodat). Fail if there are no difficulties.
@@ -386,7 +403,7 @@ These hooks answer the game from the library. They get the loader by injection:
 | --- | --- |
 | `GetBeatmapLevelById`, `GetBeatmapLevel` | Fall back to the library if the game finds nothing. |
 | `CheckBeatmapLevelDataExistsAsync` | Whether the library has the custom level. |
-| `LoadBeatmapLevelDataAsync` | The level data, from the game's cache or the level. It is added to that cache, so the game can evict it. |
+| `LoadBeatmapLevelDataAsync` | The level data, from the game's cache or the level. It is added to that cache, so the game can evict it. [Checks the level](#opened-levels). |
 | `ReloadCustomLevelPackCollectionAsync` | Our repository, once the first refresh is done. Follows the game's cancellation token. |
 
 ### The song list
@@ -422,7 +439,8 @@ kept in a static, and the first refresh calls it. If the loader cannot be made, 
 
 ## Known limits
 
-- `New` does not notice normal levels that were changed outside SongCore. That needs `Changed`.
+- A normal level that was changed outside SongCore keeps its old details, hash and ID until it is opened
+  or a mod names its folder. After a restart, its details are new, but its hash and length are not.
 - What still assumes files on a disk is in [the target](song-loading-target.md#other-sources).
 
 ## Tests

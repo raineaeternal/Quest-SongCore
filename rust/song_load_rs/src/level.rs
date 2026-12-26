@@ -9,15 +9,15 @@ use beatmap_models::{v2, v4};
 use log::warn;
 
 use crate::audio;
-use crate::beatmap::BeatmapSource;
-use crate::cache::{Cache, CachedLevel, Stamp};
+use crate::beatmap::{BeatmapSource, INFO_NAMES};
+use crate::cache::{Cache, CachedLevel, Stamps};
 use crate::details::{CharacteristicDetails, LevelDetails};
 use crate::hash;
 use crate::info::{Info, is_v4};
 use crate::library::hash_from_level_id;
 use crate::scan::FoundLevel;
 
-/// What the files of a level say. All that its Info.dat names exist.
+/// What the files of a level say. All that its Info.dat names existed when it was hashed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Level {
     /// The folder or zip it was loaded from.
@@ -33,8 +33,8 @@ pub struct Level {
     pub details: LevelDetails,
     /// The whole Info.dat, for mods that read their own custom data.
     pub info_text: String,
-    /// Of what it was loaded from.
-    pub stamps: Vec<Stamp>,
+    /// Of what it was cached from. The files may have changed since, see [`Self::is_unchanged`].
+    pub stamps: Stamps,
 }
 
 impl AsRef<Level> for Level {
@@ -47,43 +47,55 @@ impl Level {
     /// Loads the level at `found` from its `source`. If the game cannot read it there, it
     /// is unpacked into a folder of its own in `unpack_folder`. Also returns what to
     /// cache, or `None` if the cache has it. Blocks.
+    ///
+    /// With `check`, the cache only counts if the files are the same. Without, it always does, and
+    /// only the Info.dat is read. No other file of a cached level is looked up then.
     pub fn load(
         source: &mut BeatmapSource,
         found: &FoundLevel,
         cache: &Cache,
         unpack_folder: &Path,
+        check: bool,
     ) -> Result<(Self, Option<CachedLevel>)> {
-        // Read and parse the Info.dat.
+        let path = found.path.to_str();
+        let unchecked = path.filter(|_| !check).and_then(|path| cache.get_unchecked(path));
+
+        // Read and parse the Info.dat. Take the stamps before reading the files, so that a change
+        // meanwhile is noticed.
+        if unchecked.is_none() {
+            source.stamp_info();
+        }
         let (info_name, info_text) = source.read_info().context("cannot read info.dat")?;
         let info_text = String::from_utf8(info_text).context("info.dat is not UTF-8")?;
         let (info, details) = parse(&info_text).context("invalid info.dat")?;
         ensure!(!info.difficulties.is_empty(), "no difficulties");
 
-        // Take the stamps before reading the files, so that a change meanwhile is noticed.
-        let mut names = info.files();
-        names.insert(0, &info_name);
-        let (stamps, missing) = source.check(&names)?;
-        if let Some(name) = missing {
-            bail!("missing level file '{name}'");
-        }
-
-        // Hashing and timing read whole files, so only do it if the stamps are not cached.
-        let cached = found.path.to_str().and_then(|path| cache.get(path, &stamps));
-        let (known, new) = match cached {
-            Some(cached) => (cached.clone(), None),
-            None => {
-                let hash = hash::hash(source, &info_text, &info.hashed_files())
-                    .context("cannot hash the level")?;
-                let mut song = source.open(&info.song_file).context("cannot open the song")?;
-                let length = audio::length(&mut *song);
-                // NaN and infinity cannot be saved, and are of no use to the game.
-                let length = length.filter(|length| length.is_finite()).unwrap_or_else(|| {
-                    let path = found.path.display();
-                    warn!("Cannot tell the length of the song in {path}, so it will be 0");
-                    0.0
-                });
-                let new = CachedLevel { stamps, hash, length };
-                (new.clone(), Some(new))
+        let (known, new) = if let Some(cached) = unchecked {
+            (cached.clone(), None)
+        } else {
+            let mut names = info.files();
+            names.insert(0, &info_name);
+            let (stamps, missing) = source.check(&names)?;
+            if let Some(name) = missing {
+                bail!("missing level file '{name}'");
+            }
+            // Hashing and timing read whole files, so only do it if the stamps are not cached.
+            match path.and_then(|path| cache.get(path, &stamps)) {
+                Some(cached) => (cached.clone(), None),
+                None => {
+                    let hash = hash::hash(source, &info_text, &info.hashed_files())
+                        .context("cannot hash the level")?;
+                    let mut song = source.open(&info.song_file).context("cannot open the song")?;
+                    let length = audio::length(&mut *song);
+                    // NaN and infinity cannot be saved, and are of no use to the game.
+                    let length = length.filter(|length| length.is_finite()).unwrap_or_else(|| {
+                        let path = found.path.display();
+                        warn!("Cannot tell the length of the song in {path}, so it will be 0");
+                        0.0
+                    });
+                    let new = CachedLevel { stamps, hash, length };
+                    (new.clone(), Some(new))
+                }
             }
         };
 
@@ -105,6 +117,22 @@ impl Level {
             stamps: known.stamps,
         };
         Ok((level, new))
+    }
+
+    /// Whether its files are still those that it was hashed from. Reads none of them. Blocks.
+    pub fn is_unchanged(&self) -> bool {
+        // Which Info.dat it was loaded with. A zip has none.
+        let mut info = None;
+        if let Stamps::Files(files) = &self.stamps {
+            for name in INFO_NAMES {
+                if files.contains_key(name) {
+                    info = Some(name.to_owned());
+                    break;
+                }
+            }
+        }
+        let found = FoundLevel { path: self.path.clone(), wip: self.wip, info };
+        BeatmapSource::new(&found).is_unchanged(&self.stamps)
     }
 
     /// The SHA-1 of its files, as in the ID.

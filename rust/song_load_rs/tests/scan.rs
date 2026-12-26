@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use common::{INFO, Setup};
+use song_load_rs::cache::Stamps;
 use song_load_rs::{Root, Scope};
 
 #[tokio::test]
@@ -59,6 +60,11 @@ async fn a_level_in_two_roots_belongs_to_the_first() {
     assert_eq!(wip(true).await, expected(true));
 }
 
+/// Whether `wip/a` was loaded with this file.
+fn has_stamp(setup: &Setup, file: &str) -> bool {
+    matches!(&setup.level("wip/a").stamps, Stamps::Files(files) if files.contains_key(file))
+}
+
 #[tokio::test]
 async fn follows_symlinked_files_and_prefers_lowercase() {
     let mut setup = Setup::new();
@@ -66,7 +72,7 @@ async fn follows_symlinked_files_and_prefers_lowercase() {
     setup.write("files/info", INFO);
     symlink(setup.path("files/info"), setup.path("wip/a/info.dat")).unwrap();
     setup.refresh(Scope::New).await;
-    assert_eq!(setup.level("wip/a").stamps[0].name, "info.dat");
+    assert!(has_stamp(&setup, "info.dat"));
     let old = setup.level("wip/a").id.clone();
 
     // It is the target that counts.
@@ -76,7 +82,7 @@ async fn follows_symlinked_files_and_prefers_lowercase() {
 
     fs::remove_file(setup.path("files/info")).unwrap();
     setup.refresh(Scope::New).await;
-    assert_eq!(setup.level("wip/a").stamps[0].name, "Info.dat");
+    assert!(has_stamp(&setup, "Info.dat"));
     assert_eq!(setup.level("wip/a").id, old);
 }
 

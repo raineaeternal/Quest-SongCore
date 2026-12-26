@@ -95,7 +95,7 @@ async fn reads_a_byte_order_mark_and_skips_what_the_game_skips() {
 /// Each row of the compare table, for each scope.
 #[tokio::test]
 async fn compares_the_disk_with_the_library() {
-    for (scope, sees_change) in [("new", false), ("changed", true), ("folders", true)] {
+    for (scope, sees_change) in [("new", false), ("new and", true), ("folders", true)] {
         let mut setup = Setup::new();
         for name in ["songs/same", "songs/edited", "songs/gone", "wip/edited", "wip/same"] {
             setup.add(name);
@@ -110,7 +110,7 @@ async fn compares_the_disk_with_the_library() {
         }
         let scope = match scope {
             "new" => Scope::New,
-            "changed" => Scope::Changed,
+            "new and" => Scope::NewAnd([setup.path("songs/edited")].into()),
             _ => setup.folders(&["songs", "wip"]),
         };
         let refreshed = setup.refresh(scope).await;
@@ -165,7 +165,7 @@ async fn keeps_levels_in_folders_that_cannot_be_read() {
     // The superuser can read everything.
     let unreadable = fs::read_dir(&pack).is_err();
     setup.delete("songs/b");
-    let refreshed = setup.refresh(Scope::Changed).await;
+    let refreshed = setup.refresh(setup.folders(&["songs"])).await;
     fs::set_permissions(&pack, Permissions::from_mode(0o755)).unwrap();
     if unreadable {
         assert_eq!(setup.names(&refreshed.removed), ["songs/b"]);
@@ -181,7 +181,7 @@ async fn forgets_a_level_that_no_longer_loads() {
     setup.add("songs/a");
     setup.refresh(Scope::New).await;
     fs::remove_file(setup.path("songs/a/map")).unwrap();
-    let refreshed = setup.refresh(Scope::Changed).await;
+    let refreshed = setup.refresh(setup.folders(&["songs"])).await;
     assert_eq!(setup.names(&refreshed.removed), ["songs/a"]);
     assert!(setup.library.all().is_empty());
     // A refresh tries again.
@@ -197,10 +197,43 @@ async fn sees_changes_in_subfolders_and_ignores_other_files() {
     setup.write("wip/a/maps/easy", "easy");
     setup.refresh(Scope::New).await;
     setup.write("wip/a/notes.txt", "not part of the level");
-    assert!(setup.refresh(Scope::Changed).await.is_unchanged());
+    assert!(setup.refresh(Scope::New).await.is_unchanged());
     // Only the time, so the size is not all that counts.
     setup.touch("wip/a/maps/easy");
     assert_eq!(setup.refresh(Scope::New).await.added.len(), 1);
+}
+
+/// The files of a normal level are not looked at, also after a restart. Opening it finds the change.
+#[tokio::test]
+async fn trusts_the_cache_for_normal_levels_until_they_are_opened() {
+    let mut setup = Setup::new();
+    setup.add("songs/a");
+    setup.add("wip/a");
+    setup.refresh(Scope::New).await;
+    let old = setup.level("songs/a");
+    assert!(old.is_unchanged());
+    for name in ["songs/a", "wip/a"] {
+        setup.write(&format!("{name}/map"), "edited");
+    }
+
+    setup.restart();
+    setup.refresh(Scope::New).await;
+    assert_eq!(setup.level("songs/a"), old);
+    assert_eq!(setup.level("wip/a").hash(), sha1(&format!("{INFO}edited")));
+
+    // What SongCore does when the game opens it.
+    assert!(!setup.level("songs/a").is_unchanged());
+    let refreshed = setup.refresh(setup.folders(&["songs/a"])).await;
+    assert_eq!(setup.names(&refreshed.added), ["songs/a"]);
+    let new = setup.level("songs/a");
+    assert_eq!(new.hash(), sha1(&format!("{INFO}edited")));
+    assert!(new.is_unchanged());
+
+    // Without its Info.dat it is no level, and no file is needed to see that.
+    fs::remove_file(setup.path("songs/a/Info.dat")).unwrap();
+    assert!(!new.is_unchanged());
+    let refreshed = setup.refresh(Scope::New).await;
+    assert_eq!(setup.names(&refreshed.removed), ["songs/a"]);
 }
 
 /// However the disk got to be as it is, the library is the same as from nothing.
@@ -218,7 +251,11 @@ async fn steps_give_the_same_as_loading_from_nothing() {
         fs::remove_file(setup.path(&format!("wip/{step}/cover"))).unwrap();
         setup.add(&format!("songs/new/{step}"));
         setup.write(&format!("songs/{}/Info.dat", step + 8), "broken");
-        let scope = if step % 2 == 0 { Scope::Changed } else { setup.folders(&["songs", "wip"]) };
+        let folders = setup.folders(&["songs", "wip"]);
+        let scope = match folders {
+            Scope::Folders(folders) if step % 2 == 0 => Scope::NewAnd(folders),
+            folders => folders,
+        };
         setup.refresh(scope).await;
     }
     let stepwise = setup.contents();

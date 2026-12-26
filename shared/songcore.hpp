@@ -419,8 +419,8 @@ inline void run_done(void* user, songcore_result result) {
 }
 } // namespace detail
 
-inline void refresh(songcore_scope scope = SONGCORE_SCOPE_NEW, Done done = {}) {
-    songcore_refresh(scope, detail::run_done, new Done(std::move(done)));
+inline void refresh(Done done = {}) {
+    songcore_refresh(detail::run_done, new Done(std::move(done)));
 }
 inline void refresh_folders(std::span<std::string const> paths, Done done = {}) {
     std::vector<SongCoreStr> const texts(paths.begin(), paths.end());

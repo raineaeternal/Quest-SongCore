@@ -29,8 +29,9 @@ pub type OnDone = Box<dyn FnOnce(Outcome) + Send>;
 
 /// Who waits for a refresh.
 pub(super) enum Waiting {
-    /// The timer. Nobody is told about its refreshes, unless levels changed.
-    Timer,
+    /// SongCore itself, for the timer or an opened level. Nobody is told about the refresh,
+    /// unless levels changed.
+    Quiet,
     Request(OnDone),
     /// Deletes this level first.
     Delete(Arc<CustomLevel>, OnDone),
@@ -304,8 +305,38 @@ impl SongLoader {
             return Ok(());
         }
         let wip = roots().into_iter().filter(|root| root.wip).map(|root| root.path).collect();
-        self.request(Scope::Folders(wip), Waiting::Timer);
+        self.request(Scope::Folders(wip), Waiting::Quiet);
         Ok(())
+    }
+
+    /// Loads `level` again in the background if its files changed, because refreshes do not
+    /// check those of normal levels. For when the game opens it.
+    pub fn check_opened(self: &Arc<Self>, level: Arc<CustomLevel>) {
+        // The timer checks these.
+        if level.wip {
+            return;
+        }
+        let songs = self.clone();
+        self.background.spawn(async move {
+            let path = level.path.clone();
+            let unchanged = spawn_blocking(move || level.is_unchanged());
+            if unchanged.await.expect("comparing files does not panic") {
+                return;
+            }
+            let main = songs.main.clone();
+            let checked = main.run(async move {
+                // Replacing levels could drop frames. The next time it is opened will do.
+                if !songs.is_playing()? {
+                    info!("Loading {} again, because its files changed", path.display());
+                    songs.request(Scope::Folders([path].into()), Waiting::Quiet);
+                }
+                anyhow::Ok(())
+            });
+            // The outer error means that the game ended.
+            if let Ok(Err(error)) = checked.await {
+                error!("Cannot check an opened level: {error:#}");
+            }
+        });
     }
 
     /// Whether a level is being played. Main thread.
@@ -317,16 +348,16 @@ impl SongLoader {
     }
 }
 
-/// Whether somebody asked for the refresh, and not only the timer.
+/// Whether somebody asked for the refresh, and not only SongCore itself.
 fn is_for_player(waiting: &[Waiting]) -> bool {
-    waiting.iter().any(|waiting| !matches!(waiting, Waiting::Timer))
+    waiting.iter().any(|waiting| !matches!(waiting, Waiting::Quiet))
 }
 
 /// Tells those who waited. `outcome` gets the level that they deleted.
 fn end(waited: impl IntoIterator<Item = Waiting>, outcome: impl Fn(Option<&CustomLevel>) -> Outcome) {
     for waiting in waited {
         match waiting {
-            Waiting::Timer => {}
+            Waiting::Quiet => {}
             Waiting::Request(done) => done(outcome(None)),
             Waiting::Delete(level, done) => done(outcome(Some(&*level))),
         }

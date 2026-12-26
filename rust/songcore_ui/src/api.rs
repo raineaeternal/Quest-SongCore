@@ -536,9 +536,6 @@ pub unsafe extern "C" fn songcore_library_by_path(
 
 // Refreshing
 
-/// `songcore_scope`.
-const SCOPE_CHANGED: i32 = 1;
-
 /// `songcore_done`, which may be null. Gets a `songcore_result`.
 type Done = Option<extern "C" fn(*mut c_void, i32)>;
 
@@ -553,9 +550,8 @@ fn on_done(done: Done, user: *mut c_void) -> OnDone {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn songcore_refresh(scope: i32, done: Done, user: *mut c_void) {
-    let scope = if scope == SCOPE_CHANGED { Scope::Changed } else { Scope::New };
-    SongLoader::refresh_current(scope, on_done(done, user));
+pub extern "C" fn songcore_refresh(done: Done, user: *mut c_void) {
+    SongLoader::refresh_current(Scope::New, on_done(done, user));
 }
 
 /// # Safety

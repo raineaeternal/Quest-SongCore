@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use beatmap_models::v2;
+use song_load_rs::cache::Stamps;
 use song_load_rs::{
     Level, LevelDetails, Library, RefreshQueue, Requested, Scope, hash_from_level_id,
 };
@@ -19,7 +20,7 @@ fn level(id: &str, path: &str, wip: bool) -> Level {
         info: v2::Info::default().into(),
         details: LevelDetails::default(),
         info_text: String::new(),
-        stamps: Vec::new(),
+        stamps: Stamps::Files(Default::default()),
     }
 }
 
@@ -86,6 +87,10 @@ fn folders(paths: &[&str]) -> Scope {
     Scope::Folders(paths.iter().map(Into::into).collect::<BTreeSet<_>>())
 }
 
+fn new_and(paths: &[&str]) -> Scope {
+    Scope::NewAnd(paths.iter().map(Into::into).collect())
+}
+
 #[test]
 fn refreshes_requested_meanwhile_are_merged() {
     let mut queue = RefreshQueue::default();
@@ -101,10 +106,14 @@ fn refreshes_requested_meanwhile_are_merged() {
     // Only this covers both.
     assert_eq!(queue.request(Scope::New, 6), Requested::Queued);
     assert_eq!(queue.request(folders(&["/a"]), 7), Requested::Queued);
-    assert_eq!(queue.finish(), (vec![4, 5], Some(Scope::Changed)));
-    assert_eq!(queue.finish(), (vec![6, 7], None));
+    assert_eq!(queue.finish(), (vec![4, 5], Some(new_and(&["/a"]))));
+    assert_eq!(queue.request(folders(&["/b"]), 8), Requested::Queued);
+    assert_eq!(queue.request(Scope::New, 9), Requested::Queued);
+    assert_eq!(queue.request(folders(&["/c"]), 10), Requested::Queued);
+    assert_eq!(queue.finish(), (vec![6, 7], Some(new_and(&["/b", "/c"]))));
+    assert_eq!(queue.finish(), (vec![8, 9, 10], None));
     assert_eq!(queue.running(), None);
-    assert_eq!(queue.request(Scope::Changed, 8), Requested::Run(Scope::Changed));
+    assert_eq!(queue.request(Scope::New, 11), Requested::Run(Scope::New));
 }
 
 #[test]

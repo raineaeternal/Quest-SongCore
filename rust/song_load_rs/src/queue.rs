@@ -1,17 +1,18 @@
 //! Deciding when to refresh the levels, and which.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What a refresh covers. All of them forget the levels that are gone from what they
-/// scan, and check whether WIP levels changed.
+/// scan, and check whether the files of WIP levels changed. Those of other levels are only
+/// checked in the folders that somebody named, because looking them up is slow.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Every root. Does not check whether the other known levels changed. (Short)
+    /// Every root.
     New,
-    /// Every root, and whether each level changed. (Full)
-    Changed,
-    /// Only these folders, and whether each level in them changed. (Partial)
+    /// Every root, and whether each level in these folders changed.
+    NewAnd(BTreeSet<PathBuf>),
+    /// Only these folders, and whether each level in them changed.
     Folders(BTreeSet<PathBuf>),
 }
 
@@ -24,17 +25,33 @@ impl Scope {
                 folders.extend(more);
                 Scope::Folders(folders)
             }
-            // `New` would not check the folders.
-            _ => Scope::Changed,
+            (Scope::NewAnd(mut folders), Scope::NewAnd(more) | Scope::Folders(more))
+            | (Scope::Folders(mut folders), Scope::NewAnd(more)) => {
+                folders.extend(more);
+                Scope::NewAnd(folders)
+            }
+            (Scope::New, Scope::NewAnd(folders) | Scope::Folders(folders))
+            | (Scope::NewAnd(folders) | Scope::Folders(folders), Scope::New) => {
+                Scope::NewAnd(folders)
+            }
         }
     }
 
     /// The only folders to scan, or `None` for every root.
     pub fn folders(&self) -> Option<&BTreeSet<PathBuf>> {
         match self {
-            Scope::New => None,
-            Scope::Changed => None,
-            Scope::Folders(btree_set) => Some(btree_set),
+            Scope::New | Scope::NewAnd(_) => None,
+            Scope::Folders(folders) => Some(folders),
+        }
+    }
+
+    /// Whether to check the files of a level that is not WIP.
+    pub(crate) fn checks(&self, level: &Path) -> bool {
+        match self {
+            Scope::New => false,
+            Scope::NewAnd(folders) | Scope::Folders(folders) => {
+                level.ancestors().any(|folder| folders.contains(folder))
+            }
         }
     }
 }

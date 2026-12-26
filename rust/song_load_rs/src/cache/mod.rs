@@ -12,13 +12,13 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use stamp::{Stamp, Version};
+pub use stamp::{Stamps, Version};
 
 /// What is remembered about a level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CachedLevel {
-    /// Of what the rest came from. The entry only counts while they are the same.
-    pub stamps: Vec<Stamp>,
+    /// Of what the rest came from.
+    pub stamps: Stamps,
     pub hash: String,
     /// The song's length in seconds, 0 if its file does not say.
     pub length: f32,
@@ -34,10 +34,13 @@ pub struct Cache {
 
 impl Cache {
     /// `None` if the level is not known, or had other stamps.
-    pub fn get(&self, level: &str, stamps: &[Stamp]) -> Option<&CachedLevel> {
-        // The hash comes from a file, so do not trust its length.
-        let counts = |cached: &&CachedLevel| cached.stamps == stamps && cached.hash.len() == 40;
-        self.levels.get(level).filter(counts)
+    pub fn get(&self, level: &str, stamps: &Stamps) -> Option<&CachedLevel> {
+        self.get_unchecked(level).filter(|cached| cached.stamps == *stamps)
+    }
+
+    /// Whatever stamps the level has now, so it may be outdated. `None` if it is not known.
+    pub fn get_unchecked(&self, level: &str) -> Option<&CachedLevel> {
+        self.levels.get(level)
     }
 
     pub fn insert(&mut self, level: String, cached: CachedLevel) {

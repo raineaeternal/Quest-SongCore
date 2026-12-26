@@ -8,7 +8,9 @@ Compares how fast three versions of SongCore's Rust song loading refresh the lev
 | Raine | `e998c53` | `dev/rust-interop-fern-rebased`. The original, with a parallel search and one listing per level |
 | async | The working tree | `dev/rust-lapiz-async`. A rewrite on Tokio, which compares each file with what is known |
 
-Measured on 2026-12-25, after the [changes to async](#what-made-async-fast).
+Measured on 2026-12-25, after the [changes to async](#what-made-async-fast). Since then, async no longer
+looks up the files of cached levels that are not WIP, so its time for a later start is not up to date.
+The [file requests](#file-requests) are.
 
 ## Summary
 
@@ -62,7 +64,7 @@ computer.
 | Scenario | Original | Raine | Async |
 | --- | ---: | ---: | ---: |
 | First start | 10904 | 6204 | **5406** |
-| Later start | 6105 | 2105 | **1506** |
+| Later start | 6105 | 2105 | **706** |
 | Nothing new | 1704 | 404 | **306** |
 | One new level | 1796 | 462 | **357** |
 | One edited level | 6053 | 2046 | **1149** |
@@ -91,7 +93,7 @@ made a first start on FUSE 7 to 10% slower.
 | Scenario | Original | Raine | Async |
 | --- | --- | --- | --- |
 | Starts, nothing new, one new level | `full = false` | `Search::New` | `Scope::New` |
-| One edited level | `full = true` | `Search::All` | `Scope::Changed` |
+| One edited level | `full = true` | `Search::All` | `Scope::Folders` with the roots |
 | One folder | - | `Scope::only_folders` | `Scope::Folders` |
 
 For an edited level, the sync versions load every level again, with cached hashes. Async only compares the

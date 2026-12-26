@@ -6,17 +6,14 @@ use std::fs;
 
 use common::Setup;
 use song_load_rs::Scope;
-use song_load_rs::cache::{Cache, CachedLevel, Stamp, Version};
+use song_load_rs::cache::{Cache, CachedLevel, Stamps, Version};
 use tempfile::tempdir;
 
 /// Nothing here is a file: the cache only compares what a source says.
 fn level(size: u64, length: f32) -> CachedLevel {
-    let stamp = |name: &str, version| Stamp { name: name.into(), version };
+    let version = Version::File { size, modified: -7 };
     CachedLevel {
-        stamps: vec![
-            stamp("", Some(Version::File { size, modified: -7 })),
-            stamp("missing", None),
-        ],
+        stamps: Stamps::Files([("a".into(), version), ("b".into(), version)].into()),
         hash: "AB".repeat(20),
         length,
     }
@@ -36,14 +33,18 @@ fn compares_stamps_that_do_not_come_from_files() {
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
 
     let mut cache = Cache::load(&file);
+    let Stamps::Files(files) = &b.stamps else { unreachable!() };
     assert_eq!(cache.get("ftp://example.com/a", &a.stamps), Some(&a));
     assert_eq!(cache.get("memory:b", &b.stamps), Some(&b));
-    // Another version, one that appeared, a missing stamp, and another level.
+    // Another version, a file that appeared, one that is gone, a zip, and another level.
     assert_eq!(cache.get("memory:b", &a.stamps), None);
-    let mut appeared = b.stamps.clone();
-    appeared[1].version = appeared[0].version;
-    assert_eq!(cache.get("memory:b", &appeared), None);
-    assert_eq!(cache.get("memory:b", &b.stamps[..1]), None);
+    let mut appeared = files.clone();
+    appeared.insert("c".into(), files["a"]);
+    assert_eq!(cache.get("memory:b", &Stamps::Files(appeared)), None);
+    let mut fewer = files.clone();
+    fewer.remove("b");
+    assert_eq!(cache.get("memory:b", &Stamps::Files(fewer)), None);
+    assert_eq!(cache.get("memory:b", &Stamps::Zip(files["a"])), None);
     assert_eq!(cache.get("memory:c", &b.stamps), None);
 
     cache.retain(|level| level.starts_with("memory:"));
@@ -106,32 +107,32 @@ async fn replaces_a_file_it_cannot_use() {
 #[tokio::test]
 async fn counts_only_while_the_files_are_the_same() {
     let mut setup = Setup::new();
-    setup.add("songs/a");
+    setup.add("wip/a");
     setup.refresh(Scope::New).await;
     let file = setup.path("cache.json");
     let saved = fs::read_to_string(&file).unwrap().replace(r#""length":1.0"#, r#""length":4.0"#);
     fs::write(&file, &saved).unwrap();
     setup.restart();
     setup.refresh(Scope::New).await;
-    assert_eq!(setup.level("songs/a").duration, 4.0);
+    assert_eq!(setup.level("wip/a").duration, 4.0);
 
-    setup.touch("songs/a/cover");
+    setup.touch("wip/a/cover");
     setup.restart();
     setup.refresh(Scope::New).await;
-    assert_eq!(setup.level("songs/a").duration, 1.0);
+    assert_eq!(setup.level("wip/a").duration, 1.0);
 }
 
 #[tokio::test]
 async fn an_unknown_length_is_0_until_the_file_changes() {
     let mut setup = Setup::new();
-    setup.add("songs/a");
-    setup.write("songs/a/song", "not audio");
+    setup.add("wip/a");
+    setup.write("wip/a/song", "not audio");
     setup.refresh(Scope::New).await;
-    assert_eq!(setup.level("songs/a").duration, 0.0);
-    setup.write("songs/a/song", common::wav(2.0));
+    assert_eq!(setup.level("wip/a").duration, 0.0);
+    setup.write("wip/a/song", common::wav(2.0));
     setup.restart();
     setup.refresh(Scope::New).await;
-    assert_eq!(setup.level("songs/a").duration, 2.0);
+    assert_eq!(setup.level("wip/a").duration, 2.0);
 }
 
 #[tokio::test]

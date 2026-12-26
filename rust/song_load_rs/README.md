@@ -63,11 +63,14 @@ and does not affect the others.
 
 **Scopes.** A `Scope` says what to look at:
 
-| Scope | Scans | Checks known levels for changes |
+| Scope | Scans | Checks levels for changes |
 | --- | --- | --- |
 | `New` | Every root | Only WIP levels |
-| `Changed` | Every root | Yes |
+| `NewAnd` | Every root | WIP levels, and those in these folders |
 | `Folders` | Only these folders | Yes |
+
+A level that is not checked stays as it is, or loads with its cached hash and length after a restart.
+`Level::is_unchanged` tells whether its files are still the same, for example when it is opened.
 
 **Looking levels up.** A `Library` never changes, so everything you ask one library fits together. It
 has `all`, `by_path`, `by_id` and `by_hash`.
@@ -86,7 +89,8 @@ one: they become a single refresh after it.
 ## Reading one level
 
 A `BeatmapSource` reads files by the names in the level's `Info.dat`, from a folder or a zip.
-`Level::load` checks that all files exist, and works out the ID, the hash and the song's length.
+`Level::load` checks that all files exist, and works out the ID, the hash and the song's length. With
+`false` as the last argument, it takes these from the cache without looking at the files.
 
 ```rust,no_run
 use song_load_rs::cache::Cache;
@@ -101,7 +105,8 @@ fn main() -> anyhow::Result<()> {
     };
     let mut source = BeatmapSource::new(&found);
     // An empty cache, so the level is always hashed.
-    let (level, _) = Level::load(&mut source, &found, &Cache::default(), "Unpacked".as_ref())?;
+    let cache = Cache::default();
+    let (level, _) = Level::load(&mut source, &found, &cache, "Unpacked".as_ref(), true)?;
     println!("{} by {}, {} s", level.info.song_name, level.info.song_author, level.duration);
 
     for map in &level.info.difficulties {

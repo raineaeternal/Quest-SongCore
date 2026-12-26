@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -61,7 +62,9 @@ impl Loader for Async {
     }
 
     fn refresh_changed(&mut self) {
-        self.refresh(Scope::Changed, self.roots.clone());
+        // No scope checks every level, but naming the roots does.
+        let folders = self.roots.iter().map(|root| root.path.clone()).collect();
+        self.refresh(Scope::Folders(folders), self.roots.clone());
     }
 
     fn refresh_folder(&mut self, folder: &Path) -> bool {
@@ -70,8 +73,12 @@ impl Loader for Async {
     }
 
     fn forget(&mut self, level: &Path) {
-        let levels = self.library.all().iter().filter(|known| known.path != level);
-        self.library = Arc::new(Library::new(levels.cloned()));
+        // Really gone for one refresh, so that the cache forgets it too. It would count otherwise,
+        // whatever the files are.
+        let away = level.with_extension("away");
+        fs::rename(level, &away).expect("the level exists");
+        self.refresh_folder(level);
+        fs::rename(&away, level).expect("nothing took its place");
     }
 
     fn summary(&self) -> Summary {

@@ -8,7 +8,7 @@
 //!  ┌─────────┐  FoundLevel, on   ┌───┴───────────────────────────┐
 //!  │  scan   ├──────────────────>│ LevelJob                      │
 //!  └────┬────┘  the same thread  │                               │
-//!       │                        │ unchanged ────> keep          │
+//!       │                        │ same, unchecked > keep        │
 //!       │                        │ not current ──> create again  │
 //!       │                        │ new, changed ─> load, create  │
 //!       │                        └───────────────┬───────────────┘
@@ -23,7 +23,9 @@
 //!                                      and `None` if cancelled.
 //! ```
 //!
-//! "Not current" is what `is_current` says. Only one refresh runs at a time.
+//! "Not current" is what `is_current` says. Only WIP levels and those in the folders of the scope
+//! are checked for changes. The others stay, or load with what the cache has, whatever their files
+//! are now. Only one refresh runs at a time.
 //!
 //! Only [`LevelLoader::refresh`] and the scan are async: they decide what runs, and wait for it.
 //! A folder is one blocking job on one of Tokio's threads, from listing it to creating its level,
@@ -40,7 +42,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use crate::beatmap::BeatmapSource;
-use crate::cache::{Cache, CachedLevel, Stamp};
+use crate::cache::{Cache, CachedLevel, Stamps};
 use crate::level::Level;
 use crate::library::Library;
 use crate::progress::Progress;
@@ -118,11 +120,11 @@ impl LevelLoader {
         let load = {
             let (known, cache) = (known.clone(), cache.clone());
             let unpack_folder = self.unpack_folder.clone();
-            let check_all = *scope != Scope::New;
+            let scope = scope.clone();
             move |found: FoundLevel, source: BeatmapSource| {
                 let job = LevelJob {
                     known: known.loaded_from(&found.path).cloned(),
-                    check: found.wip || check_all,
+                    check: found.wip || scope.checks(&found.path),
                     found,
                     source,
                 };
@@ -156,10 +158,13 @@ impl LevelLoader {
             // handle level result
             if let Err(error) = &level {
                 // Only logged again if its files changed.
-                if state.failed.get(&path) != Some(&stamps) {
+                let is_logged = stamps.is_some() && state.failed.get(&path) == stamps.as_ref();
+                if !is_logged {
                     warn!("Cannot load {}: {error:#}", path.display());
                 }
-                state.failed.insert(path.clone(), stamps);
+                if let Some(stamps) = stamps {
+                    state.failed.insert(path.clone(), stamps);
+                }
             } else {
                 state.failed.remove(&path);
             }
@@ -189,7 +194,7 @@ struct State {
     cache: Option<Arc<Cache>>,
     /// The stamps of the levels that did not load. Each is logged once, until its files
     /// change, because WIP levels are refreshed over and over.
-    failed: HashMap<PathBuf, Vec<Stamp>>,
+    failed: HashMap<PathBuf, Stamps>,
 }
 
 /// One level to compare and maybe load.
@@ -197,7 +202,7 @@ struct LevelJob<T> {
     found: FoundLevel,
     source: BeatmapSource,
     known: Option<Arc<T>>,
-    /// Whether to look for changes in the known level.
+    /// Whether to look for changes in the level's files.
     check: bool,
 }
 
@@ -224,7 +229,7 @@ impl<T: AsRef<Level>> LevelJob<T> {
             Some(known) if is_current(&known) => return None,
             // Only what `create` made is outdated, so the files need not be read again.
             Some(known) => (Ok(T::as_ref(&known).clone()), None),
-            None => match Level::load(&mut source, &found, cache, unpack_folder) {
+            None => match Level::load(&mut source, &found, cache, unpack_folder, check) {
                 Ok((level, cached)) => (Ok(level), cached),
                 Err(error) => (Err(error), None),
             },
@@ -242,8 +247,8 @@ struct LevelDone<T> {
     level: Result<Arc<T>>,
     /// What to remember in the cache.
     cached: Option<CachedLevel>,
-    /// The stamps that were taken.
-    stamps: Vec<Stamp>,
+    /// The stamps that were taken. `None` for a zip that was gone before that.
+    stamps: Option<Stamps>,
 }
 
 /// The new library: the known levels without those that are gone or failed, and with those that

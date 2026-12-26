@@ -11,14 +11,6 @@ extern "C" {
 #endif
 
 typedef enum {
-    // Finds new levels, and forgets those that are gone. Other known levels are not
-    // checked for changes, except WIP ones.
-    SONGCORE_SCOPE_NEW = 0,
-    // Also loads known levels again if they changed. Slower.
-    SONGCORE_SCOPE_CHANGED = 1,
-} songcore_scope;
-
-typedef enum {
     SONGCORE_DONE = 0,
     SONGCORE_FAILED = 1,
     // The game ended first, for example in a soft restart.
@@ -36,7 +28,11 @@ typedef void (*songcore_done)(void* user, songcore_result result);
 //
 // You can refresh before the game starts, for example when your mod loads. `done` then runs
 // after the first refresh, which loads every level.
-void songcore_refresh(songcore_scope scope, songcore_done done, void* user);
+//
+// Finds new levels, and forgets those that are gone. Other known levels are not checked for
+// changes, except WIP ones. If you changed some, use songcore_refresh_folders. Otherwise
+// SongCore notices when the player opens them.
+void songcore_refresh(songcore_done done, void* user);
 // Checks only these folders, which are levels or have some in them, for new, changed
 // and missing levels. The fastest way if you know what you changed. They must be in the
 // level folders below.
@@ -48,8 +44,8 @@ void songcore_delete_level(songcore_level const* level, songcore_done done, void
 // you end it, also through a soft restart. These run on the main thread.
 // TODO: Decide whether to guarantee the main thread, see songs/events.rs.
 //
-// SongCore also refreshes the WIP levels by itself every few seconds. Of that you only
-// get library_changed, if anything changed.
+// SongCore also refreshes the WIP levels by itself every few seconds, and a level that the
+// player opens if its files changed. Of that you only get library_changed, if anything changed.
 uint64_t songcore_on_refresh_started(void (*callback)(void* user), void* user);
 bool songcore_off_refresh_started(uint64_t subscription);
 // After library_changed, if that runs too.

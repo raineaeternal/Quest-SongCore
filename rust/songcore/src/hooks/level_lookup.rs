@@ -138,8 +138,13 @@ fn load_level_data(
         }
     }
 
-    let level = custom_level(load_level_data.injected(), level_id);
-    let data = level.map(|level| level_data(&level)).unwrap_or_default();
+    let songs = SongLoader::of(load_level_data.injected());
+    let level = songs.as_ref().and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
+    let data = level.as_deref().map(level_data).unwrap_or_default();
+    // The game does not wait for this. If the level changed, the menu gets the new one.
+    if let (Some(songs), Some(level)) = (songs, level) {
+        songs.check_opened(level);
+    }
     if data.is_null() {
         return completed_task(not_found());
     }
