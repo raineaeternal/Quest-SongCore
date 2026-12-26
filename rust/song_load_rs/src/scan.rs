@@ -47,18 +47,23 @@ pub struct Scan {
     /// Folders that exist but could not be listed, so nobody knows what is in them.
     unreadable: Vec<(PathBuf, io::Error)>,
     /// What was scanned. `None` for every root.
-    folders: Option<BTreeSet<PathBuf>>,
+    found: Option<BTreeSet<PathBuf>>,
 }
 
 impl Scan {
     /// Whether the scan shows that there is no level at `path` any more.
     pub fn is_gone(&self, path: &Path) -> bool {
-        let scanned = self
-            .folders
-            .as_ref()
-            .is_none_or(|folders| folders.iter().any(|folder| path.starts_with(folder)));
-        let unknown = || self.unreadable.iter().any(|(folder, _)| path.starts_with(folder));
-        scanned && !self.levels.contains(path) && !unknown()
+        if self.levels.contains(path) {
+            return false;
+        }
+        // Looks up the folders that `path` is in, because a request can name many more.
+        if let Some(found) = &self.found
+            && !path.ancestors().any(|ancestor| found.contains(ancestor))
+        {
+            return false;
+        }
+        // Nobody knows what is in these.
+        !self.unreadable.iter().any(|(folder, _)| path.starts_with(folder))
     }
 
     /// Logs every folder without a level.
@@ -130,7 +135,7 @@ pub(crate) async fn scan<R: Send + 'static>(
     let mut next: Vec<_> = first.collect();
 
     let shared = Arc::new((roots.to_vec(), load));
-    let mut scan = Scan { folders, ..Scan::default() };
+    let mut scan = Scan { found: folders, ..Scan::default() };
     let mut loaded = Vec::new();
     // One depth after the other. Nearly every level is directly in a root.
     while !next.is_empty() {
