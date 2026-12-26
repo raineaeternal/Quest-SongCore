@@ -17,7 +17,8 @@ use songcore_core::{assets, bridge, hooks, logging, services};
 #[unsafe(no_mangle)]
 pub extern "C" fn setup(info: &mut CModInfo) {
     // build.rs sets these.
-    let (id, version) = (env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
+    let id = env!("SONGCORE_MOD_ID");
+    let version = env!("SONGCORE_VERSION");
     *info = ModInfo::new(id.to_owned(), version.to_owned(), 0).into_c();
     logging::init(id);
     LazyLock::force(&CONFIG);

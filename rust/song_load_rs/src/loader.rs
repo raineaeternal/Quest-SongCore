@@ -46,9 +46,9 @@ use crate::cache::{Cache, CachedLevel, Stamps};
 use crate::level::Level;
 use crate::library::Library;
 use crate::progress::Progress;
-use crate::queue::Scope;
 use crate::refresh::Refreshed;
 use crate::scan::{FoundLevel, Root, Scan, scan};
+use crate::scope::Scope;
 
 /// Loads levels, and remembers the hashes and lengths of their files.
 pub struct LevelLoader {
@@ -118,7 +118,8 @@ impl LevelLoader {
         // Scan, and compare and load each level as soon as it is found. `load` owns what it uses,
         // because it runs on other threads.
         let load = {
-            let (known, cache) = (known.clone(), cache.clone());
+            let known = known.clone();
+            let cache = cache.clone();
             let unpack_folder = self.unpack_folder.clone();
             let scope = scope.clone();
             move |found: FoundLevel, source: BeatmapSource| {

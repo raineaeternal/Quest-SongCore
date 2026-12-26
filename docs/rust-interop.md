@@ -67,7 +67,7 @@ hooks. Both sides assert its size; keep the fields the same.
 
 | Class | Container | State |
 | --- | --- | --- |
-| `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh queue and main-thread executor. |
+| `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh requests and main-thread executor. |
 | `ObstacleMergingOverride` | Menu | Whether the map that the game is preparing keeps its obstacles unmerged. `hooks/obstacle_merging.rs` sets and reads it. |
 | `OneSaberOverride`, `RotationSpawnLinesOverride` | GameCore | Plain fields, which `overrides.rs` fills in from the level being played. |
 
@@ -79,7 +79,7 @@ and `EARLY` next to it, the mods that asked for a refresh before there was a loa
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
-- After storing a reference in a field of a game object, call `write_barrier` on that field.
+- Store a reference in a field of a game object with `set_field!`, which calls `write_barrier` on it.
 - `custom_types::Register::AutoRegister` and `BSML::Init` run in `sc_install`, from
   `rust/songcore_ui/src/startup.rs`. The C++ hooks install there too, so BSML is up when
   they run.

@@ -25,7 +25,8 @@ where
     let threads = threads.min(items.len());
     let shared = Arc::new((Mutex::new(items.into_iter()), run));
     let workers = iter::repeat_with(|| {
-        let (shared, cancelled) = (shared.clone(), cancelled.clone());
+        let shared = shared.clone();
+        let cancelled = cancelled.clone();
         spawn_blocking(move || {
             let (items, run) = &*shared;
             let next = || items.lock().expect("the queue lock is never poisoned").next();
@@ -58,7 +59,8 @@ mod tests {
     async fn starts_no_more_when_cancelled() {
         let token = CancellationToken::new();
         let started = Arc::new(AtomicUsize::new(0));
-        let (cancel, count) = (token.clone(), started.clone());
+        let cancel = token.clone();
+        let count = started.clone();
         let done = run_all((0..100).collect(), 1, &token, move |item: i32| {
             if count.fetch_add(1, SeqCst) == 4 {
                 cancel.cancel();

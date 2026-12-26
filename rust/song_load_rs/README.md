@@ -83,8 +83,8 @@ for a level, it is made again without reading its files.
 down, as folders without a level only drop out when they are listed.
 `LevelLoader::cancel` stops this refresh and all later ones, and `refresh` then returns `None`.
 
-**Several requests.** `RefreshQueue` decides what to run when refreshes are requested during another
-one: they become a single refresh after it.
+**Several requests.** Run one refresh at a time, as each needs the library of the one before. If more are
+requested meanwhile, `Scope::and` merges them into a single one.
 
 ## Reading one level
 
@@ -127,7 +127,6 @@ The scan of `LevelLoader` does not find zips yet, because the game cannot read t
 | --- | --- |
 | `LevelLoader`, `Root`, `Scope`, `Refreshed` | Loading a library, and what changed |
 | `Library` | The loaded levels |
-| `RefreshQueue`, `Requested` | Which refresh runs next |
 | `Level` | All that a level's files say |
 | `LevelDetails`, `CharacteristicDetails` | The custom data in its `Info.dat` that SongCore reads |
 | `BeatmapSource`, `BeatmapFile`, `FoundLevel` | The files of one level |

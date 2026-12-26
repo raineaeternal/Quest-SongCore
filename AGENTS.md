@@ -183,10 +183,14 @@ transmute or do pointer arithmetic, look for the binding first.
   usually a missing feature.
 - A reference that may be null is a `Gc<T>`. One that is never null is a `NonNullGc<T>`.
 - **Never write `Option<NonNullGc<T>>`. Use `Gc<T>`**, also for what a function returns. Return
-  `Gc::null()` for nothing. Use `as_ref`, `as_mut` or `as_nonnull` where you need the object.
+  `Gc::null()` for nothing.
+- Check for null once, with `as_nonnull` where a value comes from the game or a mod, and pass the
+  `NonNullGc` on. If a `Gc` cannot be null there, such as a string that we made, use it directly
+  without `as_ref`. Using a null `Gc` directly panics, which aborts the game.
 - The garbage collector does not see Rust's heap. Keep an object there, or across an `.await`,
-  only in a `SafePtr`.
-- After you store a reference in a field of a game object, call `write_barrier` on that field.
+  only in a `SafePtr`. A local variable does not need one, because the collector sees the stack.
+- Store a reference in a field of a game object with `set_field!(object.field = value)`. It calls
+  `write_barrier`, without which the garbage collector may free what you stored.
 - In functions that return `anyhow::Result`, end every IL2CPP call with `.exception_text()?`.
   A plain `?` also compiles, but keeps the exception where the collector may free it. Write one
   call per line, without null checks between the links:

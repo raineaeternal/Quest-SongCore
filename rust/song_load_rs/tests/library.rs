@@ -1,4 +1,4 @@
-//! Looking levels up, and queueing refreshes.
+//! Looking levels up, and merging scopes.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -6,9 +6,7 @@ use std::sync::Arc;
 
 use beatmap_models::v2;
 use song_load_rs::cache::Stamps;
-use song_load_rs::{
-    Level, LevelDetails, Library, RefreshQueue, Requested, Scope, hash_from_level_id,
-};
+use song_load_rs::{Level, LevelDetails, Library, Scope, hash_from_level_id};
 
 fn level(id: &str, path: &str, wip: bool) -> Level {
     Level {
@@ -92,37 +90,18 @@ fn new_and(paths: &[&str]) -> Scope {
 }
 
 #[test]
-fn refreshes_requested_meanwhile_are_merged() {
-    let mut queue = RefreshQueue::default();
-    assert_eq!(queue.request(Scope::New, 1), Requested::Run(Scope::New));
-    assert_eq!(queue.request(folders(&["/a"]), 2), Requested::Queued);
-    assert_eq!(queue.request(folders(&["/b"]), 3), Requested::Queued);
-    assert_eq!(queue.finish(), (vec![1], Some(folders(&["/a", "/b"]))));
-    // That one is now running.
-    assert_eq!(queue.running(), Some(&[2, 3][..]));
-    assert_eq!(queue.request(Scope::New, 4), Requested::Queued);
-    assert_eq!(queue.request(Scope::New, 5), Requested::Queued);
-    assert_eq!(queue.finish(), (vec![2, 3], Some(Scope::New)));
-    // Only this covers both.
-    assert_eq!(queue.request(Scope::New, 6), Requested::Queued);
-    assert_eq!(queue.request(folders(&["/a"]), 7), Requested::Queued);
-    assert_eq!(queue.finish(), (vec![4, 5], Some(new_and(&["/a"]))));
-    assert_eq!(queue.request(folders(&["/b"]), 8), Requested::Queued);
-    assert_eq!(queue.request(Scope::New, 9), Requested::Queued);
-    assert_eq!(queue.request(folders(&["/c"]), 10), Requested::Queued);
-    assert_eq!(queue.finish(), (vec![6, 7], Some(new_and(&["/b", "/c"]))));
-    assert_eq!(queue.finish(), (vec![8, 9, 10], None));
-    assert_eq!(queue.running(), None);
-    assert_eq!(queue.request(Scope::New, 11), Requested::Run(Scope::New));
-}
-
-#[test]
-fn cancelling_returns_everyone_who_waits() {
-    let mut queue = RefreshQueue::default();
-    queue.request(Scope::New, 1);
-    queue.request(Scope::New, 2);
-    assert_eq!(queue.cancel(), [1, 2]);
-    assert_eq!(queue.finish(), (vec![], None));
-    assert_eq!(queue.request(Scope::New, 3), Requested::Cancelled(3));
-    assert_eq!(queue.running(), None);
+fn a_merged_scope_covers_both() {
+    let cases = [
+        (Scope::New, Scope::New, Scope::New),
+        (folders(&["/a"]), folders(&["/b"]), folders(&["/a", "/b"])),
+        // Only `NewAnd` covers both.
+        (Scope::New, folders(&["/a"]), new_and(&["/a"])),
+        (Scope::New, new_and(&["/a"]), new_and(&["/a"])),
+        (new_and(&["/a"]), folders(&["/b"]), new_and(&["/a", "/b"])),
+        (new_and(&["/a"]), new_and(&["/b"]), new_and(&["/a", "/b"])),
+    ];
+    for (one, other, both) in cases {
+        assert_eq!(one.clone().and(other.clone()), both);
+        assert_eq!(other.and(one), both);
+    }
 }

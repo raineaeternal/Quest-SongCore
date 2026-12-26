@@ -134,6 +134,20 @@ async fn compares_the_disk_with_the_library() {
 }
 
 #[tokio::test]
+async fn a_refresh_without_folders_changes_nothing() {
+    let mut setup = Setup::new();
+    setup.add("songs/gone");
+    setup.add("wip/edited");
+    setup.refresh(Scope::New).await;
+    setup.delete("songs/gone");
+    setup.write("wip/edited/map", "edited");
+    setup.add("songs/added");
+    let refreshed = setup.refresh(setup.folders(&[])).await;
+    assert!(refreshed.is_unchanged());
+    assert_eq!(refreshed.library.all().len(), 2);
+}
+
+#[tokio::test]
 async fn refreshes_only_the_given_folders() {
     let mut setup = Setup::new();
     for name in ["songs/pack/a", "songs/pack/b", "songs/c"] {

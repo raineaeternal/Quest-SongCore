@@ -2,7 +2,7 @@
 //! `README.md` has an overview with examples.
 //!
 //! - [`LevelLoader`] compares the disk with a [`Library`], and makes a new one with the
-//!   [`Level`]s that changed. [`RefreshQueue`] decides when it runs.
+//!   [`Level`]s that changed. A [`Scope`] says where it looks.
 //! - [`BeatmapSource`] reads the files of one level, and [`Level::load`] all that they say.
 //!
 //! Hashes and lengths must stay bit for bit what they are, quirks included: level IDs
@@ -21,9 +21,9 @@ mod loader;
 mod open_folder;
 mod parallel;
 mod progress;
-mod queue;
 mod refresh;
 mod scan;
+mod scope;
 pub mod text;
 
 pub use beatmap::{BeatmapFile, BeatmapSource, delete_level};
@@ -32,9 +32,9 @@ pub use details::{CharacteristicDetails, LevelDetails};
 pub use level::Level;
 pub use library::{Library, hash_from_level_id};
 pub use loader::LevelLoader;
-pub use queue::{RefreshQueue, Requested, Scope};
 pub use refresh::Refreshed;
 pub use scan::{FoundLevel, Root};
+pub use scope::Scope;
 
 /// Compiles the examples in the README.
 #[cfg(doctest)]

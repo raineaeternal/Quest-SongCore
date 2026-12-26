@@ -5,6 +5,19 @@
 //! The modules are `pub` for that crate: it owns the C ABI, the C++ bridge
 //! names and the startup, while this one owns the state and the game.
 
+/// Stores a reference in a field of a game object, and tells the garbage collector. Otherwise it
+/// could free what was stored, if nothing else refers to it.
+///
+/// ```ignore
+/// set_field!(pack._beatmapLevels = levels.as_gc());
+/// ```
+macro_rules! set_field {
+    ($object:ident $(.$field:ident)+ = $value:expr) => {{
+        $object$(.$field)+ = $value;
+        ::quest_hook::libil2cpp::write_barrier(&mut $object$(.$field)+);
+    }};
+}
+
 pub mod assets;
 pub mod bridge;
 pub mod characteristics;

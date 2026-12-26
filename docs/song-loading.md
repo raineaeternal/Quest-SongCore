@@ -65,14 +65,14 @@ levels are found or read.
 | `cache` | `song_load_rs` | Keeps stamps, hashes and lengths, and saves them. |
 | `level` | `song_load_rs` | Reads, checks, hashes and times one level. |
 | `library` | `song_load_rs` | The immutable library and its lookups. |
-| `queue` | `song_load_rs` | The scopes, and which refresh runs next. |
 | `loader` | `song_load_rs` | `LevelLoader`: scans, compares and loads in parallel. |
 | `open_folder` | `song_load_rs` | Lists a folder, and finds files in it while it is open. |
 | `parallel` | `song_load_rs` | `run_all`, which runs the jobs on the threads. |
 | `progress` | `song_load_rs` | How many levels are done. |
 | `refresh` | `song_load_rs` | `Refreshed`: a new library and what changed. |
+| `scope` | `song_load_rs` | `Scope`: what a refresh covers, and merging two. |
 | `LevelFactory` | `songcore` | Creates the game's objects. |
-| `Packs` | `songcore` | Prepares and publishes the level packs. |
+| `Packs` | `songcore` | Prepares the level packs and gives them to the game. |
 | `Events` | `songcore` | Tells the menu and mods. |
 | `SongLoader` | `songcore` | Owns all of this for one run of the game, runs the refreshes and commits them. |
 | `RuntimeSongLoader` | C++ | The Zenject service that owns the `SongLoader`. |
@@ -189,9 +189,14 @@ anything, so no scope does it. `NewAnd` is only what `New` and `Folders` become 
 | [Opening a level](#opened-levels) whose files changed | `Folders`, with that level |
 | Deleting | `Folders`, with the deleted level |
 | The [WIP timer](#wip-levels) | `Folders`, with the WIP roots |
+| A mod that registers or removes a [pack](#giving-levels-to-the-game) | `Folders`, without any |
 
-One refresh runs at a time. Requests that arrive meanwhile become one refresh after it, which covers
-all of them. Each caller is told when the refresh that covers it has ended.
+One refresh runs at a time, because each starts from the library of the one before. `request` sends the
+scope through a Tokio channel to `run_refreshes`, a task that runs as long as the game. When a refresh is
+done, the task takes everything that arrived meanwhile and merges it into one refresh.
+
+Each caller is told when the refresh that covers it has ended. Those who wait are in a list next to the
+channel and not in it, so that [cancelling](#cancelling) can tell them at once.
 
 ### WIP levels
 
@@ -227,7 +232,7 @@ A refresh runs in the background, and goes to the main thread twice, for one fra
 | Run the events before it | Main | `start_refresh` |
 | Delete, scan, compare, load, create, prepare the packs | Background | `find_changes` |
 | [Commit](#commit) | Main | `commit` |
-| Free the old library, and go on with the next refresh | Background | `refresh_once`, `run` |
+| Free the old library, and go on with the next refresh | Background | `refresh_once`, `run_refreshes` |
 
 The background work has two layers:
 
@@ -325,8 +330,8 @@ Everything slow is prepared before this, off the main thread: the new library, t
 packs, the [repositories](#giving-levels-to-the-game), and what was added and removed. Then, in one frame
 on the main thread:
 
-1. Replace the library, and put the lists in the packs.
-2. Publish the packs, with those that mods registered.
+1. Replace the library.
+2. Put the new contents in the packs and the repositories.
 3. Run `library_changed`.
 4. Run `refresh_ended`, and tell the callers.
 
@@ -337,7 +342,7 @@ library is dropped in the background, because freeing thousands of levels takes 
 
 A soft restart cancels the refresh. No more levels start loading, those that are loading finish and are
 dropped, and nothing is committed. What was hashed is still saved in the cache. `Dispose` tells every
-caller that it was cancelled, so nobody waits forever.
+caller that it was cancelled, so nobody waits forever. It also closes the channel, which ends the task.
 
 ## Deleting
 
@@ -397,15 +402,15 @@ finds them in two repositories: ours has these and the packs that mods registere
 own packs and all of ours. Filling them takes an insert or two for each level, so a refresh does that in
 the background:
 
-1. In the background, list the packs of the game and of mods. The game's are those in its repository that
-   are not in ours.
-2. Also there, make two new repositories from these and our two packs with their new levels.
-3. In the commit, put the contents of the new ones in the old ones. The objects stay the same, so whoever
-   has one sees the new packs, and the menu never reads one that is being filled.
+1. In the background, `Packs::prepare` sorts the levels of our two packs and makes two new repositories.
+   The game's own packs are those in its repository that are not in ours.
+2. In the commit, `Packs::show` puts the contents of the new ones in the old ones. This only replaces
+   references, so it is fast. The objects stay the same, so whoever has one sees the new packs, and the
+   menu never reads one that is being filled.
 
-If the game's repository got other packs between 1 and 3, the commit makes the new ones again. When a mod
-registers or removes a pack, all of this runs on the main thread, in the next frame. `library_changed` then runs
-with nothing added or removed.
+When a mod registers or removes a pack, `update_packs` requests a refresh that covers no folder, and so only
+does the above. `library_changed` then runs with nothing added or removed. The same happens if the game
+loaded its packs again between 1 and 2.
 
 These hooks answer the game from the library. They get the loader by injection:
 
@@ -460,7 +465,7 @@ kept in a static, and the first refresh calls it. If the loader cannot be made, 
 - Each row of the compare table, for each scope.
 - Adding, changing, removing and breaking levels gives the same library as loading from nothing, with
   1 thread and with many.
-- Cancelling, and the queue.
+- Cancelling, and merging scopes.
 - The cache: a damaged file, another format, a failed save, and stamps that do not come from files.
 - Level hashes.
 

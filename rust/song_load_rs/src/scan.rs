@@ -140,7 +140,8 @@ pub(crate) async fn scan<R: Send + 'static>(
     // One depth after the other. Nearly every level is directly in a root.
     while !next.is_empty() {
         progress.expect(next.iter().filter(|folder| folder.is_expected(roots)).count());
-        let (shared, progress) = (shared.clone(), progress.clone());
+        let shared = shared.clone();
+        let progress = progress.clone();
         let visits = run_all(mem::take(&mut next), threads, cancelled, move |folder| {
             let (roots, load) = &*shared;
             let visited = visit(roots, &folder, load);

@@ -51,14 +51,17 @@ fn movement_manual_update(this: &mut VariableMovementDataProvider, song_time: f3
     this._halfJumpDistance = this._jumpDistance * 0.5;
 
     // Notes move in from far away, and then jump past the player.
-    let (center, forward) = (&this._centerPosition, &this._forwardVector);
+    let center = &this._centerPosition;
+    let forward = &this._forwardVector;
     let along = |distance: f32| Vector3 {
         x: center.x + forward.x * distance,
         y: center.y + forward.y * distance,
         z: center.z + forward.z * distance,
     };
     let half = this._halfJumpDistance;
-    let (start, end, jump_end) = (along(100.0 + half), along(half), along(-half));
+    let start = along(100.0 + half);
+    let end = along(half);
+    let jump_end = along(-half);
     this._moveStartPosition = start;
     this._moveEndPosition = end;
     this._jumpEndPosition = jump_end;

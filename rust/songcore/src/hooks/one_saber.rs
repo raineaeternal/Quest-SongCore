@@ -5,7 +5,6 @@ use bs_cordl::GlobalNamespace::{SaberManager, SaberManager_InitData};
 use lapiz_rs::affinity_hook;
 use lapiz_rs::zenject::DiContainer;
 use log::error;
-use quest_hook::libil2cpp::write_barrier;
 
 use crate::overrides::OneSaberOverride;
 
@@ -23,8 +22,7 @@ fn saber_manager_start(this: &mut SaberManager) {
         let saber_type = current.oneSaberType;
         match SaberManager_InitData::New(one_saber, saber_type) {
             Ok(data) => {
-                this._initData = data;
-                write_barrier(&mut this._initData);
+                set_field!(this._initData = data);
             }
             Err(error) => error!("SaberManager.InitData failed: {error:?}"),
         }

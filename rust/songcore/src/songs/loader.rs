@@ -15,12 +15,13 @@ use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
 use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
-use song_load_rs::{LevelLoader, Library, RefreshQueue, Scope};
+use song_load_rs::{LevelLoader, Library, Scope};
+use tokio::sync::mpsc::unbounded_channel;
 
 use super::events::{Events, Outcome};
 use super::level::{CustomLevel, LevelFactory};
 use super::packs::Packs;
-use super::refresh::{OnDone, Waiting};
+use super::refresh::{OnDone, Requests};
 use crate::characteristics::Characteristics;
 use crate::config::CONFIG;
 use crate::runtime::{Runtime, assert_main_thread};
@@ -61,14 +62,19 @@ const _: () = assert!(size_of::<RuntimeSongLoader>() == 24);
 /// Finds, loads, keeps and deletes the levels of one run of the game. A soft
 /// restart makes a new one.
 pub struct SongLoader {
-    /// `None` until the first refresh is done. Each one that finds changes replaces it.
+    /// Every custom level that is loaded, normal and WIP, with lookups by path, ID and hash. Get it
+    /// with [`Self::library`].
+    ///
+    /// A library is immutable. A refresh that finds changes makes a new one, and replaces this. So
+    /// whoever still has the old one can go on using it, and the lock is only held to clone or
+    /// replace the `Arc`. `None` until the first refresh is done.
     library: RwLock<Option<Arc<Library<CustomLevel>>>>,
     pub(super) loader: LevelLoader,
-    pub(super) queue: Mutex<RefreshQueue<Waiting>>,
+    pub(super) requests: Mutex<Requests>,
     pub events: Events,
 
     pub packs: Packs,
-    /// Whether to publish the packs in the next frame, because those of mods changed.
+    /// Whether the next refresh has to show the packs even if no level changed.
     pub(super) packs_changed: AtomicBool,
 
     pub characteristics: Arc<Characteristics>,
@@ -107,7 +113,7 @@ impl SongLoader {
         Ok(Arc::new(SongLoader {
             library: RwLock::default(),
             loader: LevelLoader::new(CACHE_FILE.into(), unpack_folder, THREADS),
-            queue: Mutex::default(),
+            requests: Mutex::default(),
             events: Events::new(),
             packs: Packs::new().context("cannot make the level packs")?,
             packs_changed: AtomicBool::new(false),
@@ -143,6 +149,9 @@ impl SongLoader {
 
     /// Loads every level. Zenject's `Initialize`, on the main thread.
     pub fn start(self: &Arc<Self>) {
+        let (scopes, requested) = unbounded_channel();
+        self.requests().scopes = Some(scopes);
+        self.background.spawn(self.clone().run_refreshes(requested));
         *CURRENT.write().expect("the loader lock is never poisoned") = Arc::downgrade(self);
         self.refresh(Scope::New, Box::new(Self::end_early_requests));
         self.background.spawn(self.clone().refresh_wip_levels());

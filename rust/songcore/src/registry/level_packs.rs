@@ -43,9 +43,8 @@ impl LevelPackRegistry {
     }
 
     pub fn remove(&self, pack: NonNullGc<BeatmapLevelPack>) {
-        let pack = SafePtr::new(pack);
         let mut packs = self.packs();
-        let Some(index) = packs.iter().position(|other| *other == pack) else {
+        let Some(index) = packs.iter().position(|other| other.as_weak() == pack) else {
             warn!("A level pack was removed that is not there");
             return;
         };
@@ -58,6 +57,6 @@ impl LevelPackRegistry {
 /// Without a loader, the first refresh shows them.
 fn update_shown() {
     if let Some(songs) = SongLoader::current() {
-        songs.update_mod_packs();
+        songs.update_packs();
     }
 }

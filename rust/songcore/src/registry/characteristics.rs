@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
     BeatmapCharacteristic, BeatmapCharacteristicExtensions, BeatmapCharacteristicSO,
 };
 use bs_cordl::UnityEngine::{HideFlags, ScriptableObject, Sprite, TextureWrapMode};
 use log::{error, warn};
-use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr, write_barrier};
+use quest_hook::libil2cpp::{Gc, Il2CppString, NonNullGc, SafePtr};
 
 use super::EventKind;
 use crate::event::Event;
@@ -88,23 +88,25 @@ impl CharacteristicInfo {
         {
             error!("Cannot clamp the icon of '{serialized_name}': {error:#}");
         }
-        let mut so = new_characteristic_so().unwrap_or_else(|error| {
+        let so = new_characteristic_so().inspect_err(|error| {
             error!("Cannot create the characteristic object of '{serialized_name}': {error:#}");
-            Gc::null()
         });
-        if let Some(characteristic) = so.as_mut() {
-            characteristic._icon = icon;
-            write_barrier(&mut characteristic._icon);
-            characteristic._descriptionLocalizationKey =
-                Il2CppString::new(description_localization_key);
-            write_barrier(&mut characteristic._descriptionLocalizationKey);
-            characteristic._serializedName = Il2CppString::new(serialized_name);
-            write_barrier(&mut characteristic._serializedName);
-            characteristic._characteristicNameLocalizationKey =
-                Il2CppString::new(name_localization_key);
-            write_barrier(&mut characteristic._characteristicNameLocalizationKey);
-            characteristic._compoundIdPartName = Il2CppString::new(compound_id_part_name);
-            write_barrier(&mut characteristic._compoundIdPartName);
+        let so = so.ok();
+        if let Some(so) = &so {
+            let mut characteristic = so.as_weak();
+            set_field!(characteristic._icon = icon);
+            set_field!(
+                characteristic._descriptionLocalizationKey =
+                    Il2CppString::new(description_localization_key)
+            );
+            set_field!(characteristic._serializedName = Il2CppString::new(serialized_name));
+            set_field!(
+                characteristic._characteristicNameLocalizationKey =
+                    Il2CppString::new(name_localization_key)
+            );
+            set_field!(
+                characteristic._compoundIdPartName = Il2CppString::new(compound_id_part_name)
+            );
             characteristic._requires360Movement = requires_360_movement;
             characteristic._containsRotationEvents = contains_rotation_events;
             characteristic._sortingOrder = sorting_order;
@@ -118,7 +120,7 @@ impl CharacteristicInfo {
             requires_360_movement,
             contains_rotation_events,
             icon: icon.as_nonnull().map(SafePtr::new),
-            characteristic_so: so.as_nonnull().map(SafePtr::new),
+            characteristic_so: so,
         }
     }
 
@@ -196,12 +198,11 @@ fn clamp_icon(mut icon: NonNullGc<Sprite>) -> Result<()> {
 }
 
 /// A `BeatmapCharacteristicSO` that a mod, not the content loader, owns.
-fn new_characteristic_so() -> Result<Gc<BeatmapCharacteristicSO>> {
-    let mut so =
+fn new_characteristic_so() -> Result<SafePtr<BeatmapCharacteristicSO>> {
+    let so =
         ScriptableObject::CreateInstance_1::<Gc<BeatmapCharacteristicSO>>().exception_text()?;
-    if let Some(so) = so.as_mut() {
-        // A new object has no other flags to keep.
-        so.set_hideFlags(HideFlags::DontUnloadUnusedAsset).exception_text()?;
-    }
-    Ok(so)
+    let mut so = so.as_nonnull().context("the object is null")?;
+    // A new object has no other flags to keep.
+    so.set_hideFlags(HideFlags::DontUnloadUnusedAsset).exception_text()?;
+    Ok(SafePtr::new(so))
 }
