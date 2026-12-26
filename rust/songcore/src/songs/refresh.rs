@@ -17,7 +17,6 @@ use super::events::Outcome;
 use super::packs::Contents;
 use super::{CustomLevel, SongLoader};
 use crate::config::CONFIG;
-use crate::runtime::assert_main_thread;
 use crate::utils::ExceptionText;
 
 /// Between two refreshes of the WIP levels.
@@ -130,15 +129,8 @@ impl SongLoader {
     async fn find_changes(self: &Arc<Self>, scope: &Scope) -> lapiz_rs::Result<Result<Found>> {
         let started = Instant::now();
         let songs = self.clone();
-        // What needs the main thread, in one go.
-        let (game, deleted) = self
-            .main
-            .run(async move {
-                let deleted = songs.start_refresh();
-                (songs.factory.read_game(&songs.characteristics), deleted)
-            })
-            .await?;
-        let game = match game {
+        let deleted = self.main.run(async move { songs.start_refresh() }).await?;
+        let game = match self.factory.read_game(&self.characteristics) {
             Ok(game) => Arc::new(game),
             Err(error) => return Ok(Err(error)),
         };
@@ -339,10 +331,8 @@ impl SongLoader {
         });
     }
 
-    /// Whether a level is being played. Main thread.
+    /// Whether a level is being played. Main thread, where the scenes change.
     fn is_playing(&self) -> Result<bool> {
-        // The `GameScenesManager` is a Unity object.
-        assert_main_thread();
         let mut scenes = self.scenes.as_ref().context("there is no GameScenesManager")?.as_weak();
         scenes.IsSceneInStack(Il2CppString::new("GameCore")).exception_text()
     }

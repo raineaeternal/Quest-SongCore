@@ -8,12 +8,11 @@ use quest_hook::libil2cpp::{Il2CppString, NonNullGc};
 use song_load_rs::info::{DifficultyInfo, Environments};
 
 use crate::characteristics::Characteristics;
-use crate::runtime::assert_main_thread;
 use crate::types::{Characteristic, CharacteristicDifficulty, Difficulty};
 use crate::utils::ExceptionText;
 
-/// What levels need to know from the game. Read once for each refresh on the main
-/// thread, because it is in Unity objects, and then used by all threads.
+/// What levels need to know from the game. Read once for each refresh, and then used by all
+/// threads.
 pub(super) struct Game {
     /// By serialized name: the game's value, and whether they rotate.
     characteristics: HashMap<String, (Characteristic, bool)>,
@@ -26,13 +25,11 @@ pub(super) struct Game {
 }
 
 impl Game {
-    /// Main thread.
+    /// Any thread. The environments are Unity objects, but this only reads their fields.
     pub(super) fn read(
         mut model: NonNullGc<EnvironmentsListModel>,
         characteristics: &Characteristics,
     ) -> Result<Self> {
-        // The environments are Unity objects.
-        assert_main_thread();
         let mut default = |of: EnvironmentType| {
             let info = model.GetFirstEnvironmentInfoWithType(of).exception_text()?;
             let name = info.as_ref().context("there is no default environment")?._serializedName;

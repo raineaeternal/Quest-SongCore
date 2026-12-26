@@ -160,7 +160,9 @@ self.main
 - Do not start threads yourself. A thread must be attached to IL2CPP before it uses the game,
   and lapiz's runtime does that.
 - Where code itself needs the main thread, or must not run on it, use `assert_main_thread` or
-  `assert_background_thread` from `runtime.rs`, with a line above that says why. Do not add them to
+  `assert_background_thread` from `runtime.rs`, with a line above that says why. Code needs the main
+  thread if it does not work on another, because it calls a Unity API, such as making a sprite. Reading
+  the fields of a Unity object or calling the game's plain C# methods does not. Do not add them to
   functions that only call such code. Debug builds check them. A release does not.
 - Never block the main thread on async work. That work may need the main thread, which would
   deadlock.

@@ -132,7 +132,6 @@ impl LevelFactory {
         })
     }
 
-    /// Main thread.
     pub(super) fn read_game(&self, characteristics: &Characteristics) -> Result<Game> {
         Game::read(self.environments.as_weak(), characteristics)
     }

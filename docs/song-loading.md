@@ -297,8 +297,9 @@ and knows nothing about the game.
 - **Plain C# objects can be made on any attached thread.** That is all a level needs: strings, arrays,
   dictionaries, `BeatmapBasicData`, `ColorScheme`, the preview data and the level itself. Each belongs
   to one thread until the commit.
-- **Unity objects are for the main thread**, such as sprites and `ScriptableObject`s. What levels need
-  from them is read once at the start of the refresh, into a `Game` that is shared read-only.
+- **Unity's APIs are for the main thread**, such as making a sprite. Reading the fields of a Unity object
+  is not. What levels need from the game's `ScriptableObject`s is read once at the start of the refresh, in
+  the background, into a `Game` that is shared read-only.
 - **Shared C# collections are not changed in parallel.** Only the commit changes the packs.
 
 `LevelFactory` skips a difficulty, with a warning, if its characteristic or name is unknown or if it is
