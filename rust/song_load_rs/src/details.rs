@@ -29,8 +29,9 @@ impl From<&v2::Info> for LevelDetails {
             details.label = set.custom_data.characteristic_label.clone();
             details.icon = set.custom_data.characteristic_icon_image_filename.clone();
             for map in &set.difficulty_beatmaps {
+                // Of duplicates, the game plays the first.
                 if let Some(difficulty) = map.difficulty {
-                    details.difficulties.insert(difficulty, map.custom_data.clone());
+                    details.difficulties.entry(difficulty).or_insert_with(|| map.custom_data.clone());
                 }
             }
         }
@@ -46,8 +47,9 @@ impl From<&v4::Info> for LevelDetails {
         let mut characteristics = HashMap::<_, CharacteristicDetails>::new();
         for map in &info.difficulty_beatmaps {
             let details = characteristics.entry(map.characteristic.clone()).or_default();
+            // Of duplicates, the game plays the first.
             if let Some(difficulty) = map.difficulty {
-                details.difficulties.insert(difficulty, map.custom_data.clone());
+                details.difficulties.entry(difficulty).or_insert_with(|| map.custom_data.clone());
             }
         }
         for data in &info.custom_data.characteristic_data {
@@ -83,6 +85,8 @@ mod tests {
                 difficulty_beatmaps: vec![
                     map(Difficulty::Expert, expert.clone()),
                     map(Difficulty::Easy, DifficultyCustomData::default()),
+                    // A duplicate, which does not count.
+                    map(Difficulty::Expert, DifficultyCustomData::default()),
                 ],
                 ..v2::DifficultyBeatmapSet::default()
             }],

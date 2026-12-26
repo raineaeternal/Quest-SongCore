@@ -73,15 +73,17 @@ impl BeatmapSource {
         }
     }
 
-    /// Whether the level still has these stamps, from an earlier [`Self::check`].
-    pub fn is_unchanged(&mut self, old: &Stamps) -> bool {
+    /// Whether the level still has these stamps, from an earlier [`Self::check`]. `names` are the
+    /// files it uses, also those that did not exist, because they may have been added.
+    pub fn is_unchanged(&mut self, names: &[&str], old: &Stamps) -> bool {
         match (self, old) {
             // Another Info.dat may have appeared, which counts instead.
             (BeatmapSource::Folder(folder), Stamps::Files(old)) => {
-                old.contains_key(&folder.info)
-                    && old
-                        .iter()
-                        .all(|(name, version)| folder.stamp(name) == Some(*version))
+                let info = folder.info.clone();
+                let mut is_same = |name: &str| {
+                    folder.stamp(name).is_ok_and(|stamp| stamp == old.get(name).copied())
+                };
+                old.contains_key(&info) && is_same(&info) && names.iter().all(|name| is_same(name))
             }
             (BeatmapSource::Zip(zip), Stamps::Zip(old)) => {
                 zip.stamp().is_ok_and(|stamp| stamp == *old)
@@ -91,13 +93,13 @@ impl BeatmapSource {
     }
 
     /// Takes the stamp of the Info.dat. For before [`Self::read_info`], if the stamps are needed.
+    /// If this fails, reading it does too.
     pub fn stamp_info(&mut self) {
         match self {
             BeatmapSource::Folder(folder) => {
                 let name = folder.info.clone();
-                folder.stamp(&name);
+                let _ = folder.stamp(&name);
             }
-            // If it is missing, reading it fails too.
             BeatmapSource::Zip(zip) => {
                 let _ = zip.stamp();
             }
@@ -122,33 +124,33 @@ impl BeatmapSource {
         Ok((name, contents))
     }
 
-    /// The stamps of a level that uses the files in `names`, and the first of those that
-    /// is missing.
-    pub fn check<'a>(&mut self, names: &[&'a str]) -> io::Result<(Stamps, Option<&'a str>)> {
+    /// The stamps of a level that uses the files in `names`, and which of those are missing.
+    pub fn check<'a>(&mut self, names: &[&'a str]) -> io::Result<(Stamps, Vec<&'a str>)> {
         match self {
             BeatmapSource::Folder(folder) => {
                 let mut stamps = BTreeMap::new();
-                let mut missing = None;
+                let mut missing = Vec::new();
                 for &name in names {
-                    match folder.stamp(name) {
+                    match folder.stamp(name)? {
                         Some(version) => {
                             stamps.insert(name.to_owned(), version);
                         }
-                        None => missing = missing.or(Some(name)),
+                        None => missing.push(name),
                     }
                 }
                 Ok((Stamps::Files(stamps), missing))
             }
             BeatmapSource::Zip(zip) => {
                 let stamp = zip.stamp()?;
-                let mut missing = None;
+                let mut missing = Vec::new();
                 if !names.is_empty() {
                     let archive = zip.archive()?;
-                    missing = names.iter().copied().find(|name| {
-                        name.is_empty()
-                            || name.ends_with('/')
-                            || archive.index_for_name(name).is_none()
-                    });
+                    for &name in names {
+                        let is_file = !name.is_empty() && !name.ends_with('/');
+                        if !is_file || archive.index_for_name(name).is_none() {
+                            missing.push(name);
+                        }
+                    }
                 }
                 Ok((Stamps::Zip(stamp), missing))
             }

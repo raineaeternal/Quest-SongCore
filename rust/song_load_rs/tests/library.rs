@@ -16,6 +16,7 @@ fn level(id: &str, path: &str, wip: bool) -> Level {
         wip,
         duration: 0.0,
         info: v2::Info::default().into(),
+        missing: Vec::new(),
         details: LevelDetails::default(),
         info_text: String::new(),
         stamps: Stamps::Files(Default::default()),

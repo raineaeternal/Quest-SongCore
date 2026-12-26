@@ -63,7 +63,7 @@ async fn hashes_and_times_like_pc() {
 async fn leaves_out_levels_that_are_broken() {
     let mut setup = Setup::new();
     setup.add("songs/good");
-    for name in ["song", "cover", "map", "Info.dat"] {
+    for name in ["song", "map", "Info.dat"] {
         setup.add(&format!("songs/no-{name}"));
         fs::remove_file(setup.path(&format!("songs/no-{name}/{name}"))).unwrap();
     }
@@ -77,6 +77,64 @@ async fn leaves_out_levels_that_are_broken() {
     setup.write("songs/not-utf-8/Info.dat", [INFO.as_bytes(), b"\xff"].concat());
     let refreshed = setup.refresh(Scope::New).await;
     assert_eq!(setup.names(&refreshed.added), ["songs/good"]);
+}
+
+/// As PC SongCore, which hashes the files that exist.
+#[tokio::test]
+async fn loads_what_it_can_of_a_level_with_missing_files() {
+    let mut setup = Setup::new();
+    let info = r#"{
+        "version": "4.0.1",
+        "audio": {"songFilename": "song", "audioDataFilename": "audio"},
+        "coverImageFilename": "cover",
+        "difficultyBeatmaps": [
+            {"beatmapDataFilename": "gone", "lightshowDataFilename": "lights"},
+            {"beatmapDataFilename": "map", "lightshowDataFilename": "gone"},
+            {"beatmapDataFilename": "", "lightshowDataFilename": "lights"}
+        ]
+    }"#;
+    setup.write("wip/a/Info.dat", info);
+    for name in ["map", "lights"] {
+        setup.write(&format!("wip/a/{name}"), name);
+    }
+    setup.write("wip/a/song", wav(1.0));
+    setup.refresh(Scope::New).await;
+    let level = setup.level("wip/a");
+    assert_eq!(level.hash(), sha1(&format!("{info}lightsmaplights")));
+    assert_eq!(level.missing, ["cover", "audio", "gone"]);
+    assert_eq!(level.info.audio_data_file, None);
+    let [map] = &level.info.difficulties[..] else { panic!("only one has a beatmap") };
+    assert_eq!((&*map.beatmap, &*map.lightshow), ("map", ""));
+    assert!(level.is_unchanged());
+    assert!(setup.refresh(Scope::New).await.is_unchanged());
+
+    // Adding a missing file is a change.
+    setup.write("wip/a/cover", "");
+    assert!(!level.is_unchanged());
+    assert_eq!(setup.refresh(Scope::New).await.added.len(), 1);
+    assert_eq!(setup.level("wip/a").missing, ["audio", "gone"]);
+}
+
+/// Also when only the cache says which files there were.
+#[tokio::test]
+async fn a_cached_level_keeps_what_is_missing_after_a_restart() {
+    let mut setup = Setup::new();
+    setup.add("songs/a");
+    fs::remove_file(setup.path("songs/a/cover")).unwrap();
+    setup.refresh(Scope::New).await;
+    let old = setup.level("songs/a");
+    assert_eq!(old.missing, ["cover"]);
+    setup.restart();
+    setup.refresh(Scope::New).await;
+    assert_eq!(setup.level("songs/a"), old);
+
+    // An Info.dat that names another file since then still loads.
+    setup.write("songs/a/Info.dat", INFO.replace(r#""song""#, r#""song2""#));
+    setup.write("songs/a/song2", wav(2.0));
+    setup.restart();
+    setup.refresh(Scope::New).await;
+    assert_eq!(setup.level("songs/a").info.song_file, "song2");
+    assert!(!setup.level("songs/a").is_unchanged());
 }
 
 #[tokio::test]
@@ -273,7 +331,7 @@ async fn steps_give_the_same_as_loading_from_nothing() {
         setup.refresh(scope).await;
     }
     let stepwise = setup.contents();
-    assert_eq!(stepwise.len(), 40 - 4 - 4 + 4 - 4);
+    assert_eq!(stepwise.len(), 40 - 4 + 4 - 4);
 
     for threads in [1, 8] {
         setup.threads = threads;

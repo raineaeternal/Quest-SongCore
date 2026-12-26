@@ -89,7 +89,7 @@ requested meanwhile, `Scope::and` merges them into a single one.
 ## Reading one level
 
 A `BeatmapSource` reads files by the names in the level's `Info.dat`, from a folder or a zip.
-`Level::load` checks that all files exist, and works out the ID, the hash and the song's length. With
+`Level::load` finds out which files exist, and works out the ID, the hash and the song's length. With
 `false` as the last argument, it takes these from the cache without looking at the files.
 
 ```rust,no_run

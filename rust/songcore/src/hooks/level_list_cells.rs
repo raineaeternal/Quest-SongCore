@@ -46,7 +46,9 @@ fn set_data_from_level(
 }
 
 fn show_level(this: &mut LevelListTableCell, level: &BeatmapLevel, is_favorite: bool) -> Result<()> {
-    let bpm = Il2CppString::new((level.beatsPerMinute as i32).to_string());
+    // As C#'s `Math.Round`, which PC SongCore uses.
+    let bpm = level.beatsPerMinute.round_ties_even() as i32;
+    let bpm = Il2CppString::new(bpm.to_string());
     this._songBpmText.set_text(bpm).exception_text()?;
 
     this._songAuthorText.set_richText(true).exception_text()?;
@@ -69,14 +71,19 @@ fn show_level(this: &mut LevelListTableCell, level: &BeatmapLevel, is_favorite: 
     Ok(())
 }
 
-/// The song's author, then the lighters and mappers. `None` if it has neither of those.
+/// The song's author, then the lighters and mappers, each once. `None` if it has neither of those.
 fn authors_text(level: &BeatmapLevel) -> Option<String> {
     let mut names: Vec<String> = Vec::new();
     for list in [level.allLighters, level.allMappers] {
         let list = list.as_ref().map_or(&[][..], |list| list.as_slice());
-        names.extend(list.iter().filter_map(|name| Some(name.as_ref()?.to_string_lossy())));
+        for name in list.iter().filter_map(|name| name.as_ref()) {
+            // V4 maps have them for each difficulty.
+            let name = name.to_string_lossy();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
     }
-    names.dedup();
     if names.is_empty() {
         return None;
     }

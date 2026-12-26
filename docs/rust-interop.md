@@ -171,7 +171,7 @@ Known differences from the C++ in hashing and audio:
   44 bytes), Rust reads zeros.
 - A zero WAV block size is undefined behaviour in C++. Rust copies what AArch64 does.
 - If `is_regular_file` fails on an OS error such as denied permission, C++ throws.
-  Rust treats the file as missing.
+  In Rust, the level does not load until the next try.
 - Log messages are not all identical.
 - A song whose audio file does not give a length has length 0. The C++ used the time of the
   last note or event in a map, which is not the song's length.
@@ -181,18 +181,11 @@ Known differences from the C++ in hashing and audio:
 The level ID must match [PC SongCore](https://github.com/Kylemc1413/SongCore), so shared
 playlists and leaderboards find the same map.
 
-PC and Quest differ on incomplete V4 maps:
-
-| Case | PC | Quest |
-| --- | --- | --- |
-| Audio data file missing | Hashes the rest | No hash |
-| Beatmap missing, lightshow present | Hashes the lightshow | Skips the lightshow |
-
-The C++ `BasicVerifyMap` rejects both before hashing, so Quest never produces a differing
-ID. The level loader port must keep that check.
+A level only needs its song. PC skips other files that are missing and hashes the rest, also the
+lightshow of a missing beatmap, and so does Rust. The C++ rejected such levels.
 
 Windows also resolves filenames that Quest may not: different casing on a case-sensitive
-filesystem, or `\` as a separator. `BasicVerifyMap` treats those files as missing.
+filesystem, or `\` as a separator. Rust treats those files as missing.
 
 ## Differences from `dev/rust`
 

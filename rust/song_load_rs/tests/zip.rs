@@ -60,7 +60,10 @@ fn loads_like_its_folder() {
     zipped(&path, &files[..3]);
     assert!(!zip.is_unchanged());
     let error = load(&found(&path, None), temp.path()).unwrap_err();
-    assert_eq!(error.to_string(), "missing level file 'map'");
+    assert_eq!(error.to_string(), "no difficulties");
+    zipped(&path, &[files[0], files[2], files[3]]);
+    let error = load(&found(&path, None), temp.path()).unwrap_err();
+    assert_eq!(error.to_string(), "missing level file 'song'");
 }
 
 #[test]
@@ -71,7 +74,7 @@ fn compares_without_opening_the_zip() {
     fs::write(&path, "not a zip").unwrap();
     let (stamps, _) = source(&found(&path, None)).check(&[]).unwrap();
     let mut source = source(&found(&path, None));
-    assert!(source.is_unchanged(&stamps));
+    assert!(source.is_unchanged(&[], &stamps));
     // Taken once.
     fs::write(&path, "another size").unwrap();
     assert_eq!(source.check(&[]).unwrap().0, stamps);
@@ -88,7 +91,7 @@ fn finds_and_reads_files() {
     zip.open("Info.dat").unwrap().read_to_string(&mut contents).unwrap();
     assert_eq!(contents, "1");
     for name in ["", "folder", "folder/", "missing"] {
-        assert_eq!(zip.check(&["Info.dat", name]).unwrap().1, Some(name));
+        assert_eq!(zip.check(&["Info.dat", name]).unwrap().1, [name]);
     }
     assert!(zip.read("missing").is_err());
     fs::write(&path, "not a zip").unwrap();

@@ -222,7 +222,7 @@ impl<T: AsRef<Level>> LevelJob<T> {
         // Compare. Without `check`, a known level counts as unchanged.
         let unchanged = known.filter(|known| {
             let level = T::as_ref(known);
-            level.wip == found.wip && (!check || source.is_unchanged(&level.stamps))
+            level.wip == found.wip && (!check || level.is_unchanged_in(&mut source))
         });
 
         // Load, if the files changed. `cached` is `None` if the cache is right already.

@@ -83,10 +83,11 @@ impl Sha1Neon {
         let total_bits = self.total_bytes.wrapping_mul(8);
 
         // As in `update`, so there is room for the end mark.
-        assert!(self.buffer_len < 64);
-        self.buffer[self.buffer_len] = 0x80;
-        self.buffer[self.buffer_len + 1..].fill(0);
-        if self.buffer_len >= 56 {
+        let used = self.buffer_len;
+        assert!(used < 64);
+        self.buffer[used] = 0x80;
+        self.buffer[used + 1..].fill(0);
+        if used >= 56 {
             compress(&mut self.state, slice::from_ref(&self.buffer));
             self.buffer.fill(0);
         }

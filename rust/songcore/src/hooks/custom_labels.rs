@@ -170,7 +170,10 @@ fn set_difficulty_labels(
             return Ok(());
         };
         let label = match details.difficulty_label.as_deref() {
-            Some(label) if !label.is_empty() => Il2CppString::new(label),
+            Some(label) if !label.trim().is_empty() => {
+                // Zero-width spaces, so that it is not read as rich text.
+                Il2CppString::new(label.replace('<', "<\u{200B}").replace('>', "\u{200B}>"))
+            }
             _ => difficulty_name(difficulty)?,
         };
         labels.Add(label).exception_text()?;

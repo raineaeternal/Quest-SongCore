@@ -52,7 +52,7 @@ File requests decide how long loading takes, because `/sdcard` is a FUSE mount. 
 | Cached level after a restart, checked | 1 | *n* + 1 | 1 |
 | Level that is not cached | 1 | *n* + 1 | *n* + 1, each once |
 
-Only symlinks may cost more. No test checks these numbers, so keep them in mind when you change how
+Only symlinks and missing files may cost more. No test checks these numbers, so keep them in mind when you change how
 levels are found or read.
 
 ## Structure
@@ -136,8 +136,8 @@ pub enum Version {
 }
 ```
 
-- A level is unchanged if its source gives the same stamps again. A folder must also still use the
-  same name for its `Info.dat`.
+- A level is unchanged if its source gives the same stamps again, and none for the files that were
+  missing. A folder must also still use the same name for its `Info.dat`.
 - A file that does not exist has no entry.
 - Files that the `Info.dat` does not name do not matter.
 - A stamp is taken before the file is read. If the file changes meanwhile, the stamp does not match
@@ -292,12 +292,14 @@ Listing, comparing and loading a level are one job, so the source's stamps are u
 
 If a step fails, the level is logged and left out. A known level that no longer loads is forgotten.
 
-A cached level that is not [checked](#requests) skips step 3, and takes no stamps.
+A cached level that is not [checked](#requests) takes no stamps in step 3. It only looks up the files
+that the cache has no stamp for, which are those that were missing.
 
 1. Take the stamp of the `Info.dat` and read it, once. It must be UTF-8.
 2. Pick the format and parse it. See [below](#infodat). Fail if there are no difficulties.
-3. Take the stamps of the files that it names. Fail if one is missing: the song, the cover, the V4
-   audio data, a beatmap or a lightshow. An empty lightshow name means there is none.
+3. Take the stamps of the files that it names. Fail if the song is missing. Any other file may be, as in
+   PC SongCore: a difficulty without its beatmap is left out, and without its lightshow or the V4 audio
+   data, the level has none. Fail if no difficulty is left. `Level::missing` has the missing files.
 4. Get the hash and the length from the cache, if its entry counts. Otherwise hash the files, with the
    text that was already read, and read the length from the audio file.
 5. Unpack, if the source is a zip, because the game needs real files.
@@ -360,8 +362,8 @@ deleting failed.
 
 ### Info.dat
 
-The file is V4 if a `version` or `_version` of at least 4.0.0 is in its first 50 bytes, as in the
-game. Otherwise it is read as V2, which V3 maps also use.
+The file is V4 if its first `version` or `_version` is at least 4.0.0, wherever it is. PC SongCore and
+our hook of the game's `GetVersion` do the same. Otherwise it is read as V2, which V3 maps also use.
 
 - It must be a JSON object. A leading byte order mark is ignored, and the last of a repeated key
   counts.
@@ -374,7 +376,7 @@ game. Otherwise it is read as V2, which V3 maps also use.
   hex, and black if invalid. Before 4.0.1, both color overrides are on.
 - Loudness is -6 LUFS if the file does not say.
 - `LevelDetails` has every characteristic and every difficulty with a known name, also those
-  without custom data.
+  without custom data. Of duplicate difficulties, the first counts, which is also the one that is played.
 - The custom data types are those in `v4`. The V2 structs only have the other names, and serde
   fills in the `v4` types from them.
 
@@ -386,6 +388,8 @@ The hash is the uppercase SHA-1 of these files, one after the other:
 
 - **V2:** the `Info.dat`, then each beatmap in the order listed.
 - **V4:** the `Info.dat`, the audio data, then for each difficulty its beatmap and its lightshow.
+
+Files that do not exist are skipped. The lightshow counts even if its beatmap is missing.
 
 The ID is `custom_level_<hash>`, with ` WIP` after it for a WIP level. **Changing what is hashed
 changes the ID of every level it affects.**

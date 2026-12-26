@@ -17,7 +17,7 @@ use crate::info::{Info, is_v4};
 use crate::library::hash_from_level_id;
 use crate::scan::FoundLevel;
 
-/// What the files of a level say. All that its Info.dat names existed when it was hashed.
+/// What the files of a level say.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Level {
     /// The folder or zip it was loaded from.
@@ -28,7 +28,10 @@ pub struct Level {
     pub wip: bool,
     /// The song's length in seconds, 0 if unknown.
     pub duration: f32,
+    /// Without what needs a file in [`Self::missing`], except the cover.
     pub info: Info,
+    /// The files that the Info.dat names, but that do not exist.
+    pub missing: Vec<String>,
     /// The custom data in the Info.dat.
     pub details: LevelDetails,
     /// The whole Info.dat, for mods that read their own custom data.
@@ -49,7 +52,7 @@ impl Level {
     /// cache, or `None` if the cache has it. Blocks.
     ///
     /// With `check`, the cache only counts if the files are the same. Without, it always does, and
-    /// only the Info.dat is read. No other file of a cached level is looked up then.
+    /// only the Info.dat is read. Of a cached level, only files that were missing are looked up then.
     pub fn load(
         source: &mut BeatmapSource,
         found: &FoundLevel,
@@ -67,37 +70,61 @@ impl Level {
         }
         let (info_name, info_text) = source.read_info().context("cannot read info.dat")?;
         let info_text = String::from_utf8(info_text).context("info.dat is not UTF-8")?;
-        let (info, details) = parse(&info_text).context("invalid info.dat")?;
-        ensure!(!info.difficulties.is_empty(), "no difficulties");
+        let (mut info, details) = parse(&info_text).context("invalid info.dat")?;
 
-        let (known, new) = if let Some(cached) = unchecked {
-            (cached.clone(), None)
+        // Find out which files exist.
+        let mut names = info.files();
+        let (stamps, missing) = if let Some(cached) = unchecked {
+            // Those with a stamp did, so only look up the others.
+            if let Stamps::Files(files) = &cached.stamps {
+                names.retain(|&name| !files.contains_key(name));
+            }
+            let (_, missing) = source.check(&names)?;
+            (cached.stamps.clone(), missing)
         } else {
-            let mut names = info.files();
             names.insert(0, &info_name);
-            let (stamps, missing) = source.check(&names)?;
-            if let Some(name) = missing {
+            source.check(&names)?
+        };
+        // As in PC SongCore, a level needs no other file.
+        for name in [&*info_name, &*info.song_file] {
+            if name.is_empty() || missing.contains(&name) {
                 bail!("missing level file '{name}'");
             }
-            // Hashing and timing read whole files, so only do it if the stamps are not cached.
-            match path.and_then(|path| cache.get(path, &stamps)) {
-                Some(cached) => (cached.clone(), None),
-                None => {
-                    let hash = hash::hash(source, &info_text, &info.hashed_files())
-                        .context("cannot hash the level")?;
-                    let mut song = source.open(&info.song_file).context("cannot open the song")?;
-                    let length = audio::length(&mut *song);
-                    // NaN and infinity cannot be saved, and are of no use to the game.
-                    let length = length.filter(|length| length.is_finite()).unwrap_or_else(|| {
-                        let path = found.path.display();
-                        warn!("Cannot tell the length of the song in {path}, so it will be 0");
-                        0.0
-                    });
-                    let new = CachedLevel { stamps, hash, length };
-                    (new.clone(), Some(new))
-                }
-            }
+        }
+
+        // Hashing and timing read whole files, so only do it if the stamps are not cached.
+        let cached = unchecked.or_else(|| path.and_then(|path| cache.get(path, &stamps)));
+        let (known, new) = if let Some(cached) = cached {
+            (cached.clone(), None)
+        } else {
+            // PC SongCore skips the missing ones too.
+            let mut hashed = info.hashed_files();
+            hashed.retain(|name| !name.is_empty() && !missing.contains(name));
+            let hash =
+                hash::hash(source, &info_text, &hashed).context("cannot hash the level")?;
+            let mut song = source.open(&info.song_file).context("cannot open the song")?;
+            let length = audio::length(&mut *song);
+            // NaN and infinity cannot be saved, and are of no use to the game.
+            let length = length.filter(|length| length.is_finite()).unwrap_or_else(|| {
+                let path = found.path.display();
+                warn!("Cannot tell the length of the song in {path}, so it will be 0");
+                0.0
+            });
+            let new = CachedLevel { stamps, hash, length };
+            (new.clone(), Some(new))
         };
+
+        let missing: Vec<String> = missing.into_iter().map(str::to_owned).collect();
+        let all = info.difficulties.len();
+        info.remove_missing(&missing);
+        let left_out = all - info.difficulties.len();
+        if !missing.is_empty() || left_out > 0 {
+            warn!(
+                "Missing files in {}: {missing:?}. Left out {left_out} of {all} difficulties",
+                found.path.display(),
+            );
+        }
+        ensure!(!info.difficulties.is_empty(), "no difficulties");
 
         // TODO: Replace `FileSystemBeatmapLevelData` and `FileSystemPreviewMediaData`
         // with C++ custom types implementing `IBeatmapLevelData` and
@@ -112,6 +139,7 @@ impl Level {
             wip: found.wip,
             duration: known.length,
             info,
+            missing,
             details,
             info_text,
             stamps: known.stamps,
@@ -132,7 +160,14 @@ impl Level {
             }
         }
         let found = FoundLevel { path: self.path.clone(), wip: self.wip, info };
-        BeatmapSource::new(&found).is_unchanged(&self.stamps)
+        self.is_unchanged_in(&mut BeatmapSource::new(&found))
+    }
+
+    /// As [`Self::is_unchanged`], with a source that may have the stamps already.
+    pub(crate) fn is_unchanged_in(&self, source: &mut BeatmapSource) -> bool {
+        let mut names = self.info.files();
+        names.extend(self.missing.iter().map(String::as_str));
+        source.is_unchanged(&names, &self.stamps)
     }
 
     /// The SHA-1 of its files, as in the ID.

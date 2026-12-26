@@ -86,6 +86,10 @@ namespace SongCore::UI {
                     break;
                 }
             }
+            // A mapper can also mark a single difficulty as WIP.
+            for (auto& warning : eventArgs.details->warnings) {
+                if (std::string_view(warning) == "WIP") _levelIsWIP = true;
+            }
         }
 
         UpdatePlayButtonsState();

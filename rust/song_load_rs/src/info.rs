@@ -211,15 +211,27 @@ impl From<v4::Info> for Info {
 }
 
 impl Info {
-    /// The files that a level needs, each once. An empty name is a missing file.
+    /// The files that a level uses, each once.
     pub(crate) fn files(&self) -> Vec<&str> {
-        let mut files = vec![&*self.song_file, &*self.cover_file];
-        for file in self.hashed_files() {
-            if !files.contains(&file) {
+        let mut files = Vec::new();
+        for file in [&*self.song_file, &*self.cover_file].into_iter().chain(self.hashed_files()) {
+            if !file.is_empty() && !files.contains(&file) {
                 files.push(file);
             }
         }
         files
+    }
+
+    /// Leaves out what the game cannot load without the files in `missing`: whole difficulties
+    /// without a beatmap, and otherwise only the lightshow or the audio data.
+    pub(crate) fn remove_missing(&mut self, missing: &[String]) {
+        self.difficulties.retain(|map| !map.beatmap.is_empty() && !missing.contains(&map.beatmap));
+        for map in &mut self.difficulties {
+            if missing.contains(&map.lightshow) {
+                map.lightshow.clear();
+            }
+        }
+        self.audio_data_file.take_if(|file| missing.contains(file));
     }
 
     /// The files that are hashed after the Info.dat, in this order. A file can be
@@ -269,21 +281,32 @@ fn has_legacy_color_overrides(version: &str) -> bool {
 
 /// Whether an Info.dat is V4 or later. One without a readable version is not.
 ///
-/// Like the game, this looks only at the first 50 bytes and allows a single
-/// digit for the patch. Without a patch, `4.0` is older than `4.0.0`.
+/// As PC SongCore, and our hook of the game's `GetVersion`, this takes the first `version` or
+/// `_version`, wherever it is. Without a patch, `4.0` is older than `4.0.0`.
 pub(crate) fn is_v4(info: &str) -> bool {
-    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#""_?version"(?-u:\s)*:(?-u:\s)*"([0-9]+)\.([0-9]+)(?:\.([0-9]?))?""#)
-            .expect("the pattern is valid")
-    });
-    let Some(version) = VERSION.captures(&info[..info.floor_char_boundary(50)]) else {
+    let Some(version) = version_text(info) else {
         return false;
     };
-    // "4.0." matches, but its empty patch is not a number.
-    let numbers = version.iter().skip(1).flatten();
-    let numbers: Result<SmallVec<[i32; 4]>, _> =
-        numbers.map(|number| number.as_str().parse()).collect();
-    numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
+    // What C#'s `Version.TryParse` accepts.
+    let mut numbers = SmallVec::<[i32; 4]>::new();
+    for number in version.split('.') {
+        match number.trim().parse() {
+            Ok(number) if number >= 0 => numbers.push(number),
+            _ => return false,
+        }
+    }
+    matches!(numbers.len(), 2..=4) && numbers[..] >= [4, 0, 0][..]
+}
+
+/// The quoted text after the first `version` key.
+fn version_text(info: &str) -> Option<&str> {
+    let (_, rest) = info.split_once("version")?;
+    // The quote that ends the key.
+    let mut rest = rest.chars();
+    rest.next()?;
+    let (_, rest) = rest.as_str().split_once('"')?;
+    let (version, _) = rest.split_once('"')?;
+    Some(version)
 }
 
 #[cfg(test)]
@@ -357,6 +380,8 @@ mod tests {
             "\u{feff}{\n  \"version\" : \"4.0.1\",",
             r#"{"_version":"10.2.3"}"#,
             r#"{"version":"4.1"}"#,
+            r#"{"version":"4.0.10"}"#,
+            r#"{"song":{"title":"a very long title here, then"},"version":"4.0.0"}"#,
         ] {
             assert!(is_v4(info), "{info}");
         }
@@ -367,16 +392,16 @@ mod tests {
             r#"{"version":"3.9.9"}"#,
             r#"{"version":"4.0"}"#,
             r#"{"version":"4.0."}"#,
-            r#"{"version":"4.0.10"}"#,
             r#"{"version":"4"}"#,
             r#"{"version":4.0}"#,
             r#"{"version":"99999999999.0.0"}"#,
-            r#"{"song":{"title":"a very long title here, then"},"version":"4.0.0"}"#,
+            r#"{"version":"4.0.0.0.0"}"#,
+            r#"{"version":"4.0.-1"}"#,
+            // The first one counts, not one of an editor.
+            r#"{"_version":"2.1.0","_customData":{"version":"4.8.1"}}"#,
         ] {
             assert!(!is_v4(info), "{info}");
         }
-        // Cutting at 50 bytes must not split a character.
-        assert!(!is_v4(&"é".repeat(40).replacen('é', "x", 1)));
     }
 
     #[test]
