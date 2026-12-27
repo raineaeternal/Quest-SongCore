@@ -69,14 +69,13 @@ pub fn load_cache() {
         error!("Failed to load the song info cache: {error}");
     }
     if !loaded.unwrap_or(false) {
-        save_cache(&|_| false);
+        save_cache();
     }
 }
 
-/// `is_known` is as for [`SongCache::save_cache`].
-pub fn save_cache(is_known: &dyn Fn(&Path) -> bool) {
+pub fn save_cache() {
     let cache = CACHE.read().expect("the cache lock is never poisoned");
-    if let Err(error) = cache.save_cache(is_known) {
+    if let Err(error) = cache.save_cache() {
         error!("Failed to save the song info cache: {error}");
     }
 }
@@ -594,13 +593,17 @@ impl Difficulties<'_> {
         }
         let difficulty = difficulty as i32;
 
-        // `level_id` has checked that both files exist.
         let beatmap_path = self.folder.join(&beatmap);
-        let lightshow_path = if lightshow.is_empty() {
-            PathBuf::new()
-        } else {
-            self.folder.join(&lightshow)
-        };
+        if !beatmap_path.is_file() {
+            return skip(format!("no file '{beatmap}'"));
+        }
+        let mut lightshow_path = PathBuf::new();
+        if !lightshow.is_empty() {
+            lightshow_path = self.folder.join(&lightshow);
+            if !lightshow_path.is_file() {
+                return skip(format!("no file '{lightshow}'"));
+            }
+        }
 
         let key = DifficultyKey {
             characteristic,

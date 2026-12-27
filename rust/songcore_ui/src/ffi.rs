@@ -13,7 +13,6 @@ use quest_hook::libil2cpp::{Gc, NonNullGc, SafePtr};
 use song_load_rs::beatmap::BeatmapSource;
 use song_load_rs::hash::DifficultyFiles;
 use song_load_rs::level::{self, LevelFiles};
-use song_load_rs::refresh::{Scope, Search};
 
 use songcore_core::config::{CONFIG, Config};
 use songcore_core::loader::{self, CACHE, LevelInfo, Loader};
@@ -43,7 +42,7 @@ pub struct CLevelFiles {
 
 /// # Safety
 /// `ptr` must be null or a NUL-terminated string that outlives `'a`.
-pub(crate) unsafe fn path<'a>(ptr: *const c_char) -> &'a Path {
+unsafe fn path<'a>(ptr: *const c_char) -> &'a Path {
     if ptr.is_null() {
         return Path::new("");
     }
@@ -297,14 +296,12 @@ unsafe fn on_done(callback: DoneCallback, context: *mut c_void) -> Done {
 
 /// # Safety
 /// `owner` must be a live `RuntimeSongLoader` that keeps the objects in
-/// `loader` alive, `path` null or NUL-terminated, and `done` callable once with
-/// `context` from any thread.
+/// `loader` alive, and `done` callable once with `context` from any thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_songs_refresh(
     owner: Gc<RuntimeSongLoader>,
     loader: *const Loader,
     full: bool,
-    path: *const c_char,
     done: DoneCallback,
     context: *mut c_void,
 ) {
@@ -317,12 +314,7 @@ pub unsafe extern "C" fn songcore_rs_songs_refresh(
         owner: SafePtr::new(owner),
         loader: unsafe { *loader },
     };
-    let scope = if path.is_null() {
-        Scope::every_folder(if full { Search::All } else { Search::New })
-    } else {
-        Scope::only_folders([unsafe { self::path(path) }.to_owned()])
-    };
-    songs::update_levels(host, scope, done);
+    songs::refresh(host, full, done);
 }
 
 /// # Safety
@@ -340,19 +332,19 @@ pub unsafe extern "C" fn songcore_rs_song_delete(
         error!("Cannot delete {}, the song loader is null", path.display());
         return done();
     };
-    songs::delete_level(SafePtr::new(owner), path, done);
+    songs::delete(SafePtr::new(owner), path, done);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_songs_clear() {
-    songs::delete_levels_from_memory();
+    songs::clear();
 }
 
 type SongSink = extern "C" fn(context: *mut c_void, level: Gc<BeatmapLevel>, wip: bool);
 
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_songs_get(sink: SongSink, context: *mut c_void) {
-    for (_, level) in songs::read_levels() {
+    for (_, level) in songs::all() {
         sink(context, level.object.object.as_gc(), level.wip);
     }
 }
@@ -365,7 +357,7 @@ fn object(level: Option<Located>) -> Gc<BeatmapLevel> {
 /// `path` must be NUL-terminated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_song_by_path(path: *const c_char) -> Gc<BeatmapLevel> {
-    object(songs::read_level_by_path(unsafe { self::path(path) }))
+    object(songs::by_path(unsafe { self::path(path) }))
 }
 
 /// # Safety
@@ -373,7 +365,7 @@ pub unsafe extern "C" fn songcore_rs_song_by_path(path: *const c_char) -> Gc<Bea
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn songcore_rs_song_by_id(id: *const u8, length: usize) -> Gc<BeatmapLevel> {
     let id = str::from_utf8(unsafe { bytes(id, length) });
-    object(id.ok().and_then(songs::read_level_by_id))
+    object(id.ok().and_then(songs::by_id))
 }
 
 /// # Safety
@@ -384,7 +376,7 @@ pub unsafe extern "C" fn songcore_rs_song_by_hash(
     length: usize,
 ) -> Gc<BeatmapLevel> {
     let hash = str::from_utf8(unsafe { bytes(hash, length) });
-    object(hash.ok().and_then(songs::read_level_by_hash))
+    object(hash.ok().and_then(songs::by_hash))
 }
 
 /// # Safety

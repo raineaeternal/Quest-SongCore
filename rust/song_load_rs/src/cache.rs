@@ -60,9 +60,7 @@ pub trait SongCache: Send + Sync {
         Ok(true)
     }
 
-    /// `is_known` is whether the caller has just seen a beatmap, which saves
-    /// checking that it still exists.
-    fn save_cache(&self, _is_known: &dyn Fn(&Path) -> bool) -> io::Result<()> {
+    fn save_cache(&self) -> io::Result<()> {
         Ok(())
     }
 }

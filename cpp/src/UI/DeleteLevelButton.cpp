@@ -58,7 +58,7 @@ namespace SongCore::UI {
         using namespace std::chrono_literals;
         if (_songDeleteFuture.valid() && _songDeleteFuture.wait_for(0ns) == std::future_status::ready) {
             _songDeleteFuture = std::future<void>();
-            _runtimeSongLoader->UpdateLevels(_deletedLevelPath);
+            _runtimeSongLoader->RefreshSongs();
         }
     }
 
@@ -76,8 +76,7 @@ namespace SongCore::UI {
     }
 
     void DeleteLevelButton::CommitDelete() {
-        _deletedLevelPath = static_cast<std::string>(_lastSelectedCustomLevel->customLevelPath);
-        _songDeleteFuture = _runtimeSongLoader->DeleteSong(_deletedLevelPath);
+        _songDeleteFuture = _runtimeSongLoader->DeleteSong(_lastSelectedCustomLevel);
         _deleteModal->Hide();
         _progressBar->ShowMessage("Deleting level!", 5);
     }
