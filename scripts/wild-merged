@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Linker wrapper: merge repeated --version-script arguments, then exec wild.
+
+rustc gives an ELF cdylib its own version script (`global:` the Rust exports,
+`local: *`), and build.rs adds a second one for the C++ API. GNU ld and lld
+merge several `--version-script` files; wild keeps only the last one, which
+would hide either the Rust symbols or the C++ API depending on the order. So
+clang is pointed at this script with `--ld-path` and it merges into a single
+equivalent script before calling wild. Only the anonymous
+`{ global: ...; local: ...; };` form that rustc and build.rs produce is
+merged; anything more exotic (named versions, `extern "C++"` blocks) is
+passed through untouched.
+"""
+
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+# `{ global: a; b*; local: *; };` - one anonymous version body.
+BODY = re.compile(r"^\{\s*(.*?)\s*\};\s*$", re.S)
+SECTIONS = re.compile(r"(global|local)\s*:\s*(.*?)(?=(?:global|local)\s*:|$)", re.S)
+
+
+def body(text):
+    """Return (globals, locals) token lists, or None if not a simple body."""
+    m = BODY.match(text.strip())
+    if not m:
+        return None
+    sections = dict(SECTIONS.findall(m.group(1).replace("\n", " ")))
+    if any(k not in ("global", "local") for k in sections):
+        return None
+    if '"' in m.group(1) or "{" in m.group(1):  # extern "C++" or nested bodies
+        return None
+    return tuple(
+        [t for t in sections.get(name, "").replace(";", " ").split()]
+        for name in ("global", "local")
+    )
+
+
+def version_scripts(args):
+    """(index, path, is_equals_form) for each --version-script argument."""
+    found = []
+    for i, arg in enumerate(args):
+        if arg.startswith("--version-script="):
+            found.append((i, arg.removeprefix("--version-script="), True))
+        elif arg == "--version-script" and i + 1 < len(args):
+            found.append((i + 1, args[i + 1], False))
+    return found
+
+
+def main():
+    args = sys.argv[1:]
+    scripts = version_scripts(args)
+    if len(scripts) < 2:
+        run(args)
+
+    merged_globals, merged_locals = [], []
+    for _, path, _ in scripts:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            parsed = body(file.read())
+        if parsed is None:
+            run(args)  # Keep wild's own error for scripts this cannot merge.
+        merged_globals += parsed[0]
+        merged_locals += parsed[1]
+
+    # rustc's script always has `local: *`; emit the sections only if nonempty
+    # so that one-sided scripts stay valid.
+    lines = ["{"]
+    for name, tokens in (("global", merged_globals), ("local", merged_locals)):
+        if tokens:
+            lines += [name + ":"] + ["  %s;" % t for t in tokens]
+    lines += ["};", ""]
+    merged = tempfile.NamedTemporaryFile(
+        "w", suffix=".map", prefix="merged-exports-", delete=False
+    )
+    merged.write("\n".join(lines))
+    merged.close()
+
+    out = list(args)
+    for index, _, is_equals in scripts:
+        out[index] = (
+            "--version-script=" + merged.name if is_equals else merged.name
+        )
+    # Every --version-script now names the same merged file, which is fine
+    # for wild's last-one-wins.
+    run(out)
+
+
+def run(args):
+    wild = os.environ.get("WILD_LINKER") or shutil.which("wild")
+    if not wild or not os.access(wild, os.X_OK):
+        sys.exit(
+            "wild-merged: no `wild` to run. Install the linker with\n"
+            "    cargo binstall wild-linker\n"
+            "or point WILD_LINKER at the binary."
+        )
+    os.execvp(wild, [wild] + args)
+
+
+if __name__ == "__main__":
+    main()

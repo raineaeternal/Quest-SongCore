@@ -11,7 +11,7 @@
               "${workspaceFolder}/extern/includes/bs-cordl",
               "${workspaceFolder}/extern/includes/fmt",
               "${workspaceFolder}/extern/includes",
-              "${workspaceFolder}/include",
+              "${workspaceFolder}/cpp/include",
               "${workspaceFolder}/shared",
               "${workspaceFolder}",
               "${ndkPath}/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/aarch64-linux-android",

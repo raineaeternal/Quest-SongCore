@@ -69,6 +69,23 @@ jobs:
         tag: ${{ steps.version.outputs.TAG }}
         resolve_ndk: true
 
+    - name: Setup Rust
+      run: rustup toolchain install nightly-2026-08-13 --profile minimal --target aarch64-linux-android --component rustc-codegen-cranelift-preview
+
+    - name: Setup cargo-ndk
+      # NDK r30 headers need the versioned bindgen --target (upstream ee7329a39),
+      # unreleased as of 4.1.2. Revert to `cargo install cargo-ndk --locked` once released.
+      run: cargo install cargo-ndk --git https://github.com/bbqsrc/cargo-ndk
+
+    - name: Setup wild linker
+      run: |
+        curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+        cargo binstall --locked --no-confirm wild-linker
+        ln -s "$PWD/scripts/wild-merged" ~/.cargo/bin/wild-merged
+
+    - name: Tests
+      run: cargo +nightly-2026-08-13 test --locked -p sha1_neon -p song_load_rs -p song_ui_rs
+
     - name: Build and package SongCore
       run: qpm2 qmod zip
 

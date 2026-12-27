@@ -1,0 +1,43 @@
+cargo-features = ["codegen-backend"]
+
+[workspace]
+members = ["rust/sha1_neon", "rust/song_load_rs", "rust/song_ui_rs", "rust/songcore", "rust/songcore_ui"]
+resolver = "3"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+# For the unstripped library in build/debug.
+debug = "line-tables-only"
+strip = "none"
+
+# For fast rebuilds: `qpm2 s build-debug`. Releases stay on LLVM.
+[profile.dev]
+codegen-backend = "cranelift"
+panic = "abort"
+debug = "line-tables-only"
+
+# Dependencies are rarely rebuilt, and some use NEON, which Cranelift only
+# partly supports, or thread locals, which Android emulates.
+[profile.dev.package."*"]
+codegen-backend = "llvm"
+debug = false
+
+[profile.dev.package.sha1_neon]
+codegen-backend = "llvm"
+
+# By far the largest dependency, rebuilt whenever its feature list changes.
+# It is plain generated bindings, with neither of those problems.
+[profile.dev.package.bs_cordl]
+codegen-backend = "cranelift"
+hint-mostly-unused = true
+
+# Only generates code for the bindings the mod calls. .cargo/config.toml enables
+# the option. bs_cordl can set this itself, with [hints], from a later tag.
+[profile.release.package.bs_cordl]
+hint-mostly-unused = true
