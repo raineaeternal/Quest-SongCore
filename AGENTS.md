@@ -250,3 +250,26 @@ After adding a dependency or a `bs_cordl` feature, run `cargo check` once withou
 `cargo check` on a PC does not compile the C++. If you changed C++ or the bridge, also build for
 Android. Neither shows that a hook works: that needs a headset. If you did not test on one,
 say so in the pull request.
+
+### Tests
+
+- Test the behavior that is expected, such as the known hash of a level and its files. Take expected
+  values from a source other than the code under test, such as PC SongCore.
+- Hooks, custom types and BSML need a test in the game. Ask the user how they test, and before you
+  install a build on a headset or start the game.
+- Write test reports in HTML. Give the commit or the MD5 of the library, what passed, what failed and
+  what was not tested. Count something as tested in the game only if it ran there.
+- If you add a crate that can be tested on a PC, add it to the test step in
+  `.github/workflows/build-ndk.yml`.
+
+## Git
+
+- Commit and push only when the user asks. Make one commit per area of concern.
+- Pull with `git pull --rebase`. After a rebase, push your own branch with
+  `git push --force-with-lease`. Use a plain `git push` for `main` and for branches that others use.
+- Read the commits that a pull brings in before you push. Keep the work of others when you resolve a
+  conflict, and ask the user if both sides changed the same behavior.
+- Stage files by name. `qpm2` writes `extern.cmake` and `qpm_defines.cmake`, which do not belong in a
+  commit.
+- A pull request must say that AI was used, see [CONTRIBUTING.md](CONTRIBUTING.md#use-of-llms). If the
+  user's own instructions keep you from writing that, remind the user to add it.
