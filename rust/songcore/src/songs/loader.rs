@@ -8,23 +8,24 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
-    AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevel, BeatmapLevelsModel,
-    GameScenesManager,
+    AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevel, GameScenesManager,
 };
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::task::UnityExecutor;
-use log::error;
+use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
-use song_load_rs::{LevelLoader, Library, Scope};
+use song_load_rs::{LevelLoader, LevelProgress, Library, Scope};
 use tokio::sync::mpsc::unbounded_channel;
 
 use super::events::{Events, Outcome};
-use super::level::{CustomLevel, LevelFactory};
+use super::level::{CustomDifficulty, CustomLevel, LevelFactory};
 use super::packs::Packs;
 use super::refresh::{OnDone, Requests};
+use crate::beatmap::{GameLevel, LevelsModel};
 use crate::characteristics::Characteristics;
 use crate::config::CONFIG;
 use crate::runtime::{Runtime, assert_main_thread};
+use crate::types::BeatmapKey;
 use crate::zenject;
 
 const CACHE_FILE: &str =
@@ -79,7 +80,7 @@ pub struct SongLoader {
 
     pub characteristics: Arc<Characteristics>,
     pub(super) factory: LevelFactory,
-    pub(super) model: SafePtr<BeatmapLevelsModel>,
+    pub(super) model: SafePtr<LevelsModel>,
     /// `None` if the game does not have one.
     pub(super) scenes: Option<SafePtr<GameScenesManager>>,
 
@@ -183,12 +184,25 @@ impl SongLoader {
 
     /// The custom level behind one of the game's. `None` for any other.
     pub fn level_of(&self, level: Gc<BeatmapLevel>) -> Option<Arc<CustomLevel>> {
-        let id = level.as_ref()?.levelID;
-        self.level_by_id(&id.as_ref()?.to_string_lossy())
+        self.level_by_id(&GameLevel::of(level).as_ref()?.id())
+    }
+
+    /// The custom level and difficulty that `key` refers to. `None` for any other.
+    pub fn difficulty(&self, key: &BeatmapKey) -> Option<CustomDifficulty> {
+        let level = self.level_by_id(&key.level_id())?;
+        let Some(info) = self.characteristics.by_characteristic(key.characteristic) else {
+            warn!("Unknown characteristic {} of {}", key.characteristic.0, level.id);
+            return None;
+        };
+        Some(CustomDifficulty {
+            level,
+            characteristic: info.serialized_name,
+            difficulty: key.difficulty,
+        })
     }
 
     /// How many levels the refresh has finished, and how many there are.
-    pub fn progress(&self) -> (usize, usize) {
+    pub fn progress(&self) -> LevelProgress {
         self.loader.progress()
     }
 

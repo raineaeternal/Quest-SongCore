@@ -32,6 +32,7 @@ pub use details::{CharacteristicDetails, LevelDetails};
 pub use level::Level;
 pub use library::{Library, hash_from_level_id};
 pub use loader::LevelLoader;
+pub use progress::LevelProgress;
 pub use refresh::Refreshed;
 pub use scan::{FoundLevel, Root};
 pub use scope::Scope;

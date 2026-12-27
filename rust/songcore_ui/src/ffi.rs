@@ -128,8 +128,12 @@ pub unsafe extern "C" fn songcore_rs_refresh_progress(
     finished: *mut usize,
     total: *mut usize,
 ) {
+    let progress = SongLoader::of(loader).map(|songs| songs.progress()).unwrap_or_default();
     // SAFETY: the caller vouches for both pointers.
-    unsafe { (*finished, *total) = SongLoader::of(loader).map_or((0, 0), |songs| songs.progress()) };
+    unsafe {
+        *finished = progress.finished;
+        *total = progress.total;
+    }
 }
 
 /// `LevelSelect::InvokeLevelWasSelected`. `key` is the detail view's
@@ -282,18 +286,13 @@ pub unsafe extern "C" fn songcore_rs_level_details_of(
     // SAFETY: the caller vouches for `key`.
     let key = unsafe { &*key };
     // Find the level and what this difficulty says.
-    let found = SongLoader::of(loader).and_then(|songs| {
-        let level = songs.level_by_id(&key.level_id())?;
-        let characteristic = songs.characteristics.by_characteristic(key.characteristic)?;
-        Some((level, characteristic.serialized_name))
-    });
-    let details = found.as_ref().and_then(|(level, characteristic)| {
-        let details = level.difficulty_details(characteristic, key.difficulty.0)?;
-        Some((level, details))
-    });
-    let Some((level, details)) = details else {
+    let Some(difficulty) = SongLoader::of(loader).and_then(|songs| songs.difficulty(key)) else {
         return visit(context, null());
     };
+    let Some(details) = difficulty.details() else {
+        return visit(context, null());
+    };
+    let level = &difficulty.level;
 
     // C++ gets pointers into these locals, so they must live until after `visit`.
     let texts = |texts: &[String]| texts.iter().map(|text| Str::of(text)).collect::<Vec<_>>();

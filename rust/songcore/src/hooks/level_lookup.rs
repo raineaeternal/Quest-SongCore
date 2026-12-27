@@ -2,6 +2,8 @@
 //! registers the levels it hands out in the game's data cache, so eviction
 //! still unloads them.
 
+use std::sync::Arc;
+
 use bs_cordl::GlobalNamespace::{
     BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelsModel,
     BeatmapLevelsRepository, IBeatmapLevelData, LoadBeatmapLevelDataResult,
@@ -40,6 +42,11 @@ fn not_found() -> LoadBeatmapLevelDataResult {
     }
 }
 
+/// `id` is not null.
+fn find_level(loader: Gc<RuntimeSongLoader>, id: Gc<Il2CppString>) -> Option<Arc<CustomLevel>> {
+    SongLoader::of(loader)?.level_by_id(&id.to_string_lossy())
+}
+
 /// Null after logging an error.
 fn level_data(level: &CustomLevel) -> Gc<IBeatmapLevelData> {
     level.data().cast().unwrap_or_else(|error| {
@@ -59,9 +66,8 @@ fn get_level_by_id(
     if !result.is_null() || level_id.is_null() {
         return result;
     }
-    let songs = SongLoader::of(get_level_by_id.injected());
-    let level = songs.and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
-    level.map_or(result, |level| level.object.as_gc())
+    let level = find_level(get_level_by_id.injected(), level_id);
+    level.map_or(result, |level| level.object.as_gc().type_cast())
 }
 
 #[affinity_hook("", "BeatmapLevelsModel", "GetBeatmapLevel")]
@@ -75,9 +81,8 @@ fn get_level(
     if !result.is_null() || level_id.is_null() {
         return result;
     }
-    let songs = SongLoader::of(get_level.injected());
-    let level = songs.and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
-    level.map_or(result, |level| level.object.as_gc())
+    let level = find_level(get_level.injected(), level_id);
+    level.map_or(result, |level| level.object.as_gc().type_cast())
 }
 
 #[affinity_hook("", "BeatmapLevelsModel", "CheckBeatmapLevelDataExistsAsync")]
@@ -90,9 +95,8 @@ fn level_data_exists(
 ) -> Gc<Task_1<bool>> {
     if custom_id(level_id, CUSTOM_LEVEL_PREFIX) {
         // The C++ answered this on a StartTask worker. The library read is a
-        // map lookup, so the answer can go straight back.
-        let songs = SongLoader::of(level_data_exists.injected());
-        let level = songs.and_then(|songs| songs.level_by_id(&level_id.to_string_lossy()));
+        // dictionary lookup, so the answer can go straight back.
+        let level = find_level(level_data_exists.injected(), level_id);
         return completed_task(level.is_some());
     }
     level_data_exists.original(this, level_id, version, token)

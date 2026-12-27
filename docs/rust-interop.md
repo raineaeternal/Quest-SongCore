@@ -30,6 +30,10 @@ Hooks use [quest-hook-rs](https://github.com/QuestPackageManager/quest-hook-rs) 
 installs. A mismatch logs `Failed to install Rust hook <name>` and leaves the method
 alone, so check the log after a game update.
 
+`rust/songcore/src/beatmap` wraps the game's levels, level packs, repositories and levels model, to
+give them methods: `GameLevel`, `LevelPack`, `LevelsRepository` and `LevelsModel`. A wrapper is the same
+object as the `bs_cordl` type, so it needs no copy. `of` wraps one, and `type_cast` goes back.
+
 A hook gives every parameter its `bs_cordl` type, also those that it only forwards, so that the
 check covers the whole signature.
 

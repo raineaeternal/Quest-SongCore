@@ -166,7 +166,10 @@ fn set_difficulty_labels(
 
     let mut labels = List_1::<Gc<Il2CppString>>::New_0().exception_text()?;
     for &difficulty in difficulties {
-        let Some(details) = level.difficulty_details(&info.serialized_name, difficulty.0) else {
+        let Some(in_info) = difficulty.in_info() else {
+            return Ok(());
+        };
+        let Some(details) = level.difficulty_details(&info.serialized_name, in_info) else {
             return Ok(());
         };
         let label = match details.difficulty_label.as_deref() {

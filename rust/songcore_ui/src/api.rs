@@ -594,8 +594,8 @@ pub extern "C" fn songcore_are_songs_refreshing() -> bool {
 /// From 0 to 1, and 0 without levels.
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_load_progress() -> f32 {
-    let (finished, total) = SongLoader::current().map_or((0, 0), |songs| songs.progress());
-    finished as f32 / total.max(1) as f32
+    let progress = SongLoader::current().map(|songs| songs.progress()).unwrap_or_default();
+    progress.finished as f32 / progress.total.max(1) as f32
 }
 
 // Events

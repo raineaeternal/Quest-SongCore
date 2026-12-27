@@ -4,15 +4,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 
 use bs_cordl::GlobalNamespace::{
-    BeatmapKey, BeatmapLevel, EnvironmentInfoSO, GameplayModifiers, IReadonlyBeatmapData,
+    BeatmapLevel, EnvironmentInfoSO, GameplayModifiers, IReadonlyBeatmapData,
     PlayerSpecificSettings,
 };
 use lapiz_rs::affinity_hook;
 use lapiz_rs::zenject::DiContainer;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, unsafe_impl_reference_type};
 
-use crate::CUSTOM_LEVEL_PREFIX;
-use crate::hooks::custom_id;
+use crate::beatmap::GameLevel;
+use crate::types::BeatmapKey;
 
 /// The C++ custom type that Zenject makes in the Menu container, as declared in
 /// `cpp/include/Overrides/ObstacleMergingOverride.hpp`. Not in GameCore, because the game
@@ -45,7 +45,7 @@ fn create_transformed_beatmap_data(
     screen_displacement: bool,
 ) -> Gc<IReadonlyBeatmapData> {
     if let Some(merging) = create_transformed_beatmap_data.injected().as_ref() {
-        let is_custom = level.as_ref().is_some_and(|level| custom_id(level.levelID, CUSTOM_LEVEL_PREFIX));
+        let is_custom = GameLevel::of(level).as_ref().is_some_and(GameLevel::is_custom);
         merging.keep.store(is_custom, Relaxed);
     }
     create_transformed_beatmap_data.original(

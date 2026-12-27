@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use common::{INFO, Setup};
 use song_load_rs::cache::Stamps;
-use song_load_rs::{Root, Scope};
+use song_load_rs::{LevelProgress, Root, Scope};
 
 #[tokio::test]
 async fn finds_levels_at_any_depth() {
@@ -101,5 +101,5 @@ async fn loads_a_level_in_two_roots_once() {
     setup.loader.refresh(library, &Scope::New, roots.to_vec(), create, |_| true).await.unwrap();
     assert_eq!(created.load(Relaxed), 1);
     // `inner` turned out not to be a level.
-    assert_eq!(setup.loader.progress(), (1, 1));
+    assert_eq!(setup.loader.progress(), LevelProgress { finished: 1, total: 1 });
 }

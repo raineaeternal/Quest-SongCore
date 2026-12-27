@@ -71,14 +71,10 @@ pub unsafe fn select(
         selected.custom_level = songs.level_by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.
-        if let Some(name) = songs.characteristics.by_characteristic(key.characteristic)
-            .map(|info| info.serialized_name)
-            && selected
-                .custom_level
-                .as_ref()
-                .is_some_and(|level| level.difficulty_details(&name, key.difficulty.0).is_some())
+        if let Some(difficulty) = songs.difficulty(&key)
+            && difficulty.details().is_some()
         {
-            selected.characteristic_name = Some(name);
+            selected.characteristic_name = Some(difficulty.characteristic);
         }
     }
     if is_custom && selected.custom_level.is_none() {

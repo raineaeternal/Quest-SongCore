@@ -207,7 +207,7 @@ impl SongLoader {
         blocking(move || delete_files(&deleted)).await;
 
         // Scan, compare, load and create.
-        let is_first = known.is_none();
+        let is_fresh_load = known.is_none();
         let songs = self.clone();
         let now = game.clone();
         let refreshed = self
@@ -217,14 +217,14 @@ impl SongLoader {
                 scope,
                 roots(),
                 move |level| songs.factory.create(level, &now),
-                move |level| level.is_current(&game),
+                move |level| level.can_reuse(&game),
             )
             .await;
         let Some(refreshed) = refreshed else {
             return Ok(None);
         };
         // The first refresh shows the packs even if there are no levels.
-        let packs_changed = self.packs_changed.swap(false, Acquire) || is_first;
+        let packs_changed = self.packs_changed.swap(false, Acquire) || is_fresh_load;
         if refreshed.is_unchanged() && !packs_changed {
             return Ok(Some(Found { refreshed, packs: None }));
         }

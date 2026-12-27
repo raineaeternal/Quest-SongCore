@@ -90,13 +90,8 @@ fn try_of_level<T>(
     let (Some(setup), Some(songs)) = (setup.as_ref(), songs) else {
         return Ok(None);
     };
-    let Some(level) = songs.level_of(setup.beatmapLevel) else {
+    let Some(difficulty) = songs.difficulty(&BeatmapKey::of(&setup.beatmapKey)) else {
         return Ok(None);
     };
-    let key = BeatmapKey::of(&setup.beatmapKey);
-    let Some(info) = songs.characteristics.by_characteristic(key.characteristic) else {
-        return Ok(None);
-    };
-    let details = level.difficulty_details(&info.serialized_name, key.difficulty.0);
-    Ok(details.and_then(read))
+    Ok(difficulty.details().and_then(read))
 }

@@ -4,14 +4,18 @@
 use std::ffi::c_char;
 
 use bs_cordl::GlobalNamespace::{
-    BeatmapBasicData, BeatmapLevel, BeatmapLevelPack, FileSystemPreviewMediaData,
+    BeatmapBasicData, BeatmapLevel, BeatmapLevelPack, FileSystemPreviewMediaData, GameplayType,
 };
+use bs_cordl::System::ValueTuple_3;
 use bs_cordl::System::Collections::Generic::Dictionary_2;
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
 use crate::Str;
-use crate::types::BasicDataKey;
+use crate::types::{Characteristic, Difficulty};
+
+/// The key of `BeatmapLevel`'s basic data.
+pub type BasicDataKey = ValueTuple_3<GameplayType, Characteristic, Difficulty>;
 
 /// `sc_level_args`: what a `CustomBeatmapLevel` is made of.
 #[repr(C)]

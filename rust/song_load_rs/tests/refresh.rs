@@ -9,7 +9,7 @@ use std::sync::Arc;
 use anyhow::bail;
 use common::{INFO, Setup, sha1, wav};
 use song_load_rs::info::InfoVersion;
-use song_load_rs::{Level, Scope};
+use song_load_rs::{Level, LevelProgress, Scope};
 
 /// How many levels the saved cache has.
 fn cached(setup: &Setup) -> usize {
@@ -48,7 +48,7 @@ async fn hashes_and_times_like_pc() {
     let refreshed = setup.refresh(Scope::New).await;
     assert_eq!(setup.names(&refreshed.added), ["songs/a", "wip/b"]);
     assert!(refreshed.removed.is_empty());
-    assert_eq!(setup.loader.progress(), (2, 2));
+    assert_eq!(setup.loader.progress(), LevelProgress { finished: 2, total: 2 });
 
     let level = setup.level("songs/a");
     assert_eq!(level.id, format!("custom_level_{}", sha1(&format!("{INFO}songs/a"))));
@@ -354,8 +354,8 @@ async fn creates_a_kept_level_again_if_it_is_not_current() {
     setup.refresh(Scope::New).await;
     let a = setup.path("songs/a");
     let (known, roots) = (setup.library.clone(), setup.roots());
-    let is_current = move |level: &Level| level.path != a;
-    let refreshed = setup.loader.refresh(known, &Scope::New, roots, Ok, is_current).await.unwrap();
+    let can_reuse = move |level: &Level| level.path != a;
+    let refreshed = setup.loader.refresh(known, &Scope::New, roots, Ok, can_reuse).await.unwrap();
     assert_eq!(setup.names(&refreshed.added), ["songs/a"]);
     assert_eq!(setup.names(&refreshed.removed), ["songs/a"]);
 }
@@ -388,14 +388,14 @@ async fn cancelling_commits_nothing_but_saves_the_cache() {
     let known = setup.library.clone();
     let refresh = setup.loader.refresh(known, &Scope::New, setup.roots(), create, |_: &Level| true);
     assert!(refresh.await.is_none());
-    assert_eq!(setup.loader.progress(), (1, 10));
+    assert_eq!(setup.loader.progress(), LevelProgress { finished: 1, total: 10 });
     assert_eq!(cached(&setup), 1);
 
     // Nothing starts any more.
     let refresh =
         setup.loader.refresh(setup.library.clone(), &Scope::New, setup.roots(), Ok, |_| true);
     assert!(refresh.await.is_none());
-    assert_eq!(setup.loader.progress(), (0, 0));
+    assert_eq!(setup.loader.progress(), LevelProgress { finished: 0, total: 0 });
 }
 
 #[tokio::test]

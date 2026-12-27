@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
-use beatmap_models::{v2, v4};
+use beatmap_models::{Difficulty, v2, v4};
 use log::warn;
 
 use crate::audio;
@@ -180,16 +180,13 @@ impl Level {
         self.details.characteristics.get(name)
     }
 
-    /// The custom data for a characteristic and a `BeatmapDifficulty` value.
+    /// The custom data for a characteristic, by serialized name, and a difficulty.
     pub fn difficulty_details(
         &self,
         characteristic: &str,
-        difficulty: i32,
+        difficulty: Difficulty,
     ) -> Option<&v4::DifficultyCustomData> {
-        let difficulties = &self.characteristic_details(characteristic)?.difficulties;
-        let mut difficulties = difficulties.iter();
-        let (_, details) = difficulties.find(|&(&name, _)| name as i32 == difficulty)?;
-        Some(details)
+        self.characteristic_details(characteristic)?.difficulties.get(&difficulty)
     }
 }
 

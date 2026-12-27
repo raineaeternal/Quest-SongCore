@@ -2,7 +2,17 @@
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-/// How many levels have finished, and how many there are. One number, so that both always fit
+/// How far a refresh was at one moment. From
+/// [`LevelLoader::progress`](crate::LevelLoader::progress).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LevelProgress {
+    /// How many levels are done.
+    pub finished: usize,
+    /// How many there are. Can still change until the refresh is done.
+    pub total: usize,
+}
+
+/// The counters behind [`LevelProgress`], which all threads change. One number, so that both always fit
 /// together: finished in the upper half, and the total in the lower.
 ///
 /// Levels load while folders are still listed, so the total starts as the folders that could be
@@ -29,9 +39,12 @@ impl Progress {
         self.0.fetch_add(added.wrapping_sub(expected.into()), Relaxed);
     }
 
-    pub fn get(&self) -> (usize, usize) {
+    pub fn get(&self) -> LevelProgress {
         let value = self.0.load(Relaxed);
-        ((value / Self::FINISHED) as usize, (value % Self::FINISHED) as usize)
+        LevelProgress {
+            finished: (value / Self::FINISHED) as usize,
+            total: (value % Self::FINISHED) as usize,
+        }
     }
 }
 
@@ -43,16 +56,16 @@ mod tests {
     fn total_ends_as_the_number_of_levels() {
         let progress = Progress::default();
         progress.expect(3);
-        assert_eq!(progress.get(), (0, 3));
+        assert_eq!(progress.get(), LevelProgress { finished: 0, total: 3 });
         progress.finish(true, 1);
-        assert_eq!(progress.get(), (1, 3));
+        assert_eq!(progress.get(), LevelProgress { finished: 1, total: 3 });
         // Not a level.
         progress.finish(true, 0);
-        assert_eq!(progress.get(), (1, 2));
+        assert_eq!(progress.get(), LevelProgress { finished: 1, total: 2 });
         // A level in another.
         progress.finish(false, 1);
-        assert_eq!(progress.get(), (2, 3));
+        assert_eq!(progress.get(), LevelProgress { finished: 2, total: 3 });
         progress.finish(true, 1);
-        assert_eq!(progress.get(), (3, 3));
+        assert_eq!(progress.get(), LevelProgress { finished: 3, total: 3 });
     }
 }

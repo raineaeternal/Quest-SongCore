@@ -7,24 +7,26 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, ensure};
+use beatmap_models::v4::DifficultyCustomData;
 use bs_cordl::GlobalNamespace::{
-    AudioClipAsyncLoader, BeatmapBasicData, BeatmapLevel, ColorScheme, EnvironmentName,
+    AudioClipAsyncLoader, BeatmapBasicData, ColorScheme, EnvironmentName,
     EnvironmentsListModel, FileDifficultyBeatmap, FileSystemBeatmapLevelData,
-    FileSystemPreviewMediaData, SpriteAsyncLoader,
+    FileSystemPreviewMediaData, GameplayType, SpriteAsyncLoader,
 };
 use bs_cordl::System::Collections::Generic::Dictionary_2;
+use bs_cordl::System::ValueTuple_2;
 use bs_cordl::Zenject::DiContainer;
 use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString, NonNullGc, SafePtr};
 use song_load_rs::Level;
-use song_load_rs::info::{self, Environments, Info, InfoVersion};
+use song_load_rs::info::{self, Info, InfoVersion};
 
 use super::game::Game;
-use crate::Str;
-use crate::bridge::{LevelArgs, sc_new_level};
+use crate::beatmap::GameLevel;
+use crate::bridge::BasicDataKey;
 use crate::characteristics::Characteristics;
 use crate::runtime::assert_background_thread;
-use crate::types::{BasicDataKey, CharacteristicDifficulty, GameplayType};
+use crate::types::{Characteristic, Difficulty};
 use crate::utils::{ExceptionText, color};
 use crate::zenject;
 
@@ -32,13 +34,23 @@ use crate::zenject;
 pub struct CustomLevel {
     level: Level,
     /// A `CustomBeatmapLevel`, which the level packs list.
-    pub object: SafePtr<BeatmapLevel>,
-    /// The difficulties that the game can play, as indices into the level's.
-    playable: Vec<(CharacteristicDifficulty, usize)>,
+    pub object: SafePtr<GameLevel>,
+    /// The difficulties that the game can play. The level may have more.
+    playable: Vec<PlayableDifficulty>,
     /// What it was created with.
     game: Arc<Game>,
     /// Made when the game first opens the level.
     data: OnceLock<SafePtr<FileSystemBeatmapLevelData>>,
+}
+
+/// A difficulty that the game can play, and its files.
+struct PlayableDifficulty {
+    characteristic: Characteristic,
+    difficulty: Difficulty,
+    /// A file name in the level's folder.
+    beatmap: String,
+    /// As `beatmap`. Empty if it has none.
+    lightshow: String,
 }
 
 impl Deref for CustomLevel {
@@ -56,9 +68,9 @@ impl AsRef<Level> for CustomLevel {
 }
 
 impl CustomLevel {
-    /// Whether creating it with `game` would make the same object. Mods can register and
-    /// remove characteristics.
-    pub(super) fn is_current(&self, game: &Game) -> bool {
+    /// Whether this can stay as it is with `game`, if the level's files did not change. It cannot if
+    /// a mod has registered or removed one of its characteristics.
+    pub(super) fn can_reuse(&self, game: &Game) -> bool {
         let mut names = self.info.difficulties.iter().map(|map| &map.characteristic);
         names.all(|name| self.game.has_same_characteristic(game, name))
     }
@@ -91,13 +103,14 @@ impl CustomLevel {
 
     /// Only names the files. The game reads them when it plays the level.
     fn create_data(&self) -> Result<SafePtr<FileSystemBeatmapLevelData>> {
-        let mut beatmaps =
-            Dictionary_2::<CharacteristicDifficulty, Gc<FileDifficultyBeatmap>>::New_0()
-                .exception_text()?;
-        for &(key, index) in &self.playable {
-            let map = &self.info.difficulties[index];
+        type Key = ValueTuple_2<Characteristic, Difficulty>;
+        let mut beatmaps = Dictionary_2::<Key, Gc<FileDifficultyBeatmap>>::New_0().exception_text()?;
+        for map in &self.playable {
             let files = FileDifficultyBeatmap::New(self.file(&map.beatmap), self.file(&map.lightshow))
                 .exception_text()?;
+            let mut key = Key::default();
+            key.Item1 = map.characteristic;
+            key.Item2 = map.difficulty;
             beatmaps.Add(key, files).exception_text()?;
         }
         let data = FileSystemBeatmapLevelData::New(
@@ -110,6 +123,24 @@ impl CustomLevel {
         .exception_text()?;
         let data = data.as_nonnull().context("the level data is null")?;
         Ok(SafePtr::new(data))
+    }
+}
+
+/// One difficulty of a custom level, which a `BeatmapKey` refers to. From
+/// [`SongLoader::difficulty`](super::SongLoader::difficulty).
+///
+/// For what the mapper set for that difficulty, such as its colors, saber count and requirements.
+pub struct CustomDifficulty {
+    pub level: Arc<CustomLevel>,
+    /// The serialized name.
+    pub characteristic: String,
+    pub(super) difficulty: Difficulty,
+}
+
+impl CustomDifficulty {
+    /// `None` if the level's `Info.dat` says nothing about it.
+    pub fn details(&self) -> Option<&DifficultyCustomData> {
+        self.level.difficulty_details(&self.characteristic, self.difficulty.in_info()?)
     }
 }
 
@@ -141,38 +172,38 @@ impl LevelFactory {
     pub(super) fn create(&self, level: Level, game: &Arc<Game>) -> Result<CustomLevel> {
         assert_background_thread();
         let Level { info, .. } = &level;
-        let environments = game.environments(&info.environments);
         let schemes = color_schemes(info)?;
 
         // The difficulties. One that the game cannot play is skipped, not the whole level.
         let mut skipped = Vec::new();
-        let mut playable = Vec::with_capacity(info.difficulties.len());
+        let mut playable: Vec<PlayableDifficulty> = Vec::with_capacity(info.difficulties.len());
         let mut basic_data = Dictionary_2::<BasicDataKey, Gc<BeatmapBasicData>>::New_0()
             .exception_text()?;
-        for (index, map) in info.difficulties.iter().enumerate() {
-            let (key, rotates) = match game.key(map) {
-                Ok(found) => found,
+        for map in &info.difficulties {
+            let characteristic = match game.characteristic(&map.characteristic) {
+                Ok(characteristic) => characteristic,
                 Err(error) => {
                     skipped.push(error.to_string());
                     continue;
                 }
             };
-            if playable.iter().any(|&(other, _)| other == key) {
+            let Some(difficulty) = map.difficulty else {
+                skipped.push("unknown difficulty".to_owned());
+                continue;
+            };
+            let difficulty = Difficulty::from(difficulty);
+            let is_duplicate = playable.iter().any(|other| {
+                other.characteristic == characteristic.value && other.difficulty == difficulty
+            });
+            if is_duplicate {
                 skipped.push(format!("duplicate {} {:?}", map.characteristic, map.difficulty));
                 continue;
             }
 
-            // Old maps have one environment for each kind of characteristic, instead of a list.
-            let environment = match info.environments {
-                Environments::Listed(_) => map.environment,
-                Environments::ByRotation { .. } => rotates.into(),
-            };
-            // A negative index becomes a huge one, which is out of range too.
-            let environment = *environments.get(environment as usize).with_context(|| {
-                let count = environments.len();
-                format!("environment index {environment} is out of range for {count} environments")
-            })?;
-            let scheme = schemes.as_slice().get(map.color_scheme as usize);
+            let environment = game.environment(&info.environments, map, characteristic.rotation)?;
+            // Null if the index is out of range, as for a map without one.
+            let scheme = usize::try_from(map.color_scheme).ok();
+            let scheme = scheme.and_then(|index| schemes.as_slice().get(index));
             let data = BeatmapBasicData::New(
                 map.jump_speed,
                 map.jump_offset,
@@ -188,13 +219,17 @@ impl LevelFactory {
                 Il2CppArray::new(map.lighters.iter().map(Il2CppString::new)),
             )
             .exception_text()?;
-            let basic_key = BasicDataKey {
-                gameplay_type: GameplayType::BEAT_SABER,
-                characteristic: key.characteristic,
-                difficulty: key.difficulty,
-            };
+            let mut basic_key = BasicDataKey::default();
+            basic_key.Item1 = GameplayType::BeatSaber;
+            basic_key.Item2 = characteristic.value;
+            basic_key.Item3 = difficulty;
             basic_data.Add(basic_key, data).exception_text()?;
-            playable.push((key, index));
+            playable.push(PlayableDifficulty {
+                characteristic: characteristic.value,
+                difficulty,
+                beatmap: map.beatmap.clone(),
+                lightshow: map.lightshow.clone(),
+            });
         }
         let skipped = skipped.join(", ");
         ensure!(!playable.is_empty(), "no usable difficulties: {skipped}");
@@ -202,29 +237,10 @@ impl LevelFactory {
             warn!("Skipping difficulties of {}: {skipped}", level.folder.display());
         }
 
-        // The level itself, which C++ creates.
-        let args = LevelArgs {
-            folder: Str::path(&level.folder),
-            id: Il2CppString::new(&level.id),
-            song_name: Il2CppString::new(&info.song_name),
-            song_sub_name: Il2CppString::new(&info.song_sub_name),
-            song_author: Il2CppString::new(&info.song_author),
-            mappers: Il2CppArray::new(info.mappers.iter().map(Il2CppString::new)),
-            lighters: Il2CppArray::new(info.lighters.iter().map(Il2CppString::new)),
-            bpm: info.bpm,
-            loudness: info.loudness,
-            time_offset: info.time_offset,
-            preview_start: info.preview_start,
-            preview_duration: info.preview_duration,
-            duration: level.duration,
-            preview: self.preview(&level)?,
-            basic_data,
-        };
-        // SAFETY: every reference in `args` is live and of the class C++ expects.
-        let object = NonNullGc::new(unsafe { sc_new_level(&args) }).context("level is null")?;
+        let object = GameLevel::new(&level, self.preview(&level)?, basic_data)?;
         Ok(CustomLevel {
             level,
-            object: SafePtr::new(object),
+            object: object.into_safe_ptr(),
             playable,
             game: game.clone(),
             data: OnceLock::new(),

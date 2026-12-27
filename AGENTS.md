@@ -179,6 +179,9 @@ Use `bs_cordl` for the game's classes, fields and methods. With quest-hook-rs, i
 and checked access. If you are about to look up a class by name, invoke a method by hand,
 transmute or do pointer arithmetic, look for the binding first.
 
+- For levels, level packs, repositories and the levels model, use the wrappers in
+  `songcore/src/beatmap`, and add methods there instead of using the game's private fields elsewhere.
+  Hook signatures keep the `bs_cordl` types. Wrap the value inside the hook with `of`.
 - Each class needs its feature in the `Cargo.toml` of the crate that names it. A missing type is
   usually a missing feature.
 - A reference that may be null is a `Gc<T>`. One that is never null is a `NonNullGc<T>`.

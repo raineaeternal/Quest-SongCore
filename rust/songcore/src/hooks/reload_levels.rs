@@ -32,13 +32,14 @@ fn reload_levels(
         return reload_levels.original(this, token);
     };
     if !is_loading(&songs) {
-        return completed_task(songs.packs.repository.as_gc());
+        return completed_task(songs.packs.repository.as_gc().type_cast());
     }
 
     let source = token._source.as_nonnull().map(SafePtr::new);
     let task = async move {
         songs.main.run(loaded(songs.clone(), source)).await??;
-        Ok::<_, lapiz_rs::Error>(songs.packs.repository.as_gc())
+        let repository: Gc<BeatmapLevelsRepository> = songs.packs.repository.as_gc().type_cast();
+        Ok::<_, lapiz_rs::Error>(repository)
     }
     .into_il2cpp_task();
     match task {

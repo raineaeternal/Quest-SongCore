@@ -19,6 +19,7 @@ macro_rules! set_field {
 }
 
 pub mod assets;
+pub mod beatmap;
 pub mod bridge;
 pub mod characteristics;
 pub mod config;

@@ -16,7 +16,7 @@ use bs_cordl::GlobalNamespace::{
 use bs_cordl::UnityEngine::Color;
 use lapiz_rs::affinity_hook;
 use lapiz_rs::zenject::DiContainer;
-use log::{error, warn};
+use log::error;
 use quest_hook::libil2cpp::{ByRef, Gc, Il2CppString};
 
 use crate::config::CONFIG;
@@ -51,20 +51,16 @@ fn override_color_scheme(
     let Some(songs) = SongLoader::of(loader) else {
         return Ok(base);
     };
-    let Some(custom) = songs.level_by_id(&key.level_id()) else {
+    let Some(difficulty) = songs.difficulty(key) else {
         return Ok(base);
     };
-    let Some(info) = songs.characteristics.by_characteristic(key.characteristic) else {
-        warn!("Unknown characteristic, cannot get override color scheme");
+    let Some(details) = difficulty.details() else {
         return Ok(base);
     };
-    let Some(colors) = custom
-        .difficulty_details(&info.serialized_name, key.difficulty.0)
-        .map(|details| details.colors)
-        .filter(|colors| !colors.is_empty())
-    else {
+    let colors = &details.colors;
+    if colors.is_empty() {
         return Ok(base);
-    };
+    }
 
     // The base scheme's colors, taken through the getters, as the C++ did. The
     // map's colors apply without a base scheme too, on top of clear ones.

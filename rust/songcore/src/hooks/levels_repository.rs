@@ -5,8 +5,9 @@ use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::BeatmapLevelsModel;
 use log::error;
 use quest_hook::hook;
+use quest_hook::libil2cpp::Gc;
 
-use crate::songs::repository::{add_pack, new_repository};
+use crate::beatmap::{LevelsModel, LevelsRepository};
 
 pub fn install() {
     install!(load_all_level_packs);
@@ -16,7 +17,7 @@ pub fn install() {
 fn load_all_level_packs(this: &mut BeatmapLevelsModel) {
     load_all_level_packs.original(this);
 
-    if let Err(error) = replace_repository(this) {
+    if let Err(error) = replace_repository(LevelsModel::of(this.into())) {
         error!("Cannot replace the game's levels repository: {error:#}");
     }
 
@@ -26,17 +27,13 @@ fn load_all_level_packs(this: &mut BeatmapLevelsModel) {
     // needs an affinity hook to get the loader.
 }
 
-fn replace_repository(model: &mut BeatmapLevelsModel) -> Result<()> {
-    let shown = model._allLoadedBeatmapLevelsRepository;
+fn replace_repository(mut model: Gc<LevelsModel>) -> Result<()> {
+    let shown = model.repository();
     let shown = shown.as_ref().context("the game made none")?;
-    let mut new = new_repository()?;
-    for pack in shown._beatmapLevelPacks.as_slice() {
-        if let Some(pack) = pack.as_nonnull()
-            && let Some(levels) = pack._beatmapLevels.as_nonnull()
-        {
-            add_pack(&mut new, pack, levels)?;
-        }
+    let mut new = LevelsRepository::new()?;
+    for pack in shown.packs() {
+        new.add_pack(pack)?;
     }
-    set_field!(model._allLoadedBeatmapLevelsRepository = new.as_gc());
+    model.set_repository(new);
     Ok(())
 }

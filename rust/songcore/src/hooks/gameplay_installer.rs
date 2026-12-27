@@ -48,20 +48,14 @@ fn install_bindings(this: &mut GameplayCoreInstaller) {
 
 /// Restores the level's own speed, if it is negative past the game's minimum.
 fn keep_negative_speed(
-    setup: NonNullGc<GameplayCoreSceneSetupData>,
+    mut setup: NonNullGc<GameplayCoreSceneSetupData>,
     mut container: NonNullGc<DiContainer>,
 ) -> Result<()> {
     let Some(mut level) = setup.beatmapLevel.as_nonnull() else {
         return Ok(());
     };
-    let key = &setup.beatmapKey;
-    let data = level
-        .GetDifficultyBeatmapData_GameplayType_BeatmapCharacteristic_BeatmapDifficulty1(
-            key.gameplayType,
-            key.characteristic,
-            key.difficulty,
-        )
-        .exception_text()?;
+    // By reference, because the key can have values that the enums in `bs_cordl` cannot hold.
+    let data = level.GetDifficultyBeatmapData_ByRef0((&mut setup.beatmapKey).into()).exception_text()?;
     let Some(data) = data.as_ref() else {
         return Ok(());
     };

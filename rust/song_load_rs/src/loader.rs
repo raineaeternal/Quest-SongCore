@@ -9,7 +9,7 @@
 //!  │  scan   ├──────────────────>│ LevelJob                      │
 //!  └────┬────┘  the same thread  │                               │
 //!       │                        │ same, unchecked > keep        │
-//!       │                        │ not current ──> create again  │
+//!       │                        │ not reusable ─> create again  │
 //!       │                        │ new, changed ─> load, create  │
 //!       │                        └───────────────┬───────────────┘
 //!       │ which levels are gone                  │ LevelDone per level
@@ -23,9 +23,9 @@
 //!                                      and `None` if cancelled.
 //! ```
 //!
-//! "Not current" is what `is_current` says. Only WIP levels and those in the folders of the scope
-//! are checked for changes. The others stay, or load with what the cache has, whatever their files
-//! are now. Only one refresh runs at a time.
+//! `can_reuse` says which levels are "not reusable". Only WIP levels and those in the folders of
+//! the scope are checked for changes. The others stay, or load with what the cache has, whatever
+//! their files are now. Only one refresh runs at a time.
 //!
 //! Only [`LevelLoader::refresh`] and the scan are async: they decide what runs, and wait for it.
 //! A folder is one blocking job on one of Tokio's threads, from listing it to creating its level,
@@ -45,7 +45,7 @@ use crate::beatmap::BeatmapSource;
 use crate::cache::{Cache, CachedLevel, Stamps};
 use crate::level::Level;
 use crate::library::Library;
-use crate::progress::Progress;
+use crate::progress::{LevelProgress, Progress};
 use crate::refresh::Refreshed;
 use crate::scan::{FoundLevel, Root, Scan, scan};
 use crate::scope::Scope;
@@ -77,7 +77,7 @@ impl LevelLoader {
 
     /// How many levels the refresh has finished, and how many there are. Folders that were not
     /// listed yet count as levels, so the total can still change.
-    pub fn progress(&self) -> (usize, usize) {
+    pub fn progress(&self) -> LevelProgress {
         self.progress.get()
     }
 
@@ -87,19 +87,31 @@ impl LevelLoader {
         self.cancelled.cancel();
     }
 
-    /// Finds out what changed in `roots` since `known`, and loads that. Levels that fail
-    /// are logged and left out. Without changes, the library stays `known`. `None` if it was cancelled.
+    /// Scans the disk, and returns a library that matches it.
     ///
-    /// `create` makes what the caller keeps for a level, on the thread that loaded it.
-    /// `is_current` is whether that is still right for a level that did not change. If
-    /// not, it is created again.
+    /// A library holds a `T` for each level. The caller chooses what that is. In the game, it is
+    /// `CustomLevel`: the [`Level`] and the game's objects for it.
+    ///
+    /// - `known`: the library from the last refresh. Its levels are used again if they did not
+    ///   change.
+    /// - `scope`: which folders to scan, and which levels to check for changed files.
+    /// - `roots`: the folders that contain the levels.
+    /// - `create`: makes the `T` for a level that was loaded. Runs on several background threads at
+    ///   once.
+    /// - `can_reuse`: whether to keep the `T` of a level whose files did not change. If it returns
+    ///   `false`, `create` makes a new one. The game needs this when a mod registers a characteristic.
+    ///
+    /// A level that cannot be loaded, or for which `create` fails, is logged and is not in the new
+    /// library. If nothing changed, [`Refreshed::library`] is `known` itself.
+    ///
+    /// Returns `None` if [`Self::cancel`] was called.
     pub async fn refresh<T: AsRef<Level> + Send + Sync + 'static>(
         &self,
         known: Arc<Library<T>>,
         scope: &Scope,
         roots: Vec<Root>,
         create: impl Fn(Level) -> Result<T> + Send + Sync + 'static,
-        is_current: impl Fn(&T) -> bool + Send + Sync + 'static,
+        can_reuse: impl Fn(&T) -> bool + Send + Sync + 'static,
     ) -> Option<Refreshed<T>> {
         // Held until the end, so another refresh waits here.
         // TODO: Download remote levels before this, or a slow server holds up the local ones. See
@@ -129,7 +141,7 @@ impl LevelLoader {
                     found,
                     source,
                 };
-                job.run(&cache, &unpack_folder, &create, &is_current)
+                job.run(&cache, &unpack_folder, &create, &can_reuse)
             }
         };
         let folders = scope.folders();
@@ -215,7 +227,7 @@ impl<T: AsRef<Level>> LevelJob<T> {
         cache: &Cache,
         unpack_folder: &Path,
         create: impl Fn(Level) -> Result<T>,
-        is_current: impl Fn(&T) -> bool,
+        can_reuse: impl Fn(&T) -> bool,
     ) -> Option<LevelDone<T>> {
         let LevelJob { found, mut source, known, check } = self;
 
@@ -228,7 +240,7 @@ impl<T: AsRef<Level>> LevelJob<T> {
         // Load, if the files changed. `cached` is `None` if the cache is right already.
         let (loaded, cached) = match unchanged {
             // Nothing changed, so keep it.
-            Some(known) if is_current(&known) => return None,
+            Some(known) if can_reuse(&known) => return None,
             // Only what `create` made is outdated, so the files need not be read again.
             Some(known) => (Ok(T::as_ref(&known).clone()), None),
             None => match Level::load(&mut source, &found, cache, unpack_folder, check) {

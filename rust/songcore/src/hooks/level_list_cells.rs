@@ -8,8 +8,7 @@ use log::error;
 use quest_hook::hook;
 use quest_hook::libil2cpp::{Gc, Il2CppString};
 
-use crate::CUSTOM_LEVEL_PREFIX;
-use crate::hooks::custom_id;
+use crate::beatmap::GameLevel;
 use crate::utils::ExceptionText;
 
 /// Pink, so that they stand out.
@@ -37,6 +36,7 @@ fn set_data_from_level(
         is_updated,
         interactable,
     );
+    let level = GameLevel::of(level);
     let Some(level) = level.as_ref() else {
         return;
     };
@@ -45,7 +45,7 @@ fn set_data_from_level(
     }
 }
 
-fn show_level(this: &mut LevelListTableCell, level: &BeatmapLevel, is_favorite: bool) -> Result<()> {
+fn show_level(this: &mut LevelListTableCell, level: &GameLevel, is_favorite: bool) -> Result<()> {
     // As C#'s `Math.Round`, which PC SongCore uses.
     let bpm = level.beatsPerMinute.round_ties_even() as i32;
     let bpm = Il2CppString::new(bpm.to_string());
@@ -62,8 +62,7 @@ fn show_level(this: &mut LevelListTableCell, level: &BeatmapLevel, is_favorite: 
     name.set_sizeDelta(size).exception_text()?;
 
     if is_favorite {
-        let is_custom = custom_id(level.levelID, CUSTOM_LEVEL_PREFIX);
-        let color = if is_custom { CUSTOM_FAVORITE } else { FAVORITE };
+        let color = if level.is_custom() { CUSTOM_FAVORITE } else { FAVORITE };
         this._favoritesBadgeImage.set_color(color).exception_text()?;
         let mut badge = this._favoritesBadgeImage.get_transform().exception_text()?;
         badge.set_localScale(Vector3 { x: 1.4, y: 1.4, z: 1.4 }).exception_text()?;
@@ -72,18 +71,8 @@ fn show_level(this: &mut LevelListTableCell, level: &BeatmapLevel, is_favorite: 
 }
 
 /// The song's author, then the lighters and mappers, each once. `None` if it has neither of those.
-fn authors_text(level: &BeatmapLevel) -> Option<String> {
-    let mut names: Vec<String> = Vec::new();
-    for list in [level.allLighters, level.allMappers] {
-        let list = list.as_ref().map_or(&[][..], |list| list.as_slice());
-        for name in list.iter().filter_map(|name| name.as_ref()) {
-            // V4 maps have them for each difficulty.
-            let name = name.to_string_lossy();
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
+fn authors_text(level: &GameLevel) -> Option<String> {
+    let names = level.lighters_and_mappers();
     if names.is_empty() {
         return None;
     }
@@ -93,8 +82,7 @@ fn authors_text(level: &BeatmapLevel) -> Option<String> {
         .map(|name| name.replace('<', "<\u{200B}").replace('>', "\u{200B}>"))
         .collect();
     let names = names.join(", ");
-    let song_author = level.songAuthorName.as_ref().map(Il2CppString::to_string_lossy);
-    let song_author = song_author.unwrap_or_default();
+    let song_author = level.song_author();
     Some(format!(
         "<size=80%>{song_author}</size> <size=90%>[<color=#ff69b4>{names}</color>]</size>"
     ))
