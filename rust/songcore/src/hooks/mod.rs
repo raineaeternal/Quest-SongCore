@@ -1,4 +1,4 @@
-//! The self-contained hooks, one module per feature like `cpp/src/Hooks`.
+//! The hooks, one module per feature, as the C++ had them in `src/Hooks` on `main`.
 //!
 //! Every parameter and result uses its `bs_cordl` type, even when it is only
 //! forwarded, so quest-hook's install-time check compares the whole signature
@@ -34,30 +34,21 @@ macro_rules! install_in {
     )*};
 }
 
-mod beatmap_version;
 mod characteristics;
+mod clamp_patches;
+mod cover_lifetime;
 mod custom_labels;
-mod custom_levels_tab;
-mod entitlements;
-mod environment_names;
-mod file_urls;
+mod game_core_installer;
 mod gameplay_colors;
-mod gameplay_installer;
-mod leaderboards;
 mod legacy_bpm_events;
-mod level_bar;
-mod level_filtering;
-mod level_list_cells;
-mod level_lookup;
 mod level_packs;
-mod levels_repository;
-mod movement;
+mod negative_note_jump_speed;
 mod note_spawn_lines;
 mod obstacle_merging;
 mod one_saber;
-mod reload_levels;
+mod song_details;
+mod song_loading;
 mod telemetry;
-mod time_slice_processing;
 
 use bs_cordl::System::Threading::Tasks::Task_1;
 use lapiz_rs::zenject::DiContainer;
@@ -68,27 +59,19 @@ use quest_hook::libil2cpp::{Argument, Gc, Il2CppString, Returned, Type};
 pub fn install() {
     telemetry::install();
     characteristics::install();
-    level_bar::install();
+    cover_lifetime::install();
     level_packs::install();
-    levels_repository::install();
+    song_loading::install();
+    song_details::install();
     legacy_bpm_events::install();
-    movement::install();
-    custom_levels_tab::install();
-    entitlements::install();
-    file_urls::install();
-    level_filtering::install();
-    level_list_cells::install();
-    leaderboards::install();
-    environment_names::install();
-    beatmap_version::install();
-    gameplay_installer::install();
-    time_slice_processing::install();
+    negative_note_jump_speed::install();
+    clamp_patches::install();
+    game_core_installer::install();
 }
 
 /// The hooks that inject the `RuntimeSongLoader`.
 pub fn install_app(container: &mut DiContainer) {
-    level_lookup::install(container);
-    reload_levels::install(container);
+    song_loading::install_app(container);
     custom_labels::install(container);
     gameplay_colors::install(container);
 }

@@ -85,10 +85,10 @@ impl Packs {
         //
         // The game's repository, `shown`, is where it looks up every pack and level. The game
         // fills it with its own packs and does not know about ours, so we add them. It is a copy
-        // that only we change, see `hooks/levels_repository.rs`.
+        // that only we change, see `hooks/song_loading.rs`.
         //
         // Our repository has no packs of the game. It is what the game gets when it asks for the
-        // custom levels, see `hooks/reload_levels.rs`, and the menu shows its packs as those.
+        // custom levels, see `reload_levels` there, and the menu shows its packs as those.
         //
         //   ours: Custom Levels, Custom WIP Levels, packs of mods
         //   all:  packs of the game + `ours`

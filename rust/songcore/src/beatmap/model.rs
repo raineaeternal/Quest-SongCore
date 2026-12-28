@@ -22,7 +22,7 @@ impl LevelsModel {
     }
 
     /// Makes the game use `repository` from now on. Whoever has the old one does not notice, so this
-    /// is only for right after the game has loaded its packs, see `hooks/levels_repository.rs`.
+    /// is only for right after the game has loaded its packs, see `hooks/song_loading.rs`.
     /// After that, use [`LevelsRepository::replace_contents`].
     pub fn set_repository(&mut self, repository: NonNullGc<LevelsRepository>) {
         set_field!(self.object._allLoadedBeatmapLevelsRepository = repository.as_gc().type_cast());

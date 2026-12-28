@@ -153,7 +153,7 @@ sequenceDiagram
 ## Playing a level
 
 1. The menu shows the packs of `Packs`, which list the game object of each `CustomLevel`.
-2. The game asks for a level by its ID. `hooks/level_lookup.rs` answers from the library, and
+2. The game asks for a level by its ID. `hooks/song_loading.rs` answers from the library, and
    `CustomLevel::data` makes the list of files to play, the first time only.
 3. `hooks/gameplay_colors.rs` applies the level's colors as the game sets up the gameplay scene.
 4. The services in `overrides` read the level when the GameCore container is made, and the hooks that
@@ -163,7 +163,7 @@ sequenceDiagram
 
 | To | Do this |
 | --- | --- |
-| Change a game method | Add a module to `hooks`, and call its `install` from `hooks/mod.rs` |
+| Change a game method | Add the hook to the module of its feature in `hooks`, or add a module and call its `install` from `hooks/mod.rs` |
 | Add a service | Add it to `Service` in `zenject.rs` and bind it in `services.rs`. It also needs a C++ class |
 | Add something for mods | Add it here, then to `api.rs` in `songcore_ui` and the headers in `shared` |
 | Add work that does not need the game | Put it in `song_load_rs`, where it can be tested on a PC |

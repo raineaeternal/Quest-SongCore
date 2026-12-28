@@ -37,6 +37,8 @@ object as the `bs_cordl` type, so it needs no copy. `of` wraps one, and `type_ca
 A hook gives every parameter its `bs_cordl` type, also those that it only forwards, so that the
 check covers the whole signature.
 
+`rust/songcore/src/hooks` has one module per feature, grouped as in `src/Hooks` on `main`.
+
 A hook that needs state is an `#[affinity_hook]` from lapiz_rs instead, with the Zenject
 service that has the state in `#[inject]`. It works the same, but lapiz installs it when
 the container starts and removes it when that is disposed. It can also be `final`, which
