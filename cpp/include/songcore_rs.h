@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "System/Collections/Generic/Dictionary_2.hpp"
 #include "UnityEngine/Color.hpp"
 #include "beatsaber-hook/stringw.hpp"
 #include "common.h"
@@ -20,12 +21,21 @@ class BeatmapLevel;
 class BeatmapLevelPack;
 }
 
+namespace UnityEngine {
+class Sprite;
+}
+
 namespace Zenject {
 class DiContainer;
 }
 
 namespace SongCore::SongLoader {
+class NavigationControllerUpdater;
 class RuntimeSongLoader;
+}
+
+namespace SongCore::UI {
+class PlayButtonsUpdater;
 }
 
 namespace SongCore::Overrides {
@@ -132,5 +142,21 @@ struct songcore_rs_level_details {
     bool const* one_saber;
 };
 void songcore_rs_level_details_of(SongCore::SongLoader::RuntimeSongLoader* loader, songcore_rs_beatmap_key const* key, void (*visit)(void* context, songcore_rs_level_details const* details), void* context);
+
+// PlayButtonsUpdater and NavigationControllerUpdater. Zenject's Initialize and Dispose, and the
+// selected level.
+void songcore_rs_play_buttons_initialize(SongCore::UI::PlayButtonsUpdater* self);
+void songcore_rs_play_buttons_dispose(SongCore::UI::PlayButtonsUpdater* self);
+void songcore_rs_play_buttons_level_selected(SongCore::UI::PlayButtonsUpdater* self, songcore_rs_beatmap_key const* key);
+void songcore_rs_song_list_initialize(SongCore::SongLoader::NavigationControllerUpdater* self);
+void songcore_rs_song_list_dispose(SongCore::SongLoader::NavigationControllerUpdater* self);
+
+// The dictionary with the icons in the folders of levels, which Rust fills. IconCache keeps it in a
+// field, because Unity unloads sprites that no field refers to. Null without a loader.
+System::Collections::Generic::Dictionary_2<StringW, UnityEngine::Sprite*>* songcore_rs_path_icons(SongCore::SongLoader::RuntimeSongLoader* loader);
+
+// The icon in a level's folder. The loader caches it and may destroy it later. Null if there
+// is no such file. Main thread.
+UnityEngine::Sprite* songcore_rs_icon_for_path(SongCore::SongLoader::RuntimeSongLoader* loader, SongCoreStr path);
 
 }

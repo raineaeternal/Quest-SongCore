@@ -423,6 +423,7 @@ These hooks answer the game from the library. They get the loader by injection:
 | `GetBeatmapLevelById`, `GetBeatmapLevel` | Fall back to the library if the game finds nothing. |
 | `CheckBeatmapLevelDataExistsAsync` | Whether the library has the custom level. |
 | `LoadBeatmapLevelDataAsync` | The level data, from the game's cache or the level. It is added to that cache, so the game can evict it. [Checks the level](#opened-levels). |
+| `LoadAllBeatmapLevelPacks` | The game makes a repository without our packs. If the levels are loaded already, this requests a refresh of the packs. |
 | `ReloadCustomLevelPackCollectionAsync` | Our repository, once the first refresh is done. Follows the game's cancellation token. |
 
 ### The song list
@@ -433,7 +434,7 @@ and selects, in this order:
 1. The new version of the selected level, found by its path. Editing a level changes its hash, and so
    its ID.
 2. The selected level.
-3. The next level in the old list that still exists, or else the previous one.
+3. The level that is now in its place, or the last one if the list is now shorter.
 
 ## Interface for mods
 

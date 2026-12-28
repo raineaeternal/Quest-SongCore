@@ -3,16 +3,18 @@
 //! The hooks that need the levels inject the `RuntimeSongLoader`. The others only
 //! correct what the game does with their arguments.
 
+use std::mem::offset_of;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use bs_cordl::BGLib::Polyglot::Localization;
 use bs_cordl::GlobalNamespace::{
-    BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader, BeatmapLevelPack,
-    BeatmapLevelsEntitlementModel, BeatmapLevelsModel, BeatmapLevelsRepository, EntitlementStatus,
-    EnvironmentInfoSO, EnvironmentsListModel, IBeatmapLevelData, LevelFilteringNavigationController,
-    LoadBeatmapLevelDataResult, LoadBeatmapLevelDataResult_ErrorType,
-    PlatformLeaderboardViewController, SelectLevelCategoryViewController_LevelCategory as Category,
+    AudioClipAsyncLoader, BeatmapLevel, BeatmapLevelDataVersion, BeatmapLevelLoader,
+    BeatmapLevelPack, BeatmapLevelsEntitlementModel, BeatmapLevelsModel, BeatmapLevelsRepository,
+    EntitlementStatus, EnvironmentInfoSO, EnvironmentsListModel, GameplayCoreSceneSetupData,
+    IBeatmapLevelData, LevelFilteringNavigationController, LoadBeatmapLevelDataResult,
+    LoadBeatmapLevelDataResult_ErrorType, PlatformLeaderboardViewController,
+    SelectLevelCategoryViewController_LevelCategory as Category,
 };
 use bs_cordl::System::Threading::Tasks::Task_1;
 use bs_cordl::System::Threading::{CancellationToken, CancellationTokenSource};
@@ -23,13 +25,15 @@ use lapiz_rs::task::IntoIl2CppTask;
 use lapiz_rs::zenject::DiContainer;
 use log::{error, info, warn};
 use quest_hook::hook;
-use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppObject, Il2CppString, SafePtr};
+use quest_hook::libil2cpp::{
+    Gc, Il2CppArray, Il2CppObject, Il2CppString, SafePtr, unsafe_impl_value_type,
+};
 use song_load_rs::text::{escaped_file_url, version_text};
 
 use crate::beatmap::{LevelsModel, LevelsRepository};
 use crate::hooks::{completed_task, custom_id};
 use crate::runtime::assert_main_thread;
-use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
+use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader, SongTask};
 use crate::utils::ExceptionText;
 use crate::{CUSTOM_LEVEL_PREFIX, CUSTOM_PACK_PREFIX};
 
@@ -52,11 +56,15 @@ pub fn install() {
 pub fn install_app(container: &mut DiContainer) {
     install_in!(
         container,
+        level_packs_loaded,
         reload_levels,
         get_level_by_id,
         get_level,
         level_data_exists,
         load_level_data,
+        load_beatmap_data,
+        load_song,
+        level_data_evicted,
     );
 }
 
@@ -88,11 +96,22 @@ fn load_all_level_packs(this: &mut BeatmapLevelsModel) {
     if let Err(error) = replace_repository(LevelsModel::of(this.into())) {
         error!("Cannot replace the game's levels repository: {error:#}");
     }
+}
 
-    // TODO: Add our packs again here. The new repository has only the game's packs. A refresh
-    // that is running notices that in `Packs::show`, but if none is, our packs stay missing until
-    // the next one that changes something. Calling `SongLoader::update_packs` would fix it, but
-    // needs an affinity hook to get the loader.
+/// The new repository has only the game's packs, so this adds ours again. A hook of its own,
+/// because the game may load its packs before this one is installed, and the hook above must not
+/// miss that.
+#[affinity_hook("", "BeatmapLevelsModel", "LoadAllBeatmapLevelPacks")]
+#[inject(RuntimeSongLoader)]
+fn level_packs_loaded(this: &mut BeatmapLevelsModel) {
+    level_packs_loaded.original(this);
+
+    // The first refresh shows the packs anyway.
+    if let Some(songs) = SongLoader::of(level_packs_loaded.injected())
+        && songs.library().is_some()
+    {
+        songs.update_packs();
+    }
 }
 
 fn replace_repository(mut model: Gc<LevelsModel>) -> Result<()> {
@@ -310,6 +329,86 @@ fn success(data: Gc<IBeatmapLevelData>) -> LoadBeatmapLevelDataResult {
         error!("LoadBeatmapLevelDataResult.Success threw: {error:?}");
         not_found()
     })
+}
+
+// The song of the played level
+//
+// The game counts who uses a song, and frees it when nobody does. Playing a custom level again would
+// count it again, so `songs::SongAudio` gives back what the level already has. It lets go of that
+// when the game evicts the level's data.
+
+/// The compiler-generated `MoveNext` target of `GameplayCoreSceneSetupData`'s async method that
+/// loads a level to play. `bs_cordl` has no nested generated structs, so this declares what the
+/// hook reads.
+#[repr(C)]
+struct LoadBeatmapData {
+    state: i32,
+    builder: [usize; 3],
+    /// `<>4__this`.
+    setup: Gc<GameplayCoreSceneSetupData>,
+    locals: [usize; 5],
+}
+unsafe_impl_value_type!(in quest_hook::libil2cpp for LoadBeatmapData => "" . "GameplayCoreSceneSetupData/<LoadAndTransformBeatmapDataAsync>d__32");
+
+// As bs-cordl's C++ headers have it.
+const _: () = assert!(offset_of!(LoadBeatmapData, setup) == 0x20);
+const _: () = assert!(size_of::<LoadBeatmapData>() == 0x50);
+
+/// Tells `load_song`, which the original calls, what is about to be played.
+#[affinity_hook(
+    "",
+    "GameplayCoreSceneSetupData/<LoadAndTransformBeatmapDataAsync>d__32",
+    "MoveNext"
+)]
+#[inject(RuntimeSongLoader)]
+fn load_beatmap_data(this: &mut LoadBeatmapData) {
+    let songs = SongLoader::of(load_beatmap_data.injected());
+    // Until the original returns.
+    let _loading = songs.as_ref().map(|songs| songs.audio.loading(this.setup));
+    load_beatmap_data.original(this);
+}
+
+/// Final, because it may skip the original, see `note_spawn_lines`.
+#[affinity_hook("", "AudioClipAsyncLoaderExtensions", "LoadSong", final)]
+#[inject(RuntimeSongLoader)]
+fn load_song(loader: Gc<AudioClipAsyncLoader>, data: Gc<IBeatmapLevelData>) -> Gc<SongTask> {
+    let Some(songs) = SongLoader::of(load_song.injected()) else {
+        return load_song.original(loader, data);
+    };
+    let request = songs.audio.request(loader, data).unwrap_or_else(|error| {
+        error!("Cannot tell whether the level has its song: {error:#}");
+        None
+    });
+    let Some(request) = request else {
+        return load_song.original(loader, data);
+    };
+    if let Some(task) = request.loaded {
+        return task;
+    }
+    let task = load_song.original(loader, data);
+    songs.audio.loaded(data, task);
+    task
+}
+
+/// The game leaves the data of a custom level loaded, so this unloads it.
+#[affinity_hook("", "BeatmapLevelLoader", "HandleItemWillBeRemovedFromCache")]
+#[inject(RuntimeSongLoader)]
+fn level_data_evicted(
+    this: &mut BeatmapLevelLoader,
+    level_id: Gc<Il2CppString>,
+    data: Gc<IBeatmapLevelData>,
+) {
+    if let Some(songs) = SongLoader::of(level_data_evicted.injected()) {
+        songs.audio.evicted(data);
+    }
+    level_data_evicted.original(this, level_id, data);
+
+    if custom_id(level_id, CUSTOM_LEVEL_PREFIX)
+        && let Some(mut loader) = this._beatmapLevelDataLoader.as_nonnull()
+        && let Err(error) = loader.TryUnload(level_id)
+    {
+        error!("TryUnload threw: {error:?}");
+    }
 }
 
 // Entitlements

@@ -3,12 +3,14 @@
 #include "custom-types/macros.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "System/Object.hpp"
-#include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
+#include "SongLoader/RuntimeSongLoader.hpp"
+
+#include <string_view>
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, IconCache, System::Object, System::IDisposable*) {
-    DECLARE_CTOR(ctor);
+    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader);
     DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &System::IDisposable::Dispose);
 
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Sprite*, _colorsIcon);
@@ -25,10 +27,15 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, IconCache, System::Object, System
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Sprite*, _missingSuggestionIcon);
     DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Sprite*, _deleteIcon);
 
+    // The icons in the folders of levels, which rust/songcore/src/icons.rs adds and removes. Unity
+    // needs this field to keep the sprites alive: it does not see Rust's references.
     using IconDict = System::Collections::Generic::Dictionary_2<StringW, UnityEngine::Sprite*>;
     DECLARE_INSTANCE_FIELD_PRIVATE(IconDict*, _pathIcons);
+
+    DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
     public:
-        UnityEngine::Sprite* GetIconForPath(std::filesystem::path const& path);
+        /// @brief the icon in a level's folder, which Rust caches. Null if there is no such file
+        UnityEngine::Sprite* GetIconForPath(std::string_view path);
 
         UnityEngine::Sprite* GetColorsIcon();
         __declspec(property(get=GetColorsIcon)) UnityEngine::Sprite* ColorsIcon;
@@ -68,13 +75,4 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, IconCache, System::Object, System
 
         UnityEngine::Sprite* GetDeleteIcon();
         __declspec(property(get=GetDeleteIcon)) UnityEngine::Sprite* DeleteIcon;
-
-        static IconCache* get_instance() { return _instance; }
-    private:
-        static IconCache* _instance;
-        static constexpr size_t MAX_ICON_CACHE_COUNT = 50;
-        /// @brief keeps track of the last used icons, and if the cache has too many used icons, the least used will be removed
-        std::list<std::filesystem::path> _lastUsedIcons;
-
-        void PathWasUsed(std::filesystem::path const& path);
 };

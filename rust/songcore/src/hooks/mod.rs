@@ -46,6 +46,7 @@ mod negative_note_jump_speed;
 mod note_spawn_lines;
 mod obstacle_merging;
 mod one_saber;
+mod play_buttons;
 mod song_details;
 mod song_loading;
 mod telemetry;
@@ -79,6 +80,7 @@ pub fn install_app(container: &mut DiContainer) {
 /// The hooks that inject the services of the menu.
 pub fn install_menu(container: &mut DiContainer) {
     obstacle_merging::install(container);
+    play_buttons::install(container);
 }
 
 /// The hooks that inject the `overrides` of the level being played.

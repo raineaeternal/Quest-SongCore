@@ -1,11 +1,8 @@
 #pragma once
 
 // The only C++ the Rust crates call into. Declared again in
-// rust/songcore/src/bridge.rs; keep the two in sync. The same pointers cross,
-// named there by the bs_cordl types and, for SongCore's own classes, by Rust's
-// own description of them.
+// rust/songcore/src/bridge.rs; keep the two in sync.
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,7 +32,8 @@ using sc_basic_data = System::Collections::Generic::Dictionary_2<
     System::ValueTuple_3<GlobalNamespace::GameplayType, GlobalNamespace::BeatmapCharacteristic, GlobalNamespace::BeatmapDifficulty>,
     GlobalNamespace::BeatmapBasicData*>;
 
-// What a CustomBeatmapLevel is made of.
+// What a CustomBeatmapLevel is made of. LevelArgs in rust/songcore/src/bridge.rs must have the same
+// fields in the same order.
 struct sc_level_args {
     SongCoreStr folder;
     StringW id;
@@ -55,22 +53,18 @@ struct sc_level_args {
 };
 
 extern "C" {
-// What only C++ can do, because it works with SongCore's own custom types.
-
-// Null after logging an error.
-SongCore::SongLoader::CustomBeatmapLevel* sc_new_level(sc_level_args const* args);
-
 // Startup: il2cpp helpers, custom-types registration and BSML.
 void sc_install() noexcept;
 
-// The level packs. Main thread.
-// A CustomLevelPack without levels. Null after logging an error.
+// Making objects of SongCore's own classes. Null after logging an error.
+// A CustomBeatmapLevel.
+SongCore::SongLoader::CustomBeatmapLevel* sc_new_level(sc_level_args const* args);
+// A CustomLevelPack without levels.
 GlobalNamespace::BeatmapLevelPack* sc_new_level_pack(StringW id, StringW name, UnityEngine::Sprite* cover);
 
-// BSML::Lite::ArrayToSprite. Null on failure.
+// Decoding images, with BSML. Main thread. Null on failure.
+// BSML::Lite::ArrayToSprite, for covers and characteristics.
 UnityEngine::Sprite* sc_sprite_from_array(uint8_t const* data, size_t length);
-
-// IconCache::GetIconForPath, so Rust hooks get the custom characteristic icons.
-// Null without the service or when the file does not load.
-UnityEngine::Sprite* sc_icon_for_path(char const* path);
+// BSML::Utilities::LoadSpriteRaw, for icons in the UI. It has another size.
+UnityEngine::Sprite* sc_icon_from_array(uint8_t const* data, size_t length);
 }

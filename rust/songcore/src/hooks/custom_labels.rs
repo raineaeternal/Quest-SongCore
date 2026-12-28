@@ -2,10 +2,7 @@
 //! labels on the detail view's segmented controls, from the `Info.dat`
 //! details. The controls show the game's names until the level is custom.
 
-use std::ffi::CString;
 use std::iter::repeat_n;
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
 
 use anyhow::{Context, Result};
 use bs_cordl::GlobalNamespace::{
@@ -15,14 +12,11 @@ use bs_cordl::GlobalNamespace::{
 use bs_cordl::HMUI::IconSegmentedControl_DataItem;
 use bs_cordl::System::Collections::Generic::{HashSet_1, List_1};
 use bs_cordl::System::Nullable_1;
-use bs_cordl::UnityEngine::Sprite;
 use lapiz_rs::affinity_hook;
 use lapiz_rs::zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
-use crate::bridge;
-use crate::runtime::assert_main_thread;
 use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
 use crate::types::{BeatmapKey, Characteristic, Difficulty, DifficultyMask};
 use crate::utils::ExceptionText;
@@ -118,7 +112,7 @@ fn set_characteristic_labels(
         };
         let label = details.label.as_deref().unwrap_or(&info.serialized_name);
         let own_icon = details.icon.as_deref().filter(|file| !file.is_empty());
-        let mut icon = own_icon.map(|file| load_icon(&level.folder.join(file))).unwrap_or_default();
+        let mut icon = own_icon.map(|file| songs.icons.get(&level.folder.join(file))).unwrap_or_default();
         if icon.is_null() {
             icon = info.icon();
         }
@@ -130,16 +124,6 @@ fn set_characteristic_labels(
     segmented.SetData(items).exception_text()?;
     segmented.SelectCellWithNumber(selected).exception_text()?;
     Ok(())
-}
-
-/// Null if there is no such file.
-fn load_icon(path: &Path) -> Gc<Sprite> {
-    // Unity only makes sprites there.
-    assert_main_thread();
-    // A path with a null in it is no file either.
-    let path = CString::new(path.as_os_str().as_bytes()).unwrap_or_default();
-    // SAFETY: `path` is null-terminated and lives this long.
-    unsafe { bridge::sc_icon_for_path(path.as_ptr()) }
 }
 
 /// As [`set_characteristic_labels`], for the selected characteristic.

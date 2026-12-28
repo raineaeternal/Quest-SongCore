@@ -82,6 +82,9 @@ flowchart TD
 | [`overrides`](src/overrides.rs) | What the level being played forces on the gameplay scene |
 | [`characteristics`](src/characteristics.rs) | Keeps the game's list of characteristics in step with the registered ones |
 | [`registry`](src/registry) | What mods register: capabilities, characteristics, level packs, play button |
+| [`play_buttons`](src/play_buttons.rs) | Disables the play buttons while the selected level cannot be played |
+| [`song_list`](src/song_list.rs) | Updates the menu's song list when the levels change |
+| [`icons`](src/icons.rs) | The icons in the folders of levels |
 | [`level_select`](src/level_select.rs) | Tells mods which level the player selected |
 | [`config`](src/config.rs) | The settings and the level folders |
 | [`event`](src/event.rs) | Subscribers and unsubscribing |
@@ -102,7 +105,7 @@ flowchart LR
         subgraph app["App container: until a soft restart"]
             rsl["RuntimeSongLoader<br/>owns the SongLoader"]
             subgraph menu["Menu container"]
-                merging["ObstacleMergingOverride<br/>UI services"]
+                merging["PlayButtonsUpdater<br/>NavigationControllerUpdater<br/>ObstacleMergingOverride<br/>UI services"]
             end
             subgraph core["GameCore container: one play of a level"]
                 saber["OneSaberOverride<br/>RotationSpawnLinesOverride"]
