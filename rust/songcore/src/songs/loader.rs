@@ -17,6 +17,7 @@ use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_re
 use song_load_rs::{LevelLoader, LevelProgress, Library, Scope};
 use tokio::sync::mpsc::unbounded_channel;
 
+use super::audio::SongAudio;
 use super::events::{Events, Outcome};
 use super::level::{CustomDifficulty, CustomLevel, LevelFactory};
 use super::packs::Packs;
@@ -24,6 +25,7 @@ use super::refresh::{OnDone, Requests};
 use crate::beatmap::{GameLevel, LevelsModel};
 use crate::characteristics::Characteristics;
 use crate::config::CONFIG;
+use crate::icons::PathIcons;
 use crate::runtime::{Runtime, assert_main_thread};
 use crate::types::BeatmapKey;
 use crate::zenject;
@@ -62,6 +64,7 @@ const _: () = assert!(size_of::<RuntimeSongLoader>() == 24);
 
 /// Finds, loads, keeps and deletes the levels of one run of the game. A soft
 /// restart makes a new one.
+/// TODO: Split this into other types instead of being a global huge context?
 pub struct SongLoader {
     /// Every custom level that is loaded, normal and WIP, with lookups by path, ID and hash. Get it
     /// with [`Self::library`].
@@ -79,6 +82,8 @@ pub struct SongLoader {
     pub(super) packs_changed: AtomicBool,
 
     pub characteristics: Arc<Characteristics>,
+    pub audio: SongAudio,
+    pub icons: PathIcons,
     pub(super) factory: LevelFactory,
     pub(super) model: SafePtr<LevelsModel>,
     /// `None` if the game does not have one.
@@ -119,6 +124,8 @@ impl SongLoader {
             packs: Packs::new().context("cannot make the level packs")?,
             packs_changed: AtomicBool::new(false),
             characteristics,
+            audio: SongAudio::default(),
+            icons: PathIcons::new().context("cannot make the icon cache")?,
             factory: LevelFactory::new(container).context("cannot make the level factory")?,
             model: SafePtr::new(zenject::resolve(container)?),
             scenes: scenes.as_nonnull().map(SafePtr::new),
@@ -169,6 +176,7 @@ impl SongLoader {
         drop(current);
         self.cancel();
         self.set_library(None);
+        self.icons.clear();
     }
 
     /// The levels, or `None` before the first refresh is done. For several questions,

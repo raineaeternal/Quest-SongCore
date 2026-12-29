@@ -1,7 +1,7 @@
 //! Finishes the bindings `GameplayCoreInstaller::InstallBindings` left.
 //!
 //! The game clamps the note jump speed positive while building
-//! `BeatmapObjectSpawnController.InitData`. hooks/movement.rs keeps
+//! `BeatmapObjectSpawnController.InitData`. hooks/negative_note_jump_speed.rs keeps
 //! `VariableMovementDataProvider` from clamping it again every frame, but its
 //! initial value is already clamped without the patch here, so a negative
 //! speed from the level still would not survive.

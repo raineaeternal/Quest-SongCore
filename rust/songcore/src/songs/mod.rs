@@ -11,6 +11,7 @@
 //! The loader has the [`Events`] too. Only the subscriptions of mods are static, in
 //! `api`, because mods subscribe before the game starts.
 
+mod audio;
 mod events;
 mod game;
 mod level;
@@ -18,6 +19,7 @@ mod loader;
 mod packs;
 mod refresh;
 
+pub use audio::{SongAudio, SongTask};
 pub use events::{Events, Outcome};
 pub use level::{CustomDifficulty, CustomLevel};
 pub use loader::{RuntimeSongLoader, SongLoader};

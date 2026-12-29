@@ -1,46 +1,35 @@
 #pragma once
 
+#include <cstdint>
+
 #include "custom-types/macros.hpp"
+#include "System/IDisposable.hpp"
 #include "System/Object.hpp"
 #include "Zenject/IInitializable.hpp"
-#include "System/IDisposable.hpp"
-#include "UnityEngine/UI/Button.hpp"
-
-#include "songcore_rs.h"
-#include "LevelSelect.hpp"
 
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
-#include "GlobalNamespace/StandardLevelDetailView.hpp"
-#include "GlobalNamespace/LevelSelectionNavigationController.hpp"
-#include "SongLoader/CustomBeatmapLevel.hpp"
+#include "LevelSelect.hpp"
+#include "SongLoader/RuntimeSongLoader.hpp"
 
+// Disables the play buttons. Rust has the logic and declares the same class, so keep
+// the fields the same as in rust/songcore/src/play_buttons.rs.
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Object, Zenject::IInitializable*, System::IDisposable*) {
-    DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect);
+    DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect, SongLoader::RuntimeSongLoader* runtimeSongLoader);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
     DECLARE_INSTANCE_FIELD_PRIVATE(LevelSelect*, _levelSelect);
-
-    DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::UI::Button*, _playButton);
-    DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::UI::Button*, _practiceButton);
+    DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
 
     DECLARE_OVERRIDE_METHOD_MATCH(void, Initialize, &Zenject::IInitializable::Initialize);
     DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &System::IDisposable::Dispose);
 
     private:
-        void SetIsRefreshing(bool isRefreshing);
         void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);
 
-        bool IsPlayerAllowedToStart();
-        void UpdatePlayButtonsState();
-
-        /// @brief whether there are any disabling mod infos
-        bool _anyDisablingModInfos;
-        bool _isRefreshing;
-        bool _levelIsCustom;
-        bool _levelIsWIP;
-        bool _missingRequirements;
         std::uint64_t _refreshStartedSubscription;
         std::uint64_t _refreshEndedSubscription;
         std::uint64_t _disablingModsSubscription;
-        void HandleDisablingModsChanged(std::span<songcore_rs_disabling_mod const> disablingMods);
-        static void DisablingModsSink(void* context, songcore_rs_disabling_mod const* mods, size_t count);
+        bool _isWIP;
+        bool _missesRequirements;
 };
+
+static_assert(sizeof(SongCore::UI::PlayButtonsUpdater) == 72);

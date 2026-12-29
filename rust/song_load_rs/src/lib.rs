@@ -24,6 +24,7 @@ mod progress;
 mod refresh;
 mod scan;
 mod scope;
+mod selection;
 pub mod text;
 
 pub use beatmap::{BeatmapFile, BeatmapSource, delete_level};
@@ -36,6 +37,7 @@ pub use progress::LevelProgress;
 pub use refresh::Refreshed;
 pub use scan::{FoundLevel, Root};
 pub use scope::Scope;
+pub use selection::index_to_select;
 
 /// Compiles the examples in the README.
 #[cfg(doctest)]

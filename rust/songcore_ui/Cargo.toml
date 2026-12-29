@@ -42,5 +42,6 @@ features = [
     "BeatmapLevel",
     "BeatmapLevelPack",
     "BeatmapLevelsRepository",
+    "UnityEngine+Sprite",
     "Zenject+DiContainer",
 ]

@@ -37,6 +37,8 @@ object as the `bs_cordl` type, so it needs no copy. `of` wraps one, and `type_ca
 A hook gives every parameter its `bs_cordl` type, also those that it only forwards, so that the
 check covers the whole signature.
 
+`rust/songcore/src/hooks` has one module per feature, grouped as in `src/Hooks` on `main`.
+
 A hook that needs state is an `#[affinity_hook]` from lapiz_rs instead, with the Zenject
 service that has the state in `#[inject]`. It works the same, but lapiz installs it when
 the container starts and removes it when that is disposed. It can also be `final`, which
@@ -59,11 +61,15 @@ hooks on the same method. PC builds use `retour`.
 
 ## Custom types and BSML
 
-Rust creates no game classes. What the game must see as a SongCore class, or what needs a
-BSML layout, stays a `custom-types` class in `cpp`, and Rust drives it through
-`cpp/src/RustBridge.cpp`: a small `sc_*` function per thing Rust needs. The state those
-classes show lives in Rust, so their C++ is thin: read the level, call `songcore_rs_*`,
-raise the event.
+Rust registers no game classes. What the game must see as a SongCore class, or what needs a
+BSML layout, stays a `custom-types` class in `cpp`. The state and logic of those classes live
+in Rust, so their C++ is thin: call `songcore_rs_*`, or raise the event. The other way,
+`cpp/src/RustBridge.cpp` has the few `sc_*` functions that Rust calls: startup, making
+objects of SongCore's classes, and decoding images with BSML.
+
+C++ makes the objects of these classes, so Rust needs no copy of a class only to make one.
+`beatmap/level.rs` gives `sc_new_level` a `sc_level_args`, which `bridge.rs` declares as `LevelArgs`, and
+`beatmap/pack.rs` calls `sc_new_level_pack`. Keep the fields of the two structs the same.
 
 State belongs to a service, not to a static. C++ registers the class, and Rust declares the
 same one with `unsafe_impl_reference_type!`, so that Rust can resolve it and inject it into
@@ -71,7 +77,9 @@ hooks. Both sides assert its size; keep the fields the same.
 
 | Class | Container | State |
 | --- | --- | --- |
-| `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh requests and main-thread executor. |
+| `RuntimeSongLoader` | App | One pointer that owns a Rust `songs::SongLoader`: the levels, packs, characteristics, refresh requests, icons of levels, songs that levels have loaded, and main-thread executor. |
+| `PlayButtonsUpdater` | Menu | What the selected level says about playing it, for `play_buttons.rs` and `hooks/play_buttons.rs`. |
+| `NavigationControllerUpdater` | Menu | The menu's controllers and which change is the newest, for `song_list.rs`. |
 | `ObstacleMergingOverride` | Menu | Whether the map that the game is preparing keeps its obstacles unmerged. `hooks/obstacle_merging.rs` sets and reads it. |
 | `OneSaberOverride`, `RotationSpawnLinesOverride` | GameCore | Plain fields, which `overrides.rs` fills in from the level being played. |
 
@@ -83,10 +91,12 @@ and `EARLY` next to it, the mods that asked for a refresh before there was a loa
 
 - Never keep an il2cpp object outside a managed field. The garbage collector cannot see
   Rust's heap.
+- A `SafePtr` only stops the garbage collector. Unity still unloads an asset, such as a sprite, that it
+  cannot reach from the fields of the game's objects. Keep one in such a field too, as `IconCache` does
+  with the dictionary that `icons.rs` fills, or set `HideFlags::DontUnloadUnusedAsset`.
 - Store a reference in a field of a game object with `set_field!`, which calls `write_barrier` on it.
 - `custom_types::Register::AutoRegister` and `BSML::Init` run in `sc_install`, from
-  `rust/songcore_ui/src/startup.rs`. The C++ hooks install there too, so BSML is up when
-  they run.
+  `rust/songcore_ui/src/startup.rs`.
 - Do not hold a state lock across a bridge call into UI code. BSML calls back.
 
 ## Song loading
@@ -152,9 +162,25 @@ Each header includes what it needs, so a mod can include only the headers it use
 
 ## Port status
 
-Everything on `main` is ported except what a C++ custom type or BSML forces to stay C++:
-the level and pack classes, the service classes, the UI views,
-and the hooks that hand those out (`cpp/src/Hooks`). The rest of the C++ is the bridge. Nothing that uses il2cpp has run on a headset yet.
+Everything on `main` is ported, with every hook, except what must stay C++:
+
+| C++ | Why |
+| --- | --- |
+| The class declarations and their shims | Only `custom-types` registers classes with il2cpp. |
+| `sc_new_level`, `sc_new_level_pack` | They make objects of those classes. |
+| `LevelSelect` | It subscribes to C# events, and neither quest-hook-rs nor lapiz_rs can make a delegate. |
+| `ColorsOptions`, `DeleteLevelButton`, `ProgressBar`, `RefreshSongButton`, `RequirementsListManager` and the built-in icons of `IconCache` | BSML UI. |
+| `sc_sprite_from_array`, `sc_icon_from_array` | BSML decodes the images. |
+
+These were thought to block a port, and do not:
+
+- `bs_cordl` has no compiler-generated structs, such as the state machine of an async method. A hook
+  can still name one as `Outer/<Method>d__32`, with a Rust struct that has its layout. See
+  `LoadBeatmapData` in `hooks/song_loading.rs`.
+- State that C++ kept in globals for its hooks is in an injected service.
+- BSML's `MainThreadScheduler` is an async function on `SongLoader::main` that awaits `yield_now()`.
+
+Nothing that uses il2cpp has run on a headset yet.
 
 ## Building and checking
 

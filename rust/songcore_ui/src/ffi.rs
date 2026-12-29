@@ -1,19 +1,25 @@
 //! What C++ calls, declared in `cpp/include/songcore_rs.h`. Keep the two in sync.
 
-use std::ffi::c_void;
+use std::ffi::{OsStr, c_void};
 use std::marker::PhantomData;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::ptr::null;
 use std::sync::Arc;
 
 use beatmap_models::CustomColor;
+use bs_cordl::UnityEngine::Sprite;
 use bs_cordl::Zenject::DiContainer;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
 use songcore_core::Str;
 use songcore_core::config::{CONFIG, Config};
+use songcore_core::icons::IconDictionary;
 use songcore_core::level_select;
 use songcore_core::overrides::{OneSaberOverride, RotationSpawnLinesOverride};
+use songcore_core::play_buttons::PlayButtonsUpdater;
 use songcore_core::registry::capabilities::{CAPABILITIES, Capability};
 use songcore_core::registry::play_button::{self, PLAY_BUTTON};
+use songcore_core::song_list::NavigationControllerUpdater;
 use songcore_core::songs::{RuntimeSongLoader, SongLoader};
 use songcore_core::types::BeatmapKey;
 
@@ -333,4 +339,53 @@ pub unsafe extern "C" fn songcore_rs_level_details_of(
         one_saber: details.one_saber.as_ref(),
     };
     visit(context, &details);
+}
+
+// `PlayButtonsUpdater` and `NavigationControllerUpdater`, on the main thread.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_play_buttons_initialize(this: NonNullGc<PlayButtonsUpdater>) {
+    PlayButtonsUpdater::initialize(this);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_play_buttons_dispose(this: &PlayButtonsUpdater) {
+    this.dispose();
+}
+
+/// `key` is live for the call.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_play_buttons_level_selected(
+    this: &mut PlayButtonsUpdater,
+    key: &BeatmapKey,
+) {
+    this.level_selected(key);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_song_list_initialize(this: NonNullGc<NavigationControllerUpdater>) {
+    NavigationControllerUpdater::initialize(this);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_song_list_dispose(this: &NavigationControllerUpdater) {
+    this.dispose();
+}
+
+/// The dictionary with the icons in the folders of levels, for `IconCache` to keep. Null without a
+/// loader.
+#[unsafe(no_mangle)]
+pub extern "C" fn songcore_rs_path_icons(loader: Gc<RuntimeSongLoader>) -> Gc<IconDictionary> {
+    SongLoader::of(loader).map(|songs| songs.icons.dictionary()).unwrap_or_default()
+}
+
+/// The icon in a level's folder. Null if there is no such file. Main thread.
+///
+/// # Safety
+/// `path` is readable for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn songcore_rs_icon_for_path(loader: Gc<RuntimeSongLoader>, path: Str) -> Gc<Sprite> {
+    // SAFETY: the caller vouches for `path`.
+    let path = Path::new(OsStr::from_bytes(unsafe { path.read() }));
+    SongLoader::of(loader).map(|songs| songs.icons.get(path)).unwrap_or_default()
 }

@@ -1,13 +1,11 @@
 //! The C++ that Rust calls, from `cpp/include/songcore_bridge.h`. Keep the two
 //! in sync.
 
-use std::ffi::c_char;
-
 use bs_cordl::GlobalNamespace::{
     BeatmapBasicData, BeatmapLevel, BeatmapLevelPack, FileSystemPreviewMediaData, GameplayType,
 };
-use bs_cordl::System::ValueTuple_3;
 use bs_cordl::System::Collections::Generic::Dictionary_2;
+use bs_cordl::System::ValueTuple_3;
 use bs_cordl::UnityEngine::Sprite;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
@@ -17,7 +15,8 @@ use crate::types::{Characteristic, Difficulty};
 /// The key of `BeatmapLevel`'s basic data.
 pub type BasicDataKey = ValueTuple_3<GameplayType, Characteristic, Difficulty>;
 
-/// `sc_level_args`: what a `CustomBeatmapLevel` is made of.
+/// `sc_level_args`: what a `CustomBeatmapLevel` is made of. The C++ struct must have the same fields
+/// in the same order.
 #[repr(C)]
 pub struct LevelArgs {
     pub folder: Str,
@@ -39,25 +38,22 @@ pub struct LevelArgs {
 }
 
 unsafe extern "C" {
-    /// Null after logging an error.
-    pub fn sc_new_level(args: *const LevelArgs) -> Gc<BeatmapLevel>;
-
-    // Startup. il2cpp, custom-types, BSML and the C++ hooks that are not in
-    // `hooks` yet.
+    // Startup. il2cpp, custom-types and BSML.
     pub fn sc_install();
 
-    // The level packs. Main thread.
-    /// A `CustomLevelPack` without levels. Null after logging an error.
+    // Making objects of SongCore's own classes. Null after logging an error.
+    /// A `CustomBeatmapLevel`.
+    pub fn sc_new_level(args: *const LevelArgs) -> Gc<BeatmapLevel>;
+    /// A `CustomLevelPack` without levels.
     pub fn sc_new_level_pack(
         id: Gc<Il2CppString>,
         name: Gc<Il2CppString>,
         cover: Gc<Sprite>,
     ) -> Gc<BeatmapLevelPack>;
 
-    /// `BSML::Lite::ArrayToSprite`. Null on failure, which only a broken BSML
-    /// does.
+    // Decoding images, with BSML. Main thread. Null on failure.
+    /// `BSML::Lite::ArrayToSprite`, for covers and characteristics.
     pub fn sc_sprite_from_array(data: *const u8, length: usize) -> Gc<Sprite>;
-    /// `IconCache::GetIconForPath`, for the custom characteristic icons. Null
-    /// without the service or when the file does not load.
-    pub fn sc_icon_for_path(path: *const c_char) -> Gc<Sprite>;
+    /// `BSML::Utilities::LoadSpriteRaw`, for icons in the UI. It has another size.
+    pub fn sc_icon_from_array(data: *const u8, length: usize) -> Gc<Sprite>;
 }

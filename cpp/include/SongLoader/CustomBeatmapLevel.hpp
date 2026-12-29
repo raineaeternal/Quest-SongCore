@@ -24,6 +24,9 @@ DECLARE_CLASS_CODEGEN(SongCore::SongLoader, CustomBeatmapLevel, GlobalNamespace:
                                ::GlobalNamespace::BeatmapDifficulty>,
         ::GlobalNamespace::BeatmapBasicData *> *beatmapBasicData
     );
+    // Frees the path when the level is collected. custom-types only runs the C++ destructor of a
+    // class that declares this.
+    DECLARE_SIMPLE_DTOR();
 
     public:
         /// @brief path to the custom level

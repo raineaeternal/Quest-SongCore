@@ -1,6 +1,6 @@
 //! `ClampPatchesHooks.cpp`: a copy of the game's time slice processing that
 //! clamps the line index. Custom maps use line indices outside 0 to 3, which
-//! the game uses straight into a list of columns. `movement.rs` holds the
+//! the game uses straight into a list of columns. `negative_note_jump_speed.rs` holds the
 //! other clamp patch.
 //!
 //! The game's divide-by-zero bug leaves nulls in the lists, so the hook drops
