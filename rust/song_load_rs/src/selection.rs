@@ -27,10 +27,14 @@ pub fn index_to_select<T: PartialEq>(
     let last = after.len().checked_sub(1)?;
     let old_index = before.iter().position(|id| *id == selected);
 
-    // An edited level has a new ID, so look for that one instead.
+    // An edited level has a new ID, so look for that one first.
     if let Some(wanted) = replaced_by
         && let Some(index) = after.iter().position(|id| *id == wanted)
     {
+        return Some(index);
+    }
+    // The level may have moved, for example because one above it is gone.
+    if let Some(index) = after.iter().position(|id| *id == selected) {
         return Some(index);
     }
 
