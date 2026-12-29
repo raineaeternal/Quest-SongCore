@@ -22,7 +22,8 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 # `tokio` builds the background runtime with its threads attached to il2cpp.
-lapiz_rs = { git = "https://github.com/bsq-ports/lapiz_rs.git", features = ["tokio"] }
+# TODO: Use `main` once https://github.com/raineaeternal/Lapiz/pull/94 is merged.
+lapiz_rs = { git = "https://github.com/raineaeternal/Lapiz.git", branch = "feat/rust-async", features = ["tokio"] }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 
 # Sends `log` to paper2, which build.rs links.
@@ -48,6 +49,8 @@ features = [
     "BeatmapCharacteristicSO",
     "BeatmapDataItem",
     "BeatmapDataLoader",
+    "BeatmapDataObstaclesMergingTransform",
+    "BeatmapDataTransformHelper",
     "BeatmapBasicData",
     "BeatmapCharacteristic",
     "BeatmapDifficulty",

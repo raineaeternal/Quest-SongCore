@@ -12,8 +12,8 @@ use bs_cordl::GlobalNamespace::{
 use bs_cordl::System::Nullable_1;
 use bs_cordl::System::Threading::CancellationToken;
 use bs_cordl::System::Threading::Tasks::Task_1;
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
-use lapiz_rs::zenject::DiContainer;
 use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppString};
 
@@ -55,7 +55,7 @@ fn level_data(level: &CustomLevel) -> Gc<IBeatmapLevelData> {
     })
 }
 
-#[affinity_hook("", "BeatmapLevelsRepository", "GetBeatmapLevelById")]
+#[affinity_hook(BeatmapLevelsRepository::GetBeatmapLevelById)]
 #[inject(RuntimeSongLoader)]
 fn get_level_by_id(
     this: &mut BeatmapLevelsRepository,
@@ -70,7 +70,7 @@ fn get_level_by_id(
     level.map_or(result, |level| level.object.as_gc().type_cast())
 }
 
-#[affinity_hook("", "BeatmapLevelsModel", "GetBeatmapLevel")]
+#[affinity_hook(BeatmapLevelsModel::GetBeatmapLevel)]
 #[inject(RuntimeSongLoader)]
 fn get_level(
     this: &mut BeatmapLevelsModel,
@@ -85,7 +85,7 @@ fn get_level(
     level.map_or(result, |level| level.object.as_gc().type_cast())
 }
 
-#[affinity_hook("", "BeatmapLevelsModel", "CheckBeatmapLevelDataExistsAsync")]
+#[affinity_hook(BeatmapLevelsModel::CheckBeatmapLevelDataExistsAsync)]
 #[inject(RuntimeSongLoader)]
 fn level_data_exists(
     this: &mut BeatmapLevelsModel,
@@ -102,7 +102,7 @@ fn level_data_exists(
     level_data_exists.original(this, level_id, version, token)
 }
 
-#[affinity_hook("", "BeatmapLevelsModel", "LoadBeatmapLevelDataAsync")]
+#[affinity_hook(BeatmapLevelsModel::LoadBeatmapLevelDataAsync)]
 #[inject(RuntimeSongLoader)]
 fn load_level_data(
     this: &mut BeatmapLevelsModel,

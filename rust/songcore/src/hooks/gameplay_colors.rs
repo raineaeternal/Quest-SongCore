@@ -14,8 +14,8 @@ use bs_cordl::GlobalNamespace::{
     PracticeSettings, SettingsManager,
 };
 use bs_cordl::UnityEngine::Color;
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
-use lapiz_rs::zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{ByRef, Gc, Il2CppString};
 
@@ -129,11 +129,11 @@ fn override_color_scheme(
     .exception_text()
 }
 
-#[affinity_hook("", "GameplayCoreSceneSetupData", ".ctor")]
+#[affinity_hook(GameplayCoreSceneSetupData::_ctor, method = ".ctor")]
 #[inject(RuntimeSongLoader)]
 fn gameplay_core_scene_setup_data_ctor(
     this: &mut GameplayCoreSceneSetupData,
-    beatmap_key: ByRef<BeatmapKey>,
+    #[untyped] beatmap_key: ByRef<BeatmapKey>,
     beatmap_level: Gc<BeatmapLevel>,
     gameplay_modifiers: Gc<GameplayModifiers>,
     player_specific_settings: Gc<PlayerSpecificSettings>,

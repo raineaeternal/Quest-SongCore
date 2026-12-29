@@ -40,7 +40,8 @@ check covers the whole signature.
 A hook that needs state is an `#[affinity_hook]` from lapiz_rs instead, with the Zenject
 service that has the state in `#[inject]`. It works the same, but lapiz installs it when
 the container starts and removes it when that is disposed. It can also be `final`, which
-quest-hook-rs's cannot. If flamingo refuses such a hook, lapiz stops the game.
+quest-hook-rs's cannot. It targets a method by its `bs_cordl` path, which checks the
+signature when the mod compiles. If flamingo refuses such a hook, lapiz stops the game.
 
 ## `bs_cordl`
 
@@ -105,9 +106,10 @@ and `EARLY` next to it, the mods that asked for a refresh before there was a loa
 
 Async code runs in two places:
 
-- `SongLoader::main` is lapiz's `UnityExecutor`, bound into the App container. Everything
+- `SongLoader::main` is lapiz's `MainThreadScopedExecutor` in the App container. Everything
   that runs an event goes through it. A soft restart disposes that container, which cancels
-  its work, so a refresh stops when its game is gone.
+  its work, so a refresh stops when its game is gone. Lapiz's other executor,
+  `UnityMainThreadExecutor`, is global and does not stop then.
 - `SongLoader::background` is a Tokio runtime from lapiz, whose threads are attached to il2cpp.
 
 Do not block the main thread on async work, which may need the main thread itself. Hold

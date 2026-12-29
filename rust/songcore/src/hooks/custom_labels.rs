@@ -16,8 +16,8 @@ use bs_cordl::HMUI::IconSegmentedControl_DataItem;
 use bs_cordl::System::Collections::Generic::{HashSet_1, List_1};
 use bs_cordl::System::Nullable_1;
 use bs_cordl::UnityEngine::Sprite;
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
-use lapiz_rs::zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Gc, Il2CppArray, Il2CppString};
 
@@ -31,15 +31,18 @@ pub fn install(container: &mut DiContainer) {
     install_in!(container, set_content, handle_characteristic_selected,);
 }
 
-#[affinity_hook("", "StandardLevelDetailView", "SetContent")]
+#[affinity_hook(
+    StandardLevelDetailView::SetContent_BeatmapLevel_BeatmapDifficultyMask_HashSet_1_BeatmapDifficulty_Nullable_1_PlayerData0,
+    method = "SetContent"
+)]
 #[inject(RuntimeSongLoader)]
 fn set_content(
     this: &mut StandardLevelDetailView,
     level: Gc<BeatmapLevel>,
-    allowed_difficulty_mask: DifficultyMask,
+    #[untyped] allowed_difficulty_mask: DifficultyMask,
     not_allowed_characteristics: Gc<HashSet_1<BeatmapCharacteristic>>,
-    default_difficulty: Difficulty,
-    default_characteristic: Nullable_1<Characteristic>,
+    #[untyped] default_difficulty: Difficulty,
+    #[untyped] default_characteristic: Nullable_1<Characteristic>,
     player_data: Gc<PlayerData>,
 ) {
     set_content.original(
@@ -66,16 +69,12 @@ fn set_content(
 }
 
 /// After a characteristic is selected, the difficulty labels are set again.
-#[affinity_hook(
-    "",
-    "StandardLevelDetailView",
-    "HandleBeatmapCharacteristicSegmentedControlControllerDidSelectBeatmapCharacteristic"
-)]
+#[affinity_hook(StandardLevelDetailView::HandleBeatmapCharacteristicSegmentedControlControllerDidSelectBeatmapCharacteristic)]
 #[inject(RuntimeSongLoader)]
 fn handle_characteristic_selected(
     this: &mut StandardLevelDetailView,
     controller: Gc<BeatmapCharacteristicSegmentedControlController>,
-    characteristic: Characteristic,
+    #[untyped] characteristic: Characteristic,
 ) {
     handle_characteristic_selected.original(this, controller, characteristic);
     let Some(songs) = SongLoader::of(handle_characteristic_selected.injected()) else {

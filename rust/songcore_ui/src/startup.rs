@@ -16,11 +16,9 @@ use songcore_core::{assets, bridge, hooks, logging, services};
 /// Called early while the game starts.
 #[unsafe(no_mangle)]
 pub extern "C" fn setup(info: &mut CModInfo) {
-    // build.rs sets these.
-    let id = env!("SONGCORE_MOD_ID");
-    let version = env!("SONGCORE_VERSION");
-    *info = ModInfo::new(id.to_owned(), version.to_owned(), 0).into_c();
-    logging::init(id);
+    let mod_info = mod_info();
+    logging::init(&mod_info.id);
+    *info = mod_info.into_c();
     LazyLock::force(&CONFIG);
     info!("Completed setup!");
 }
@@ -34,10 +32,20 @@ pub extern "C" fn late_load() {
 
     prepare_folders(&CONFIG.read().expect("the config lock is never poisoned"));
 
-    services::install(env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
+    services::install(&mod_info());
     register_default_characteristics();
 
     info!("SongCore loaded and initialized.");
+}
+
+/// What scotland2 and Lapiz know the mod by.
+pub fn mod_info() -> ModInfo {
+    // build.rs sets these.
+    ModInfo::new(
+        env!("SONGCORE_MOD_ID").to_owned(),
+        env!("SONGCORE_VERSION").to_owned(),
+        0,
+    )
 }
 
 /// The defaults `main.cpp` used to register through the C++ API.

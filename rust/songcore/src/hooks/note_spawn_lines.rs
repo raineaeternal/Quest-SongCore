@@ -5,8 +5,8 @@
 //! game's own method.
 
 use bs_cordl::GlobalNamespace::{BeatLineManager, NoteController};
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
-use lapiz_rs::zenject::DiContainer;
 use quest_hook::libil2cpp::Gc;
 
 use crate::overrides::RotationSpawnLinesOverride;
@@ -15,7 +15,7 @@ pub fn install(container: &mut DiContainer) {
     install_in!(container, note_was_spawned);
 }
 
-#[affinity_hook("", "BeatLineManager", "HandleNoteWasSpawned", final)]
+#[affinity_hook(BeatLineManager::HandleNoteWasSpawned, final)]
 #[inject(RotationSpawnLinesOverride)]
 fn note_was_spawned(this: &mut BeatLineManager, note: Gc<NoteController>) {
     let level = note_was_spawned.injected();

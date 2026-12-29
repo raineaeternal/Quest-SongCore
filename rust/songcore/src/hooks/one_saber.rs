@@ -2,8 +2,8 @@
 //! level's request itself is in the injected `OneSaberOverride`.
 
 use bs_cordl::GlobalNamespace::{SaberManager, SaberManager_InitData};
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
-use lapiz_rs::zenject::DiContainer;
 use log::error;
 
 use crate::overrides::OneSaberOverride;
@@ -12,7 +12,7 @@ pub fn install(container: &mut DiContainer) {
     install_in!(container, saber_manager_start,);
 }
 
-#[affinity_hook("", "SaberManager", "Start")]
+#[affinity_hook(SaberManager::Start)]
 #[inject(OneSaberOverride)]
 fn saber_manager_start(this: &mut SaberManager) {
     let level = saber_manager_start.injected();

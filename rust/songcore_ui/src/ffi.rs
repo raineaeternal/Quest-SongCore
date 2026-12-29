@@ -18,6 +18,7 @@ use songcore_core::songs::{RuntimeSongLoader, SongLoader};
 use songcore_core::types::BeatmapKey;
 
 use crate::api;
+use crate::startup::mod_info;
 
 /// `songcore_rs_setting`, which only C++ constructs.
 #[allow(dead_code)]
@@ -69,7 +70,7 @@ unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
 #[unsafe(no_mangle)]
 pub extern "C" fn songcore_rs_song_loader_new(container: NonNullGc<DiContainer>) -> *const SongLoader {
     // It has logged the error.
-    let Ok(songs) = SongLoader::new(container) else {
+    let Ok(songs) = SongLoader::new(container, &mod_info()) else {
         return null();
     };
     songs.events.forward_to(&api::MOD_EVENTS);

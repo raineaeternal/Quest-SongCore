@@ -11,7 +11,8 @@ use bs_cordl::GlobalNamespace::{
     AppStaticSettingsSO, BeatmapCharacteristicCollection, BeatmapLevel, GameScenesManager,
 };
 use bs_cordl::Zenject::DiContainer;
-use lapiz_rs::task::UnityExecutor;
+use lapiz_rs::ModInfo;
+use lapiz_rs::task::{MainThreadScopedExecutor, UnityExecutor};
 use log::{error, warn};
 use quest_hook::libil2cpp::{Gc, Il2CppObject, NonNullGc, SafePtr, unsafe_impl_reference_type};
 use song_load_rs::{LevelLoader, LevelProgress, Library, Scope};
@@ -91,16 +92,17 @@ pub struct SongLoader {
 }
 
 impl SongLoader {
-    /// `container` is the App container, with everything bound. Logs an error. Main thread.
-    pub fn new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
-        Self::try_new(container).inspect_err(|error| {
+    /// `container` is the App container, with everything bound, and `mod_info` the one given to
+    /// `services::install`. Logs an error. Main thread.
+    pub fn new(container: NonNullGc<DiContainer>, mod_info: &ModInfo) -> Result<Arc<Self>> {
+        Self::try_new(container, mod_info).inspect_err(|error| {
             error!("Cannot make the song loader, so there are no custom levels: {error:#}");
             // Without a loader there is no first refresh to tell them.
             Self::end_early_requests(Outcome::Failed);
         })
     }
 
-    fn try_new(container: NonNullGc<DiContainer>) -> Result<Arc<Self>> {
+    fn try_new(mut container: NonNullGc<DiContainer>, mod_info: &ModInfo) -> Result<Arc<Self>> {
         // Zenject's containers are not thread-safe, and the packs need sprites.
         assert_main_thread();
         let characteristics = Characteristics::new(
@@ -122,9 +124,8 @@ impl SongLoader {
             factory: LevelFactory::new(container).context("cannot make the level factory")?,
             model: SafePtr::new(zenject::resolve(container)?),
             scenes: scenes.as_nonnull().map(SafePtr::new),
-            main: UnityExecutor::resolve(zenject::to_lapiz(container))
-                .context("cannot resolve the main-thread executor")?
-                .context("the main-thread executor is not bound")?,
+            main: MainThreadScopedExecutor::get(&mut container, mod_info)
+                .context("cannot get the main-thread executor")?,
             background: Runtime::new().context("cannot start the background threads")?,
         }))
     }

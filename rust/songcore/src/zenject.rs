@@ -7,8 +7,6 @@
 //! state in Rust are mirrored there, like `songs::RuntimeSongLoader`, so that
 //! Rust can resolve them and inject them into affinity hooks.
 
-use std::ptr::NonNull;
-
 use anyhow::{Context, Result};
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::Zenjector;
@@ -66,11 +64,7 @@ impl Service {
 /// Calls `function` with each `DiContainer` at `location` while its scene
 /// installs.
 pub fn install(zenjector: Zenjector, location: Location, function: fn(NonNullGc<DiContainer>)) {
-    // lapiz_rs and bs_cordl each declare `Zenject.DiContainer`; the object is
-    // the same.
-    let installed = zenjector.install(location, move |container| {
-        function(NonNull::from(container).cast::<DiContainer>().into())
-    });
+    let installed = zenjector.install(location, move |container| function(container.into()));
     if let Err(e) = installed {
         error!("Cannot install the bindings for {location:?}: {e}");
     }
@@ -100,12 +94,6 @@ pub fn try_resolve<T: RefType>(mut container: NonNullGc<DiContainer>) -> Result<
         .TryResolve_Type1(type_object(T::class())?)
         .exception_text()?;
     Ok(object.cast::<T>()?)
-}
-
-/// The same container, as lapiz_rs declares it.
-pub fn to_lapiz(container: NonNullGc<DiContainer>) -> &'static mut lapiz_rs::zenject::DiContainer {
-    // SAFETY: both name `Zenject.DiContainer`, which the caller keeps alive.
-    unsafe { NonNull::from(container).cast().as_mut() }
 }
 
 fn type_object(class: &Il2CppClass) -> Result<Gc<bs_cordl::System::Type>> {

@@ -6,10 +6,10 @@ use std::sync::Arc;
 use bs_cordl::GlobalNamespace::{BeatmapLevelsModel, BeatmapLevelsRepository};
 use bs_cordl::System::Threading::Tasks::Task_1;
 use bs_cordl::System::Threading::{CancellationToken, CancellationTokenSource};
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
 use lapiz_rs::coroutine::yield_now;
 use lapiz_rs::task::IntoIl2CppTask;
-use lapiz_rs::zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Gc, SafePtr};
 
@@ -22,7 +22,7 @@ pub fn install(container: &mut DiContainer) {
 }
 
 /// Final, because it skips the original, see `note_spawn_lines`.
-#[affinity_hook("", "BeatmapLevelsModel", "ReloadCustomLevelPackCollectionAsync", final)]
+#[affinity_hook(BeatmapLevelsModel::ReloadCustomLevelPackCollectionAsync, final)]
 #[inject(RuntimeSongLoader)]
 fn reload_levels(
     this: &mut BeatmapLevelsModel,

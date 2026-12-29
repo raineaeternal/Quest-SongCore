@@ -69,7 +69,7 @@ pub fn install(container: &mut DiContainer) {
     install_in!(container, note_was_spawned);
 }
 
-#[affinity_hook("", "BeatLineManager", "HandleNoteWasSpawned", final)]
+#[affinity_hook(BeatLineManager::HandleNoteWasSpawned, final)]
 #[inject(RotationSpawnLinesOverride)]
 fn note_was_spawned(this: &mut BeatLineManager, note: Gc<NoteController>) {
     let level = note_was_spawned.injected();
@@ -78,6 +78,10 @@ fn note_was_spawned(this: &mut BeatLineManager, note: Gc<NoteController>) {
     }
 }
 ```
+
+Give the method as its `bs_cordl` path, so that the compiler checks the signature. An overload or a
+constructor also needs its C# name, such as `method = ".ctor"`. Put `#[untyped]` on a parameter with
+one of our own types, such as `Difficulty`. That one is only checked when the hook installs.
 
 ### For both
 
@@ -139,7 +143,7 @@ BSML calls back.
 
 | Work | Run it with |
 | --- | --- |
-| Needs the main thread: Unity's APIs, events for mods | `songs.main`, lapiz's `UnityExecutor`: `run(..).await` for a result, `spawn(..)` without |
+| Needs the main thread: Unity's APIs, events for mods | `songs.main`, lapiz's `MainThreadScopedExecutor`: `run(..).await` for a result, `spawn(..)` without |
 | Background work | `songs.background.spawn`, on the loader's Tokio runtime from lapiz |
 | Files | One `spawn_blocking` with `std::fs` for all requests that belong together, as `tokio::fs` changes the thread for each one. Make few requests for a level's files, and look them up in the open folder, see [song-loading.md](docs/song-loading.md#file-requests) |
 | Blocking or heavy work, such as hashing | `blocking(..).await` from `runtime.rs`, or `spawn_blocking` from Tokio in `song_load_rs` |

@@ -4,11 +4,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 
 use bs_cordl::GlobalNamespace::{
-    BeatmapLevel, EnvironmentInfoSO, GameplayModifiers, IReadonlyBeatmapData,
-    PlayerSpecificSettings,
+    BeatmapDataObstaclesMergingTransform, BeatmapDataTransformHelper, BeatmapLevel,
+    EnvironmentInfoSO, GameplayModifiers, IReadonlyBeatmapData, PlayerSpecificSettings,
 };
+use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::affinity_hook;
-use lapiz_rs::zenject::DiContainer;
 use quest_hook::libil2cpp::{Gc, Il2CppObject, unsafe_impl_reference_type};
 
 use crate::beatmap::GameLevel;
@@ -33,11 +33,11 @@ pub fn install(container: &mut DiContainer) {
     install_in!(container, create_transformed_beatmap_data, create_merged_obstacles);
 }
 
-#[affinity_hook("", "BeatmapDataTransformHelper", "CreateTransformedBeatmapData")]
+#[affinity_hook(BeatmapDataTransformHelper::CreateTransformedBeatmapData)]
 #[inject(ObstacleMergingOverride)]
 fn create_transformed_beatmap_data(
     data: Gc<IReadonlyBeatmapData>,
-    key: BeatmapKey,
+    #[untyped] key: BeatmapKey,
     level: Gc<BeatmapLevel>,
     modifiers: Gc<GameplayModifiers>,
     settings: Gc<PlayerSpecificSettings>,
@@ -61,7 +61,7 @@ fn create_transformed_beatmap_data(
 
 /// The hook above calls this, which does not get the level. Final, because it skips the
 /// original, see `note_spawn_lines`.
-#[affinity_hook("", "BeatmapDataObstaclesMergingTransform", "CreateTransformedData", final)]
+#[affinity_hook(BeatmapDataObstaclesMergingTransform::CreateTransformedData, final)]
 #[inject(ObstacleMergingOverride)]
 fn create_merged_obstacles(data: Gc<IReadonlyBeatmapData>) -> Gc<IReadonlyBeatmapData> {
     let merging = create_merged_obstacles.injected();

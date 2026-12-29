@@ -60,7 +60,7 @@ mod telemetry;
 mod time_slice_processing;
 
 use bs_cordl::System::Threading::Tasks::Task_1;
-use lapiz_rs::zenject::DiContainer;
+use bs_cordl::Zenject::DiContainer;
 use log::error;
 use quest_hook::libil2cpp::{Argument, Gc, Il2CppString, Returned, Type};
 
