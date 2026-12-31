@@ -9,10 +9,9 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 log = "0.4"
-regex = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-smallvec = "1.16.7"
+beatmap_models = { path = "../beatmap_models" }
 song_load_rs = { path = "../song_load_rs" }
 # Cargo treats a different URL or `rev` as a different crate, so this must be
 # written the way bs_cordl writes it. Cargo.lock pins the commit.
@@ -22,17 +21,20 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "flamingo",
     "retour",
 ] }
-flamingo_rs = { git = "https://github.com/QuestPackageManager/flamingo_rs.git" }
-lapiz_rs = { git = "https://github.com/bsq-ports/lapiz_rs.git" }
+# `tokio` builds the background runtime with its threads attached to il2cpp.
+# Without its default `link`, as songcore_ui links lapiz and flamingo.
+# TODO: Use `main` once `feat/rust` is merged into it.
+lapiz_rs = { git = "https://github.com/raineaeternal/Lapiz.git", branch = "feat/rust", default-features = false, features = ["tokio"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 
-# Sends `log` to paper2, which build.rs links.
+# Sends `log` to paper2, which build.rs links, hence without `link`.
 [target.'cfg(target_os = "android")'.dependencies]
-paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git", default-features = false, features = ["std"] }
 
 # Every class the Rust code names needs its feature here.
 [dependencies.bs_cordl]
 git = "https://github.com/QuestPackageManager/bs-cordl-rust.git"
-tag = "v4700.2.0"
+tag = "v4700.3.0"
 features = [
     "Analytics+Model+TelemetryModel",
     "AppStaticSettingsSO",
@@ -47,12 +49,14 @@ features = [
     "BeatmapCharacteristicSegmentedControlController",
     "BeatmapCharacteristicSO",
     "BeatmapDataItem",
+    "BeatmapDataLoader",
+    "BeatmapDataObstaclesMergingTransform",
+    "BeatmapDataTransformHelper",
     "BeatmapBasicData",
     "BeatmapCharacteristic",
     "BeatmapDifficulty",
     "BeatmapDifficultyMethods",
     "BeatmapDifficultySegmentedControlController",
-    "BeatmapDifficultySerializedMethods",
     "BeatmapObjectsInTimeRowProcessor",
     "BeatmapObjectsInTimeRowProcessor+SliderTailData",
     "BeatmapKey",
@@ -63,18 +67,9 @@ features = [
     "BeatmapLevelsEntitlementModel",
     "BeatmapLevelsModel",
     "BeatmapLevelsRepository",
-    "BeatmapLevelSaveDataVersion4+AudioSaveData",
-    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData",
-    "BeatmapLevelSaveDataVersion4+BeatmapLevelSaveData+ColorScheme",
     "BeatmapObjectSpawnController+InitData",
     "BeatmapSaveDataVersion2_6_0AndEarlier+BeatmapSaveData",
     "BeatmapSaveDataVersion2_6_0AndEarlier+EventData",
-    "BeatmapSaveDataVersion3+BasicEventData",
-    "BeatmapSaveDataVersion3+BeatmapSaveData",
-    "BeatmapSaveDataVersion3+ColorNoteData",
-    "BeatmapSaveDataVersion4+BeatmapSaveData",
-    "BeatmapSaveDataVersion4+LightshowSaveData",
-    "BpmTimeProcessor",
     "ColorScheme",
     "EntitlementStatus",
     "EnvironmentInfoSO",
@@ -85,6 +80,7 @@ features = [
     "FileHelpers",
     "FileSystemBeatmapLevelData",
     "FileSystemPreviewMediaData",
+    "GameScenesManager",
     "GameplayCoreInstaller",
     "GameplayCoreSceneSetupData",
     "GameplayModifiers",
@@ -102,21 +98,25 @@ features = [
     "LevelListTableCell",
     "LevelSearchViewController",
     "LoadingControl",
-    "Newtonsoft+Json+JsonConvert",
     "NoteData",
     "NoteLineLayer",
     "PlatformLeaderboardViewController",
-    "PlayerSaveData+ColorScheme",
+    "PlayerData",
     "PlayerSpecificSettings",
+    "PracticeSettings",
     "SaberManager",
     "SaberManager+InitData",
+    "SettingsManager",
     "SpriteAsyncLoader",
     "SliderData",
     "SliderData+Type",
     "StandardLevelDetailView",
-    "StandardLevelInfoSaveData",
+    "System+Collections+Generic+HashSet_1",
+    "System+Collections+Generic+IEnumerable_1",
     "System+Collections+Generic+List_1",
+    "System+DateTime",
     "System+Threading+CancellationToken",
+    "System+Threading+CancellationTokenSource",
     "System+Threading+Tasks+TaskCompletionSource_1",
     "System+Threading+Tasks+Task_1",
     "System+Type",
@@ -127,9 +127,9 @@ features = [
     "TMPro+TextMeshProUGUI",
     "UnityEngine+Color",
     "UnityEngine+HideFlags",
-    "UnityEngine+JsonUtility",
     "UnityEngine+Mathf",
     "UnityEngine+MonoBehaviour",
+    "UnityEngine+Random",
     "UnityEngine+ScriptableObject",
     "UnityEngine+Sprite",
     "UnityEngine+TextureWrapMode",

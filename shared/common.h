@@ -1,6 +1,6 @@
 #pragma once
 
-// Types shared by SongCore's C ABI. Keep in sync with rust/songcore/src/api.rs.
+// Types shared by SongCore's C ABI. Keep in sync with rust/songcore_ui/src/api.rs.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -26,7 +26,6 @@ typedef struct songcore_sprite songcore_sprite; // UnityEngine.Sprite
 typedef struct songcore_beatmap_level songcore_beatmap_level; // GlobalNamespace.BeatmapLevel
 typedef struct songcore_beatmap_level_data songcore_beatmap_level_data; // FileSystemBeatmapLevelData
 typedef struct songcore_beatmap_level_pack songcore_beatmap_level_pack; // GlobalNamespace.BeatmapLevelPack
-typedef struct songcore_beatmap_levels_repository songcore_beatmap_levels_repository;
 typedef struct songcore_characteristic_so songcore_characteristic_so; // BeatmapCharacteristicSO
 //
 // Events return a subscription handle, never 0. They can run on any thread

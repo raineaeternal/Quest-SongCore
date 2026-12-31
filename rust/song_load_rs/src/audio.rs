@@ -22,10 +22,6 @@ pub enum ScanError {
     SeekFailed = 6,
 }
 
-fn bytes<const N: usize>(buffer: &[u8], offset: usize) -> [u8; N] {
-    std::array::from_fn(|i| buffer[offset + i])
-}
-
 struct Page {
     flags: u8,
     granule: i64,
@@ -49,6 +45,10 @@ impl Page {
             body_size: table.iter().map(|&size| size as usize).sum(),
         })
     }
+}
+
+fn bytes<const N: usize>(buffer: &[u8], offset: usize) -> [u8; N] {
+    std::array::from_fn(|i| buffer[offset + i])
 }
 
 fn vorbis_sample_rate(payload: &[u8]) -> Result<u32, ScanError> {
@@ -90,6 +90,7 @@ pub fn ogg_vorbis_length(file: &mut (impl Read + Seek + ?Sized)) -> Result<f32, 
     file.read_exact(&mut head[..size.min(HEAD as u64) as usize])
         .map_err(|_| ScanError::SeekFailed)?;
 
+    // The file starts with the first page of each stream. Find the Vorbis one.
     let mut offset = 0;
     while offset < HEAD - PAGE_HEADER {
         let page = Page::parse(&head[offset..]).ok_or(ScanError::InvalidOggPageMagic)?;
@@ -106,12 +107,15 @@ pub fn ogg_vorbis_length(file: &mut (impl Read + Seek + ?Sized)) -> Result<f32, 
             }
         };
 
+        // Then find the last page of that stream, whose granule is the number of samples.
         let tail_size = size.min(TAIL);
         file.seek(SeekFrom::Start(size - tail_size))
             .map_err(|_| ScanError::SeekFailed)?;
         let mut tail = vec![0u8; tail_size as usize];
         file.read_exact(&mut tail).map_err(|_| ScanError::SeekFailed)?;
 
+        // The file is at least that long, see above.
+        assert!(tail.len() >= PAGE_HEADER);
         // Offset 0 is never examined, as in the C++ loop bound.
         let granule = (1..=tail.len() - PAGE_HEADER)
             .rev()
@@ -161,7 +165,7 @@ mod tests {
 
     use super::*;
 
-    // x86 traps on these divisions, so the C++ comparison cannot cover them.
+    // The C++ divided by zero here, which traps on x86.
     #[test]
     fn zero_block_size_divides_like_aarch64() {
         let mut header = [0u8; 44];

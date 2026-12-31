@@ -5,14 +5,12 @@
 //! NEON rounds as the C++. Other CPUs, such as a PC that runs the tests, use a
 //! portable version with the same output.
 
-use std::fs::File;
-use std::io::{ErrorKind, Read};
-use std::path::Path;
-use std::slice;
-
 #[cfg(target_arch = "aarch64")]
 mod neon;
 mod soft;
+
+use std::io::{self, ErrorKind, Read};
+use std::slice;
 
 const INITIAL_STATE: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
 const CHUNK_SIZE: usize = 64 * 1024;
@@ -41,13 +39,11 @@ impl Sha1Neon {
         }
     }
 
-    pub fn reset(&mut self) {
-        *self = Self::new();
-    }
-
     pub fn update(&mut self, mut data: &[u8]) {
         self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
 
+        // A full buffer is compressed at once. This also spares the bounds checks below.
+        assert!(self.buffer_len < 64);
         if self.buffer_len > 0 {
             let space_left = 64 - self.buffer_len;
             if data.len() < space_left {
@@ -69,31 +65,29 @@ impl Sha1Neon {
     }
 
     /// `updateFile` for any reader, in 64 KiB chunks. The bytes read before an
-    /// error stay in the hash. Returns false on an error.
-    pub fn update_reader(&mut self, mut reader: impl Read) -> bool {
+    /// error stay in the hash.
+    pub fn update_reader(&mut self, mut reader: impl Read) -> io::Result<()> {
         let mut chunk = vec![0; CHUNK_SIZE];
         loop {
             match reader.read(&mut chunk) {
-                Ok(0) => return true,
+                Ok(0) => return Ok(()),
                 Ok(read) => self.update(&chunk[..read]),
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(_) => return false,
+                Err(error) => return Err(error),
             }
         }
-    }
-
-    /// `updateFile`: returns false if the file cannot be opened or read.
-    pub fn update_file(&mut self, path: impl AsRef<Path>) -> bool {
-        File::open(path).is_ok_and(|file| self.update_reader(file))
     }
 
     /// The 20-byte digest.
     pub fn digest(mut self) -> [u8; 20] {
         let total_bits = self.total_bytes.wrapping_mul(8);
 
-        self.buffer[self.buffer_len] = 0x80;
-        self.buffer[self.buffer_len + 1..].fill(0);
-        if self.buffer_len >= 56 {
+        // As in `update`, so there is room for the end mark.
+        let used = self.buffer_len;
+        assert!(used < 64);
+        self.buffer[used] = 0x80;
+        self.buffer[used + 1..].fill(0);
+        if used >= 56 {
             compress(&mut self.state, slice::from_ref(&self.buffer));
             self.buffer.fill(0);
         }
@@ -120,9 +114,6 @@ impl Sha1Neon {
 }
 
 fn compress(state: &mut [u32; 5], blocks: &[[u8; 64]]) {
-    if blocks.is_empty() {
-        return;
-    }
     #[cfg(target_arch = "aarch64")]
     if let Some(neon) = fearless_simd::Level::new().as_neon()
         && std::arch::is_aarch64_feature_detected!("sha2")
@@ -220,15 +211,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reset_starts_over() {
-        let mut hasher =Sha1Neon::new();
-        hasher.update(b"something else");
-        hasher.reset();
-        hasher.update(b"abc");
-        assert_eq!(hasher.finalize(), hash(b"abc"));
-    }
-
     /// Gives its bytes, then fails.
     struct Failing<'a> {
         unread: &'a [u8],
@@ -247,28 +229,11 @@ mod tests {
     fn reader_keeps_bytes_before_an_error() {
         let data = noise(CHUNK_SIZE + 100);
         let mut hasher =Sha1Neon::new();
-        assert!(!hasher.update_reader(Failing { unread: &data }));
+        assert!(hasher.update_reader(Failing { unread: &data }).is_err());
         assert_eq!(hasher.digest(), reference(&data));
 
         let mut hasher =Sha1Neon::new();
-        assert!(hasher.update_reader(&data[..]));
+        assert!(hasher.update_reader(&data[..]).is_ok());
         assert_eq!(hasher.digest(), reference(&data));
-    }
-
-    #[test]
-    fn files() {
-        let directory = std::env::temp_dir().join(format!("sha1_neon-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("file");
-        let data = noise(3 * CHUNK_SIZE + 17);
-        std::fs::write(&path, &data).unwrap();
-
-        let mut hasher =Sha1Neon::new();
-        assert!(hasher.update_file(&path));
-        assert!(!hasher.update_file(directory.join("missing")));
-        assert!(!hasher.update_file(&directory));
-        assert_eq!(hasher.digest(), reference(&data));
-
-        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

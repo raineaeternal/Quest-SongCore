@@ -1,0 +1,11 @@
+[package]
+name = "beatmap_models"
+version = "0.1.0"
+edition = "2024"
+
+# Serde models of the beatmap files. Only data: no files, no game, no logic.
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_with = { version = "3", default-features = false, features = ["macros"] }

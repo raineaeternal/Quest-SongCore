@@ -3,29 +3,23 @@
 //! lapiz_rs hands over the `DiContainer` of each scene, and `bind` binds into
 //! it by `System.Type`.
 //!
-//! TODO: port the service classes to Rust. Blocked: lapiz_rs installs and
-//! hooks, but neither it nor quest-hook can declare a managed class, so they
-//! stay C++ custom types, which `bind` looks up by name.
-
-use std::ptr::NonNull;
+//! The services are C++ custom types, which `bind` looks up by name. Those with
+//! state in Rust are mirrored there, like `songs::RuntimeSongLoader`, so that
+//! Rust can resolve them and inject them into affinity hooks.
 
 use anyhow::{Context, Result};
 use bs_cordl::Zenject::DiContainer;
 use lapiz_rs::Zenjector;
 use log::error;
-use quest_hook::libil2cpp::{Gc, Il2CppClass, NonNullGc};
+use quest_hook::libil2cpp::{Gc, Il2CppClass, NonNullGc, RefType};
 
 use crate::utils::ExceptionText;
 
 pub use lapiz_rs::Location;
 
-/// The `DiContainer` of the scene being installed.
-pub type Container = NonNullGc<DiContainer>;
-
 /// The SongCore classes Zenject constructs.
 #[derive(Clone, Copy, Debug)]
 pub enum Service {
-    LevelLoader,
     RuntimeSongLoader,
     IconCache,
     NavigationControllerUpdater,
@@ -38,6 +32,7 @@ pub enum Service {
     LevelSelect,
     RotationSpawnLinesOverride,
     OneSaberOverride,
+    ObstacleMergingOverride,
 }
 
 impl Service {
@@ -45,7 +40,6 @@ impl Service {
     /// gives it. custom-types keeps the C++ spelling of the namespace.
     fn class_name(self) -> (&'static str, &'static str) {
         match self {
-            Service::LevelLoader => ("SongCore::SongLoader", "LevelLoader"),
             Service::RuntimeSongLoader => ("SongCore::SongLoader", "RuntimeSongLoader"),
             Service::IconCache => ("SongCore::UI", "IconCache"),
             Service::NavigationControllerUpdater => {
@@ -62,38 +56,57 @@ impl Service {
                 ("SongCore::Overrides", "RotationSpawnLinesOverride")
             }
             Service::OneSaberOverride => ("SongCore::Overrides", "OneSaberOverride"),
+            Service::ObstacleMergingOverride => ("SongCore::Overrides", "ObstacleMergingOverride"),
         }
     }
 }
 
 /// Calls `function` with each `DiContainer` at `location` while its scene
 /// installs.
-pub fn install(zenjector: Zenjector, location: Location, function: fn(Container)) {
-    // lapiz_rs and bs_cordl each declare `Zenject.DiContainer`; the object is
-    // the same.
-    let installed = zenjector.install(location, move |container| {
-        function(NonNull::from(container).cast::<DiContainer>().into())
-    });
+pub fn install(zenjector: Zenjector, location: Location, function: fn(NonNullGc<DiContainer>)) {
+    let installed = zenjector.install(location, move |container| function(container.into()));
     if let Err(e) = installed {
         error!("Cannot install the bindings for {location:?}: {e}");
     }
 }
 
 /// `BindInterfacesAndSelfTo(service).AsSingle().NonLazy()`.
-pub fn bind(container: Container, service: Service) {
+pub fn bind(container: NonNullGc<DiContainer>, service: Service) {
     if let Err(e) = try_bind(container, service) {
         error!("Cannot bind {service:?}: {e:#}");
     }
 }
 
-fn try_bind(mut container: Container, service: Service) -> Result<()> {
+/// `container.Resolve<T>()`.
+pub fn resolve<T: RefType>(mut container: NonNullGc<DiContainer>) -> Result<NonNullGc<T>> {
+    let object = container
+        .Resolve_Type3(type_object(T::class())?)
+        .exception_text()?;
+    object
+        .cast::<T>()?
+        .as_nonnull()
+        .with_context(|| format!("{} is null", T::CLASS_NAME))
+}
+
+/// `container.TryResolve<T>()`, null without a binding.
+pub fn try_resolve<T: RefType>(mut container: NonNullGc<DiContainer>) -> Result<Gc<T>> {
+    let object = container
+        .TryResolve_Type1(type_object(T::class())?)
+        .exception_text()?;
+    Ok(object.cast::<T>()?)
+}
+
+fn type_object(class: &Il2CppClass) -> Result<Gc<bs_cordl::System::Type>> {
+    Ok(Gc::new(class.ty().reflection_object()).cast()?)
+}
+
+fn try_bind(mut container: NonNullGc<DiContainer>, service: Service) -> Result<()> {
     let (namespace, name) = service.class_name();
     let class = Il2CppClass::find(namespace, name)
         .with_context(|| format!("{namespace}.{name} is not registered"))?;
-    let ty: Gc<bs_cordl::System::Type> = Gc::new(class.ty().reflection_object()).cast()?;
 
     container
-        .BindInterfacesAndSelfTo_Type1(ty)
+        .BindInterfacesAndSelfTo_Type1(type_object(class)?)
         .exception_text()?
         .AsSingle()
         .exception_text()?

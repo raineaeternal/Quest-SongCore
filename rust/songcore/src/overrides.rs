@@ -1,40 +1,97 @@
-//! What the level being played forces on the gameplay scene. The C++ Zenject
-//! bindings `OneSaberOverride` and `RotationSpawnLinesOverride` read the
-//! level's save data as the scene is set up and push what it asks for here,
-//! which the hooks in `hooks` then read. `ffi` declares what C++ calls.
+//! What the level being played forces on the gameplay scene.
+//!
+//! Zenject makes these C++ custom types in each GameCore container, as declared
+//! in `cpp/include/Overrides`. Their constructors call `init`, and the hooks that
+//! inject them live as long as they do.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use anyhow::Result;
+use beatmap_models::v4::DifficultyCustomData;
+use bs_cordl::GlobalNamespace::GameplayCoreSceneSetupData;
+use bs_cordl::Zenject::DiContainer;
+use log::error;
+use quest_hook::libil2cpp::{Il2CppObject, NonNullGc, unsafe_impl_reference_type};
 
-/// What the level sets the saber count to. Bit 0 is whether it says one at
-/// all, bit 1 what it says.
-static ONE_SABER: AtomicU8 = AtomicU8::new(0);
-/// Whether the current level is custom and whether to show rotation spawn
-/// lines, so that a custom level with nothing to show says so. Levels that are
-/// not custom always show them, as in the base game.
-static NOTE_SPAWN_LINES: AtomicU8 = AtomicU8::new(1 << 1);
+use crate::config::CONFIG;
+use crate::songs::{RuntimeSongLoader, SongLoader};
+use crate::types::BeatmapKey;
+use crate::zenject;
 
-/// The saber count the level forces, or `None` if it does not say.
-pub fn one_saber() -> Option<bool> {
-    let state = ONE_SABER.load(Ordering::Relaxed);
-    (state & 1 != 0).then_some(state & 2 != 0)
+#[repr(C)]
+pub struct OneSaberOverride {
+    object: Il2CppObject,
+    /// Whether the level says how many sabers it has.
+    active: bool,
+    one_saber: bool,
+}
+unsafe_impl_reference_type!(in quest_hook::libil2cpp for OneSaberOverride.object => "SongCore::Overrides"."OneSaberOverride");
+
+impl OneSaberOverride {
+    /// Reads the level that `container`, a GameCore one, is for.
+    pub fn init(&mut self, container: NonNullGc<DiContainer>) {
+        let config = CONFIG.read().expect("the config lock is never poisoned");
+        let disabled = config.disable_one_saber_override;
+        drop(config);
+        let one_saber = if disabled {
+            None
+        } else {
+            of_level(container, |details| details.one_saber)
+        };
+        self.active = one_saber.is_some();
+        self.one_saber = one_saber.unwrap_or(false);
+    }
+
+    /// The saber count the level forces, or `None` if it does not say.
+    pub fn one_saber(&self) -> Option<bool> {
+        self.active.then_some(self.one_saber)
+    }
 }
 
-/// Whether the current level is custom, and whether to show its rotation
-/// spawn lines.
-pub fn note_spawn_lines() -> (bool, bool) {
-    let state = NOTE_SPAWN_LINES.load(Ordering::Relaxed);
-    (state & 1 != 0, state & 2 != 0)
+#[repr(C)]
+pub struct RotationSpawnLinesOverride {
+    object: Il2CppObject,
+    hide: bool,
+}
+unsafe_impl_reference_type!(in quest_hook::libil2cpp for RotationSpawnLinesOverride.object => "SongCore::Overrides"."RotationSpawnLinesOverride");
+
+// The C++ asserts the same.
+const _: () = assert!(size_of::<OneSaberOverride>() == 24);
+const _: () = assert!(size_of::<RotationSpawnLinesOverride>() == 24);
+
+impl RotationSpawnLinesOverride {
+    /// As [`OneSaberOverride::init`].
+    pub fn init(&mut self, container: NonNullGc<DiContainer>) {
+        let show = of_level(container, |details| details.show_rotation_note_spawn_lines);
+        self.hide = show == Some(false);
+    }
+
+    /// Whether the level hides its rotation spawn lines.
+    pub fn hides(&self) -> bool {
+        self.hide
+    }
 }
 
-/// What `OneSaberOverride` found for the level being set up.
-pub fn set_one_saber(active: bool, one_saber: bool) {
-    ONE_SABER.store(active as u8 | (one_saber as u8) << 1, Ordering::Relaxed);
+/// What `read` finds in the details of the custom level being played.
+fn of_level<T>(
+    container: NonNullGc<DiContainer>,
+    read: impl FnOnce(&DifficultyCustomData) -> Option<T>,
+) -> Option<T> {
+    try_of_level(container, read).unwrap_or_else(|error| {
+        error!("Cannot read what the level overrides: {error:#}");
+        None
+    })
 }
 
-/// What `RotationSpawnLinesOverride` found for the level being set up.
-pub fn set_note_spawn_lines(level_is_custom: bool, show_lines: bool) {
-    NOTE_SPAWN_LINES.store(
-        level_is_custom as u8 | (show_lines as u8) << 1,
-        Ordering::Relaxed,
-    );
+fn try_of_level<T>(
+    container: NonNullGc<DiContainer>,
+    read: impl FnOnce(&DifficultyCustomData) -> Option<T>,
+) -> Result<Option<T>> {
+    let setup = zenject::try_resolve::<GameplayCoreSceneSetupData>(container)?;
+    let songs = SongLoader::of(zenject::try_resolve::<RuntimeSongLoader>(container)?);
+    let (Some(setup), Some(songs)) = (setup.as_ref(), songs) else {
+        return Ok(None);
+    };
+    let Some(difficulty) = songs.difficulty(&BeatmapKey::of(&setup.beatmapKey)) else {
+        return Ok(None);
+    };
+    Ok(difficulty.details().and_then(read))
 }

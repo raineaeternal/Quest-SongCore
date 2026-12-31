@@ -1,13 +1,11 @@
 #pragma once
 
-#include <optional>
-#include <string>
-
 #include "custom-types/macros.hpp"
 #include "beatsaber-hook/callback.hpp"
-#include "CustomJSONData.hpp"
 #include "SongLoader/CustomBeatmapLevel.hpp"
 #include "SongLoader/CustomLevelPack.hpp"
+#include "SongLoader/RuntimeSongLoader.hpp"
+#include "songcore_rs.h"
 
 #include "Zenject/IInitializable.hpp"
 #include "System/IDisposable.hpp"
@@ -21,26 +19,8 @@ namespace SongCore {
         /// @brief whether this is a WIP level
         bool isWIP = false;
 
-        /// @brief levelID for the level
-        std::string levelID;
-
-        /// @brief optional level hash
-        std::optional<std::string> hash = std::nullopt;
-
-        struct BasicCustomLevelDetailsGroup {
-            CustomJSONData::CustomSaveDataInfo::BasicCustomLevelDetails const& levelDetails;
-            CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetailsSet const& characteristicDetails;
-            CustomJSONData::CustomSaveDataInfo::BasicCustomDifficultyBeatmapDetails const& difficultyDetails;
-        };
-
-        /// @brief if this is a V2-V3 custom level, this should be set
-        std::optional<CustomJSONData::CustomLevelInfoSaveDataV2*> customLevelInfoSaveDataV2 = std::nullopt;
-
-        /// @brief if this is a V4 custom level, this should be set
-        std::optional<CustomJSONData::CustomBeatmapLevelSaveDataV4*> customBeatmapLevelSaveDataV4 = std::nullopt;
-
-        /// @brief if this is a custom level, this should be set
-        std::optional<BasicCustomLevelDetailsGroup> customLevelDetails = std::nullopt;
+        /// @brief what the level and difficulty say about themselves. Null if there is nothing. Valid during the event
+        songcore_rs_level_details const* details = nullptr;
 
         /// @brief the selected levelpack, may or may not be a custom pack, can be null in favorites & search views!
         union {
@@ -64,8 +44,9 @@ namespace SongCore {
 // custom-types delegates, and to feed the watchers in cpp/src/UI.
 // See rust/songcore/src/level_select.rs.
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore, LevelSelect, System::Object, Zenject::IInitializable*, System::IDisposable*) {
-        DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController);
+        DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, SongLoader::RuntimeSongLoader* runtimeSongLoader);
 
+        DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
         DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
 
         DECLARE_OVERRIDE_METHOD_MATCH(void, Initialize, &Zenject::IInitializable::Initialize);
@@ -94,8 +75,6 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore, LevelSelect, System::Object, Zenject:
     private:
         void LevelDetailContentChanged(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, GlobalNamespace::StandardLevelDetailViewController::ContentType contentType);
         void BeatmapLevelSelected(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController);
-
-        void HandleCustomLevelWasSelected(LevelWasSelectedEventArgs& eventArgs);
 
         void StartLevelWasSelectedInvoke();
 };

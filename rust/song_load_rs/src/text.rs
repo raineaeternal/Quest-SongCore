@@ -31,8 +31,8 @@ fn escape(url: &[u16]) -> Vec<u16> {
 /// `FileHelpers.GetEscapedURLForFilePath` as SongCore replaces it. `None`
 /// for text that is already a URL, which the game keeps as it is.
 pub fn escaped_file_url(path: &[u16]) -> Option<String> {
-    let scheme: Vec<u16> = "://".encode_utf16().collect();
-    if path.windows(scheme.len()).any(|window| window == scheme.as_slice()) {
+    let scheme = b"://".map(u16::from);
+    if path.windows(scheme.len()).any(|window| *window == scheme) {
         return None;
     }
     Some(format!("file://{}", String::from_utf16_lossy(&escape(path))))
@@ -40,8 +40,8 @@ pub fn escaped_file_url(path: &[u16]) -> Option<String> {
 
 /// The quoted text after the first `version` key, as in PC SongCore 4e49cd3.
 pub fn version_text(span: &[u16]) -> Option<&[u16]> {
-    let key: Vec<u16> = "version".encode_utf16().collect();
-    let index = span.windows(key.len()).position(|window| window == key.as_slice())?;
+    let key = b"version".map(u16::from);
+    let index = span.windows(key.len()).position(|window| *window == key)?;
     let span = span.get(index + key.len() + 1..)?;
     let quote = u16::from(b'"');
     let opening = span.iter().position(|&c| c == quote)?;

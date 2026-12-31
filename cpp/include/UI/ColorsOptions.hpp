@@ -16,6 +16,7 @@ DECLARE_CLASS_CODEGEN(SongCore::UI, ColorsOptions, System::Object) {
         DECLARE_INSTANCE_FIELD_PRIVATE(BSML::ModalView*, _colorsOptionsModal);
         DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Vector3, _modalPosition);
         DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::RectTransform*, _selectedColorBG);
+        DECLARE_INSTANCE_FIELD_PRIVATE(UnityEngine::Color, _voidColor);
         DECLARE_INSTANCE_FIELD_PRIVATE(System::Action*, _modalHideAction);
 
         DECLARE_INSTANCE_METHOD(void, PostParse);
@@ -30,7 +31,7 @@ DECLARE_CLASS_CODEGEN(SongCore::UI, ColorsOptions, System::Object) {
     public:
         void Show();
         void Parse();
-        void SetColors(songcore_rs_color_preview const& colors);
+        void SetColors(songcore_rs_custom_colors const& colors);
 
         std::function<void()> onModalHide;
 };

@@ -1,7 +1,7 @@
 #pragma once
 
 // SongCore's public C ABI. Each header covers one area and can be included
-// alone. Keep them in sync with rust/songcore/src/api.rs.
+// alone. Keep them in sync with rust/songcore_ui/src/api.rs.
 
 #include "common.h"
 #include "capabilities.h"

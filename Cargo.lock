@@ -18,6 +18,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "async-task"
+version = "4.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
+
+[[package]]
+name = "atomic-waker"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
+name = "beatmap_models"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_with",
+]
+
+[[package]]
 name = "beef"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -67,9 +88,9 @@ dependencies = [
 [[package]]
 name = "bs_cordl"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/bs-cordl-rust.git?tag=v4700.2.0#c8e8989764aae02af088f52bf8c7e765bd29ddc5"
+source = "git+https://github.com/QuestPackageManager/bs-cordl-rust.git?tag=v4700.3.0#4043f09b2df41db1aef191b8a4511ea5bdf39610"
 dependencies = [
- "libil2cpp 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
+ "libil2cpp",
 ]
 
 [[package]]
@@ -77,6 +98,12 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+
+[[package]]
+name = "bytes"
+version = "1.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
@@ -176,6 +203,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "darling"
+version = "0.24.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec"
+dependencies = [
+ "darling_core",
+ "darling_macro",
+]
+
+[[package]]
+name = "darling_core"
+version = "0.24.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6837e2cf7485aaae18f86181d2f0e9a7ed297a025e220aeabf63fdebd3a2ddff"
+dependencies = [
+ "ident_case",
+ "proc-macro2",
+ "quote",
+ "strsim",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "darling_macro"
+version = "0.24.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785"
+dependencies = [
+ "darling_core",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -222,9 +283,9 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fearless_simd"
-version = "1.3.0"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
+checksum = "f01f72121f35ff82c86494a151be666e9f76c6614e4b30a98db901247630d908"
 
 [[package]]
 name = "find-msvc-tools"
@@ -235,10 +296,11 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 [[package]]
 name = "flamingo_rs"
 version = "1.2.1"
-source = "git+https://github.com/QuestPackageManager/flamingo_rs.git#6692544667a701fb3b6b8ff20754c24525592a84"
+source = "git+https://github.com/QuestPackageManager/flamingo_rs.git#2cd7cdf2cac301b370e44f13747386041f9d73f9"
 dependencies = [
  "bindgen",
  "cc",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
 ]
 
 [[package]]
@@ -255,6 +317,36 @@ name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+
+[[package]]
+name = "futures-core"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+
+[[package]]
+name = "futures-sink"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
+
+[[package]]
+name = "futures-task"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
+
+[[package]]
+name = "futures-util"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
+dependencies = [
+ "futures-core",
+ "futures-task",
+ "pin-project-lite",
+ "slab",
+]
 
 [[package]]
 name = "generic-array"
@@ -300,7 +392,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hook_backend"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#73274c39a7a4ef1da19b93d45bdb324d906a0044"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#27f6a4249a3301d38717848c77d857a0e4e7807e"
 dependencies = [
  "cc",
  "cfg-if",
@@ -325,6 +417,12 @@ checksum = "c23ad4d19dca41180e835ef6fbd2c1ee655777eca086ad80dd517e0513322879"
 dependencies = [
  "lazy_static",
 ]
+
+[[package]]
+name = "ident_case"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
 name = "indexmap"
@@ -374,20 +472,24 @@ dependencies = [
 [[package]]
 name = "lapiz_rs"
 version = "0.1.0"
-source = "git+https://github.com/bsq-ports/lapiz_rs.git#fd84af58254b3bbbf008eec318dfc9b5bf72be14"
+source = "git+https://github.com/raineaeternal/Lapiz.git?branch=feat%2Frust#7bf34022b5b4917d8403da666e4d09b539981f8f"
 dependencies = [
+ "async-task",
+ "atomic-waker",
  "bindgen",
- "cc",
+ "bs_cordl",
  "lapiz_rs_macros",
- "libil2cpp 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
- "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
- "serde_json",
+ "libil2cpp",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
+ "quest_hook",
+ "scotland2_rs",
+ "tokio",
 ]
 
 [[package]]
 name = "lapiz_rs_macros"
 version = "0.1.0"
-source = "git+https://github.com/bsq-ports/lapiz_rs.git#fd84af58254b3bbbf008eec318dfc9b5bf72be14"
+source = "git+https://github.com/raineaeternal/Lapiz.git?branch=feat%2Frust#7bf34022b5b4917d8403da666e4d09b539981f8f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -409,27 +511,14 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 [[package]]
 name = "libil2cpp"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#73274c39a7a4ef1da19b93d45bdb324d906a0044"
-dependencies = [
- "bindgen",
- "libloading 0.9.1",
- "paste",
- "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
- "quest_hook_proc_macros 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "libil2cpp"
-version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#73274c39a7a4ef1da19b93d45bdb324d906a0044"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#27f6a4249a3301d38717848c77d857a0e4e7807e"
 dependencies = [
  "bindgen",
  "libloading 0.9.1",
  "paste",
  "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
- "quest_hook_proc_macros 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
- "thiserror 2.0.21",
+ "quest_hook_proc_macros",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -509,6 +598,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "mio"
+version = "1.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b"
+dependencies = [
+ "libc",
+ "wasi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "mmap-fixed-fixed"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -549,15 +649,16 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "paper2_ffi"
 version = "0.1.0"
-source = "git+https://github.com/Fernthedev/paperlog.git#6f49cf34a2cd386d31ef65d0425cb7941cd2ec7f"
+source = "git+https://github.com/Fernthedev/paperlog.git#33bad8ae723f3f548291f8e3dfbadff83ef2dd8f"
 dependencies = [
  "bindgen",
+ "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
 ]
 
 [[package]]
 name = "paper2_log"
 version = "0.1.0"
-source = "git+https://github.com/Fernthedev/paperlog.git#6f49cf34a2cd386d31ef65d0425cb7941cd2ec7f"
+source = "git+https://github.com/Fernthedev/paperlog.git#33bad8ae723f3f548291f8e3dfbadff83ef2dd8f"
 dependencies = [
  "log",
  "paper2_ffi",
@@ -609,7 +710,7 @@ dependencies = [
 [[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#73274c39a7a4ef1da19b93d45bdb324d906a0044"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#62d6860bd6dbe657a0528b4c35c1ddfa9f8f4c7a"
 dependencies = [
  "cc",
  "serde_json",
@@ -618,7 +719,7 @@ dependencies = [
 [[package]]
 name = "quest_build_helper"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#73274c39a7a4ef1da19b93d45bdb324d906a0044"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#27f6a4249a3301d38717848c77d857a0e4e7807e"
 dependencies = [
  "cc",
  "serde_json",
@@ -627,30 +728,19 @@ dependencies = [
 [[package]]
 name = "quest_hook"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#73274c39a7a4ef1da19b93d45bdb324d906a0044"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#27f6a4249a3301d38717848c77d857a0e4e7807e"
 dependencies = [
  "cfg-if",
  "hook_backend",
- "libil2cpp 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
- "quest_hook_proc_macros 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git)",
- "thiserror 2.0.21",
+ "libil2cpp",
+ "quest_hook_proc_macros",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "quest_hook_proc_macros"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master#73274c39a7a4ef1da19b93d45bdb324d906a0044"
-dependencies = [
- "heck",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "quest_hook_proc_macros"
-version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#73274c39a7a4ef1da19b93d45bdb324d906a0044"
+source = "git+https://github.com/QuestPackageManager/quest-hook-rs.git#27f6a4249a3301d38717848c77d857a0e4e7807e"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -744,15 +834,15 @@ checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags 2.13.2",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -789,7 +879,7 @@ dependencies = [
 [[package]]
 name = "scotland2_rs"
 version = "0.1.0"
-source = "git+https://github.com/QuestPackageManager/scotland2_rs.git#bc1ffa0bce60bcc1a1a86929daddd96e2e79de3e"
+source = "git+https://github.com/QuestPackageManager/scotland2_rs.git#6cc04b851738a4d395e24c6b8f241a195c721417"
 dependencies = [
  "bindgen",
  "quest_build_helper 0.1.0 (git+https://github.com/QuestPackageManager/quest-hook-rs.git?branch=master)",
@@ -860,6 +950,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_with"
+version = "3.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56cb1ca7c93ae63d6439b5250f6b6b040f7e121f32e5dd2f5d523dd4149b3204"
+dependencies = [
+ "serde_core",
+ "serde_with_macros",
+]
+
+[[package]]
+name = "serde_with_macros"
+version = "3.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cff15a7c864bbec77d9586ca6822bc7c369bdf19e9243134a62b0b51ce26b31f"
+dependencies = [
+ "darling",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -891,6 +1003,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "slab"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
 name = "slice-pool2"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -903,10 +1021,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
+name = "socket2"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "song_load_rs"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "beatmap_models",
+ "futures-util",
+ "log",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",
@@ -914,14 +1047,8 @@ dependencies = [
  "smallvec",
  "tempfile",
  "tokio",
+ "tokio-util",
  "zip",
-]
-
-[[package]]
-name = "song_ui_rs"
-version = "0.1.0"
-dependencies = [
- "song_load_rs",
 ]
 
 [[package]]
@@ -929,23 +1056,23 @@ name = "songcore"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "beatmap_models",
  "bs_cordl",
- "flamingo_rs",
  "lapiz_rs",
  "log",
  "paper2_log",
  "quest_hook",
- "regex",
  "serde",
  "serde_json",
- "smallvec",
  "song_load_rs",
+ "tokio",
 ]
 
 [[package]]
 name = "songcore_ui"
 version = "0.1.0"
 dependencies = [
+ "beatmap_models",
  "bs_cordl",
  "cc",
  "log",
@@ -955,9 +1082,14 @@ dependencies = [
  "serde",
  "serde_json",
  "song_load_rs",
- "song_ui_rs",
  "songcore",
 ]
+
+[[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "syn"
@@ -1016,11 +1148,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.24",
 ]
 
 [[package]]
@@ -1036,9 +1168,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1051,7 +1183,36 @@ version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
+ "libc",
+ "mio",
  "pin-project-lite",
+ "socket2",
+ "tokio-macros",
+ "windows-link 0.101.0",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "tokio-util"
+version = "0.7.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
+dependencies = [
+ "bytes",
+ "futures-core",
+ "futures-sink",
+ "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -1077,6 +1238,12 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "wasi"
+version = "0.11.1+wasi-snapshot-preview1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
 name = "wasm-bindgen"
@@ -1269,9 +1436,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.10.0"
+version = "9.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "constant_time_eq",
  "crc32fast",

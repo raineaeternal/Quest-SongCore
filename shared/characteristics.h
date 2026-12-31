@@ -24,7 +24,7 @@ typedef struct {
 typedef void (*songcore_visit_characteristic)(void* user, songcore_characteristic const* characteristic);
 
 // Creates the BeatmapCharacteristicSO and keeps it. Call at late_load at the
-// latest.
+// latest, on the main thread.
 void songcore_register_characteristic(songcore_sprite* icon, SongCoreStr name_localization_key,
                                       SongCoreStr description_localization_key, SongCoreStr serialized_name,
                                       SongCoreStr compound_id_part_name, bool requires_360_movement,

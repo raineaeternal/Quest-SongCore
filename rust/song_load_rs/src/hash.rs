@@ -1,83 +1,30 @@
-//! Level hashing, `GetCustomLevelHash` in `src/Utils/Hashing.cpp` on `main`.
-//!
-//! Filenames come from the save data the game has already parsed, so Info.dat
-//! is never parsed a second time.
+//! Level hashing. The hashes must match PC SongCore, because level IDs have them.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::io;
 
 use sha1_neon::Sha1Neon;
 
 use crate::beatmap::BeatmapSource;
 
-/// One entry of `difficultyBeatmaps` in a V4 Info.dat.
-#[derive(Clone, Copy)]
-pub struct DifficultyFiles<'a> {
-    pub beatmap: &'a Path,
-    /// Empty when the difficulty has no lightshow.
-    pub lightshow: &'a Path,
-}
-
-/// As `SHA1_NEON::updateFile`: an unreadable file contributes whatever was
-/// read before the failure, and hashing carries on.
-fn update_file(hasher: &mut Sha1Neon, level: &BeatmapSource, name: &Path) {
-    if let Ok(file) = level.open_file(name) {
-        hasher.update_reader(file);
-    }
-}
-
-/// `missing` gets the name of each file that does not exist.
-pub fn hash_v2<'a>(
-    level: &BeatmapSource,
-    beatmaps: impl IntoIterator<Item = &'a Path>,
-    mut missing: impl FnMut(&Path),
-) -> Option<String> {
+/// The uppercase SHA-1 of `info`, the contents of the Info.dat, and then `files`, one
+/// after the other. Reads each file once, also if several difficulties share it.
+pub fn hash(source: &mut BeatmapSource, info: &str, files: &[&str]) -> io::Result<String> {
     let mut hasher = Sha1Neon::new();
-    update_file(&mut hasher, level, level.get_info_dat_name()?);
-
-    for name in beatmaps {
-        if !level.has_file(name) {
-            missing(name);
-            continue;
+    hasher.update(info.as_bytes());
+    let mut shared: HashMap<&str, Vec<u8>> = HashMap::new();
+    for &name in files {
+        let is_shared = files.iter().filter(|other| **other == name).count() > 1;
+        if !is_shared {
+            // In parts, because maps can be large.
+            hasher.update_reader(source.open(name)?)?;
+        } else if let Some(contents) = shared.get(name) {
+            hasher.update(contents);
+        } else {
+            let contents = source.read(name)?;
+            hasher.update(&contents);
+            shared.insert(name, contents);
         }
-        update_file(&mut hasher, level, name);
     }
-
-    Some(hasher.finalize())
-}
-
-/// `missing` gets the name of each file that does not exist.
-pub fn hash_v4<'a>(
-    level: &BeatmapSource,
-    audio: &Path,
-    difficulties: impl IntoIterator<Item = DifficultyFiles<'a>>,
-    mut missing: impl FnMut(&Path),
-) -> Option<String> {
-    let info = level.get_info_dat_name()?;
-    if !level.has_file(audio) {
-        return None;
-    }
-
-    let mut hasher = Sha1Neon::new();
-    update_file(&mut hasher, level, info);
-    update_file(&mut hasher, level, audio);
-
-    for difficulty in difficulties {
-        if !level.has_file(difficulty.beatmap) {
-            missing(difficulty.beatmap);
-            // Also skips this entry's lightshow, as the C++ did.
-            continue;
-        }
-        update_file(&mut hasher, level, difficulty.beatmap);
-
-        if difficulty.lightshow.as_os_str().is_empty() {
-            continue;
-        }
-        if !level.has_file(difficulty.lightshow) {
-            missing(difficulty.lightshow);
-            continue;
-        }
-        update_file(&mut hasher, level, difficulty.lightshow);
-    }
-
-    Some(hasher.finalize())
+    Ok(hasher.finalize())
 }

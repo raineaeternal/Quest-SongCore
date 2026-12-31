@@ -20,6 +20,7 @@ fn movement_manual_update(this: &mut VariableMovementDataProvider, song_time: f3
         return movement_manual_update.original(this, song_time);
     };
     let speed = initial + relative;
+    // The game only has the first case.
     let target = if initial > 0.0 {
         speed.max(MIN_SPEED)
     } else {
@@ -36,6 +37,7 @@ fn movement_manual_update(this: &mut VariableMovementDataProvider, song_time: f3
     }
     this._prevNoteJumpMovementSpeed = this._noteJumpMovementSpeed;
     this._noteJumpMovementSpeed = target;
+    // With a beat offset, the jump takes longer when the notes are slower.
     if matches!(
         this._noteJumpValueType,
         BeatmapObjectSpawnMovementData_NoteJumpValueType::BeatOffset
@@ -48,14 +50,18 @@ fn movement_manual_update(this: &mut VariableMovementDataProvider, song_time: f3
     this._jumpDistance = target * this._jumpDuration;
     this._halfJumpDistance = this._jumpDistance * 0.5;
 
-    let (center, forward) = (&this._centerPosition, &this._forwardVector);
+    // Notes move in from far away, and then jump past the player.
+    let center = &this._centerPosition;
+    let forward = &this._forwardVector;
     let along = |distance: f32| Vector3 {
         x: center.x + forward.x * distance,
         y: center.y + forward.y * distance,
         z: center.z + forward.z * distance,
     };
     let half = this._halfJumpDistance;
-    let (start, end, jump_end) = (along(100.0 + half), along(half), along(-half));
+    let start = along(100.0 + half);
+    let end = along(half);
+    let jump_end = along(-half);
     this._moveStartPosition = start;
     this._moveEndPosition = end;
     this._jumpEndPosition = jump_end;

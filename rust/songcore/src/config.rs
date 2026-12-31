@@ -9,12 +9,13 @@ use log::error;
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "/sdcard/ModData/com.beatgames.beatsaber/Configs/SongCore.json";
-
 const LEVEL_PATH: &str = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
+
 const WIP_LEVEL_PATH: &str =
     "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomWIPLevels";
 
-/// Read from the file on first use.
+/// Read from the file on first use. Static because the C ABI changes it, also before the
+/// game starts.
 pub static CONFIG: LazyLock<RwLock<Config>> =
     LazyLock::new(|| RwLock::new(Config::load(Path::new(CONFIG_FILE))));
 

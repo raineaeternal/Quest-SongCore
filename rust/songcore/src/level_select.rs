@@ -3,17 +3,20 @@
 //! delegates); it calls `songcore_rs_level_selected`, and the args are worked
 //! out here, where the levels and their details live.
 
-use log::warn;
+use std::sync::Arc;
 
 use bs_cordl::GlobalNamespace::{BeatmapLevel, BeatmapLevelPack};
+use log::warn;
 use quest_hook::libil2cpp::{Gc, NonNullGc};
-use song_load_rs::library;
+use song_load_rs::hash_from_level_id;
 
-use crate::characteristics;
-use crate::event::Event;
-use crate::songs::{self, Level};
-use crate::types::BeatmapKey;
 use crate::CUSTOM_LEVEL_PREFIX;
+use crate::event::Event;
+use crate::songs::{CustomLevel, RuntimeSongLoader, SongLoader};
+use crate::types::BeatmapKey;
+
+/// Static because only the C ABI uses it, and mods subscribe before the game starts.
+pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 
 /// What a mod's `songcore_on_level_was_selected` callback receives.
 #[derive(Clone)]
@@ -26,13 +29,11 @@ pub struct LevelWasSelected {
     pub level_id: String,
     /// Empty when the level has no hash.
     pub hash: String,
-    pub custom_level: Option<(std::path::PathBuf, Level)>,
+    pub custom_level: Option<Arc<CustomLevel>>,
     /// The characteristic's serialized name, when the level's `Info.dat` has
     /// details for the selected difficulty. Otherwise `None`.
     pub characteristic_name: Option<String>,
 }
-
-pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 
 /// `LevelSelect::StartLevelWasSelectedInvoke` and
 /// `HandleCustomLevelWasSelected`, from what the C++ watcher can see.
@@ -40,6 +41,7 @@ pub static LEVEL_WAS_SELECTED: Event<LevelWasSelected> = Event::new();
 /// # Safety
 /// `key` points at the detail view's `BeatmapKey`, which lives past the call.
 pub unsafe fn select(
+    loader: Gc<RuntimeSongLoader>,
     level_pack: Gc<BeatmapLevelPack>,
     beatmap_level: Gc<BeatmapLevel>,
     key: *const BeatmapKey,
@@ -63,22 +65,16 @@ pub unsafe fn select(
         custom_level: None,
         characteristic_name: None,
     };
-    if is_custom {
+    if is_custom && let Some(songs) = SongLoader::of(loader) {
         selected.is_wip = level_id.ends_with(" WIP");
-        selected.hash = library::hash_from_level_id(&level_id).to_owned();
-        selected.custom_level = songs::read_level_by_id(&level_id);
+        selected.hash = hash_from_level_id(&level_id).to_owned();
+        selected.custom_level = songs.level_by_id(&level_id);
         // The C++ only named the characteristic when the Info.dat had details
         // for this difficulty; the same rule, from the parsed details.
-        if let Some(name) = characteristics::by_characteristic(key.characteristic)
-            .map(|info| info.serialized_name)
-            && selected
-                .custom_level
-                .as_ref()
-                .is_some_and(|(_, level)| {
-                    songs::difficulty_details(level, &name, key.difficulty.0).is_some()
-                })
+        if let Some(difficulty) = songs.difficulty(&key)
+            && difficulty.details().is_some()
         {
-            selected.characteristic_name = Some(name);
+            selected.characteristic_name = Some(difficulty.characteristic);
         }
     }
     if is_custom && selected.custom_level.is_none() {

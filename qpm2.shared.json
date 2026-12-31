@@ -13,11 +13,11 @@
     "workspace": {
       "scripts": {
         "build": [
-          "cargo ndk -t arm64-v8a -P 24 build --release --locked -p songcore_qmod $0:?",
+          "cargo ndk -t arm64-v8a -P 24 build --release --locked -p songcore_ui $0:?",
           "python ./scripts/strip.py"
         ],
         "build-debug": [
-          "cargo ndk -t arm64-v8a -P 24 build --locked -p songcore_qmod $0:?",
+          "cargo ndk -t arm64-v8a -P 24 build --locked -p songcore_ui $0:?",
           "python ./scripts/strip.py debug"
         ],
         "copy": [
@@ -79,7 +79,7 @@
         "qmod": "required"
       },
       "lapiz": {
-        "versionRange": "^0.4.1",
+        "versionRange": "^0.5.0",
         "qmod": "required"
       },
       "paper2_scotland2": {
@@ -110,8 +110,8 @@
       "restoredEnv": {}
     },
     "bs-cordl": {
-      "restoredVersion": "4700.0.0",
-      "qpkgChecksum": "e232563822580a2a8d4ff6f665acfb5657ceaafc8c1641e12a4a6abd469f7e2a",
+      "restoredVersion": "4700.0.1",
+      "qpkgChecksum": "4cb3205a7223f67ce8d43ff882fb63b89fbc2a978e68bdf1bec2e4faea2c7e79",
       "restoredBinaries": [],
       "restoredEnv": {
         "QMOD_GAME_ID": "com.beatgames.beatsaber",
@@ -149,8 +149,8 @@
       "restoredEnv": {}
     },
     "lapiz": {
-      "restoredVersion": "0.4.1",
-      "qpkgChecksum": "7b2a466244107184ab96f1ba03dc313e4e5296ac600b6f9aa545c8819f8baa49",
+      "restoredVersion": "0.5.0",
+      "qpkgChecksum": "ce29c5b7af977d4a5f7073dedc9c972c3c9f8543862d06d1087e0032f1848803",
       "restoredBinaries": [
         "build/liblapiz.so"
       ],

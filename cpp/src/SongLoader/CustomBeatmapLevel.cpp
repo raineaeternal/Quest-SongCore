@@ -1,5 +1,4 @@
 #include "SongLoader/CustomBeatmapLevel.hpp"
-#include "CustomJSONData.hpp"
 
 DEFINE_TYPE(SongCore::SongLoader, CustomBeatmapLevel);
 namespace SongCore::SongLoader {
@@ -24,9 +23,6 @@ void CustomBeatmapLevel::ctor(
 
 CustomBeatmapLevel *CustomBeatmapLevel::New(
     std::string_view customLevelPath,
-    CustomJSONData::CustomLevelInfoSaveDataV2 *saveDataV2,
-    CustomJSONData::CustomBeatmapLevelSaveDataV4 *saveDataV4,
-    GlobalNamespace::IBeatmapLevelData *beatmapLevelData,
     bool hasPrecalculatedData, ::StringW levelID, ::StringW songName,
     ::StringW songSubName, ::StringW songAuthorName,
     ::ArrayW<::StringW> allMappers, ::ArrayW<::StringW> allLighters,
@@ -45,9 +41,6 @@ CustomBeatmapLevel *CustomBeatmapLevel::New(
       previewMediaData, beatmapBasicData);
 
   level->_customLevelPath = customLevelPath;
-  level->_customLevelSaveDataV2 = saveDataV2;
-  level->_customBeatmapLevelSaveDataV4 = saveDataV4;
-  level->_beatmapLevelData = beatmapLevelData;
 
   return level;
 }

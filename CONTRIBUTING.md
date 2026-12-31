@@ -10,7 +10,7 @@ Follow [the build steps in the README](./README.md#building-with-qpm2). If your 
 2. If your branch has a `rust` folder, run the PC tests:
 
    ```sh
-   cargo test --locked -p sha1_neon -p song_load_rs -p song_ui_rs
+   cargo test --locked -p beatmap_models -p song_load_rs -p sha1_neon
    ```
 
 3. Build the mod with `qpm2 qmod zip`.

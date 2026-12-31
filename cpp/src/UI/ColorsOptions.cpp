@@ -13,6 +13,7 @@ namespace SongCore::UI {
     void ColorsOptions::ctor(GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController) {
         INVOKE_CTOR();
         _levelDetailViewController = levelDetailViewController;
+        _voidColor = {0.5f, 0.5f, 0.5f, 0.25f};
         _modalHideAction = BSML::MakeSystemAction<>(
             [this](){
                 if(onModalHide) onModalHide();
@@ -57,19 +58,16 @@ namespace SongCore::UI {
         songcore_rs_setting_set(SONGCORE_RS_ENVIRONMENT_COLORS, value);
     }
 
-    static UnityEngine::Color ToUnity(songcore_rs_color const& color) {
-        return {color.r, color.g, color.b, color.a};
-    }
-
-    void ColorsOptions::SetColors(songcore_rs_color_preview const& colors) {
+    void ColorsOptions::SetColors(songcore_rs_custom_colors const& colors) {
+        auto color = [this](UnityEngine::Color const* color) { return color ? *color : _voidColor; };
         _colorSchemeView->SetColors(
-            ToUnity(colors.saber_left),
-            ToUnity(colors.saber_right),
-            ToUnity(colors.environment_left),
-            ToUnity(colors.environment_right),
-            ToUnity(colors.environment_left_boost),
-            ToUnity(colors.environment_right_boost),
-            ToUnity(colors.obstacle)
+            color(colors.left),
+            color(colors.right),
+            color(colors.env_left),
+            color(colors.env_right),
+            color(colors.env_left_boost),
+            color(colors.env_right_boost),
+            color(colors.obstacle)
         );
     }
 }

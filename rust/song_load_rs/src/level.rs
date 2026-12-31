@@ -1,181 +1,204 @@
-//! What level loading needs from a level's files: `BasicVerifyMap`, the hash
-//! and `GetLengthForLevel`.
+//! One level: reading, checking, hashing and timing its files.
 //!
-//! Filenames come from the save data the game has already parsed, so Info.dat
-//! is never parsed a second time.
+//! All it knows about the files comes from a [`BeatmapSource`].
 
 use std::path::{Path, PathBuf};
-use regex::Regex;
-use std::sync::{LazyLock, RwLock};
 
-use smallvec::SmallVec;
+use anyhow::{Context, Result, bail, ensure};
+use beatmap_models::{Difficulty, v2, v4};
+use log::warn;
 
 use crate::audio;
-use crate::beatmap::BeatmapSource;
-use crate::cache::{SongCache, get_metadata, update_metadata};
-use crate::hash::{self, DifficultyFiles};
+use crate::beatmap::{BeatmapSource, INFO_NAMES};
+use crate::cache::{Cache, CachedLevel, Stamps};
+use crate::details::{CharacteristicDetails, LevelDetails};
+use crate::hash;
+use crate::info::{Info, is_v4};
+use crate::library::hash_from_level_id;
+use crate::scan::FoundLevel;
 
-/// Most levels have one characteristic with at most five difficulties.
-pub type DifficultyList<'a> = SmallVec<[DifficultyFiles<'a>; 5]>;
-
-/// The files a level's Info.dat names, whatever its version.
-pub struct LevelFiles<'a> {
-    pub source: &'a BeatmapSource,
-    pub song: &'a Path,
-    pub cover: &'a Path,
-    /// V4 only.
-    pub audio_data: Option<&'a Path>,
-    pub difficulties: DifficultyList<'a>,
+/// What the files of a level say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Level {
+    /// The folder or zip it was loaded from.
+    pub path: PathBuf,
+    /// Where the game reads its files. For a zip that is the unpacked copy.
+    pub folder: PathBuf,
+    pub id: String,
+    pub wip: bool,
+    /// The song's length in seconds, 0 if unknown.
+    pub duration: f32,
+    /// Without what needs a file in [`Self::missing`], except the cover.
+    pub info: Info,
+    /// The files that the Info.dat names, but that do not exist.
+    pub missing: Vec<String>,
+    /// The custom data in the Info.dat.
+    pub details: LevelDetails,
+    /// The whole Info.dat, for mods that read their own custom data.
+    pub info_text: String,
+    /// Of what it was cached from. The files may have changed since, see [`Self::is_unchanged`].
+    pub stamps: Stamps,
 }
 
-/// The game enables both color overrides when migrating schemes from before 4.0.1.
-pub fn has_legacy_color_overrides(version: &str) -> bool {
-    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?$")
-            .expect("the pattern is valid")
-    });
-    let Some(version) = VERSION.captures(version) else {
-        return false;
-    };
-    let numbers = version.iter().skip(1).flatten();
-    let numbers: Result<SmallVec<[i32; 4]>, _> =
-        numbers.map(|number| number.as_str().parse()).collect();
-    numbers.is_ok_and(|numbers| numbers[..] < [4, 0, 1][..])
+impl AsRef<Level> for Level {
+    fn as_ref(&self) -> &Level {
+        self
+    }
 }
 
-impl LevelFiles<'_> {
-    /// Whether an Info.dat is V4 or later. One without a readable version is not.
+impl Level {
+    /// Loads the level at `found` from its `source`. If the game cannot read it there, it
+    /// is unpacked into a folder of its own in `unpack_folder`. Also returns what to
+    /// cache, or `None` if the cache has it. Blocks.
     ///
-    /// Like the game, this looks only at the first 50 bytes and allows a single
-    /// digit for the patch. Without a patch, `4.0` is older than `4.0.0`.
-    pub fn is_v4(info: &str) -> bool {
-        static VERSION: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#""_?version"(?-u:\s)*:(?-u:\s)*"([0-9]+)\.([0-9]+)(?:\.([0-9]?))?""#)
-                .expect("the pattern is valid")
-        });
-        let Some(version) = VERSION.captures(&info[..info.floor_char_boundary(50)]) else {
-            return false;
+    /// With `check`, the cache only counts if the files are the same. Without, it always does, and
+    /// only the Info.dat is read. Of a cached level, only files that were missing are looked up then.
+    pub fn load(
+        source: &mut BeatmapSource,
+        found: &FoundLevel,
+        cache: &Cache,
+        unpack_folder: &Path,
+        check: bool,
+    ) -> Result<(Self, Option<CachedLevel>)> {
+        let path = found.path.to_str();
+        let unchecked = path.filter(|_| !check).and_then(|path| cache.get_unchecked(path));
+
+        // Read and parse the Info.dat. Take the stamps before reading the files, so that a change
+        // meanwhile is noticed.
+        if unchecked.is_none() {
+            source.stamp_info();
+        }
+        let (info_name, info_text) = source.read_info().context("cannot read info.dat")?;
+        let info_text = String::from_utf8(info_text).context("info.dat is not UTF-8")?;
+        let (mut info, details) = parse(&info_text).context("invalid info.dat")?;
+
+        // Find out which files exist.
+        let mut names = info.files();
+        let (stamps, missing) = if let Some(cached) = unchecked {
+            // Those with a stamp did, so only look up the others.
+            if let Stamps::Files(files) = &cached.stamps {
+                names.retain(|&name| !files.contains_key(name));
+            }
+            let (_, missing) = source.check(&names)?;
+            (cached.stamps.clone(), missing)
+        } else {
+            names.insert(0, &info_name);
+            source.check(&names)?
         };
-        // "4.0." matches, but its empty patch is not a number.
-        let numbers = version.iter().skip(1).flatten();
-        let numbers: Result<SmallVec<[i32; 4]>, _> =
-            numbers.map(|number| number.as_str().parse()).collect();
-        numbers.is_ok_and(|numbers| numbers[..] >= [4, 0, 0][..])
-    }
-
-    /// The first file Info.dat names that does not exist, under the level's
-    /// location.
-    pub fn missing_file(&self) -> Option<PathBuf> {
-        let difficulties = self.difficulties.iter().flat_map(|difficulty| {
-            let lightshow = Some(difficulty.lightshow).filter(|l| !l.as_os_str().is_empty());
-            [Some(difficulty.beatmap), lightshow]
-        });
-        [Some(self.song), Some(self.cover), self.audio_data]
-            .into_iter()
-            .chain(difficulties)
-            .flatten()
-            .find(|name| !self.source.has_file(name))
-            .map(|name| self.source.get_real_path().join(name))
-    }
-
-    /// The level hash, from the cache if the files are unchanged. `missing` gets
-    /// the name of each file that does not exist.
-    pub fn hash<C: SongCache + ?Sized>(
-        &self,
-        cache: &RwLock<C>,
-        missing: impl FnMut(&Path),
-    ) -> Option<String> {
-        let entry = get_metadata(cache, self.source)?;
-        if entry.hash.is_some() {
-            return entry.hash;
+        // As in PC SongCore, a level needs no other file.
+        for name in [&*info_name, &*info.song_file] {
+            if name.is_empty() || missing.contains(&name) {
+                bail!("missing level file '{name}'");
+            }
         }
-        let difficulties = self.difficulties.iter().copied();
-        let sha1 = match self.audio_data {
-            Some(audio) => hash::hash_v4(self.source, audio, difficulties, missing),
-            None => hash::hash_v2(self.source, difficulties.map(|d| d.beatmap), missing),
-        }?;
-        update_metadata(cache, self.source, entry.fingerprint, |entry| {
-            entry.hash = Some(sha1.clone());
-        });
-        Some(sha1)
-    }
 
-    /// The song's length in seconds, from the cache or the audio file. `None`
-    /// means it has to come from the map; pass that to [`set_length`].
-    pub fn length<C: SongCache + ?Sized>(&self, cache: &RwLock<C>) -> Option<f32> {
-        let entry = get_metadata(cache, self.source);
-        if let Some(duration) = entry.as_ref().and_then(|entry| entry.song_length) {
-            return Some(duration);
-        }
-        let duration = audio::length(&mut *self.source.open_file(self.song).ok()?)?;
-        if let Some(entry) = entry {
-            update_metadata(cache, self.source, entry.fingerprint, |entry| {
-                entry.song_length = Some(duration);
+        // Hashing and timing read whole files, so only do it if the stamps are not cached.
+        let cached = unchecked.or_else(|| path.and_then(|path| cache.get(path, &stamps)));
+        let (known, new) = if let Some(cached) = cached {
+            (cached.clone(), None)
+        } else {
+            // PC SongCore skips the missing ones too.
+            let mut hashed = info.hashed_files();
+            hashed.retain(|name| !name.is_empty() && !missing.contains(name));
+            let hash =
+                hash::hash(source, &info_text, &hashed).context("cannot hash the level")?;
+            let mut song = source.open(&info.song_file).context("cannot open the song")?;
+            let length = audio::length(&mut *song);
+            // NaN and infinity cannot be saved, and are of no use to the game.
+            let length = length.filter(|length| length.is_finite()).unwrap_or_else(|| {
+                let path = found.path.display();
+                warn!("Cannot tell the length of the song in {path}, so it will be 0");
+                0.0
             });
+            let new = CachedLevel { stamps, hash, length };
+            (new.clone(), Some(new))
+        };
+
+        let missing: Vec<String> = missing.into_iter().map(str::to_owned).collect();
+        let all = info.difficulties.len();
+        info.remove_missing(&missing);
+        let left_out = all - info.difficulties.len();
+        if !missing.is_empty() || left_out > 0 {
+            warn!(
+                "Missing files in {}: {missing:?}. Left out {left_out} of {all} difficulties",
+                found.path.display(),
+            );
         }
-        Some(duration)
+        ensure!(!info.difficulties.is_empty(), "no difficulties");
+
+        // TODO: Replace `FileSystemBeatmapLevelData` and `FileSystemPreviewMediaData`
+        // with C++ custom types implementing `IBeatmapLevelData` and
+        // `IPreviewMediaData` that read from a `BeatmapSource`. Then zips need no
+        // unpacking.
+        let folder = source.unpack(unpack_folder).context("cannot unpack")?;
+        let suffix = if found.wip { " WIP" } else { "" };
+        let level = Level {
+            path: found.path.clone(),
+            folder,
+            id: format!("custom_level_{}{suffix}", known.hash),
+            wip: found.wip,
+            duration: known.length,
+            info,
+            missing,
+            details,
+            info_text,
+            stamps: known.stamps,
+        };
+        Ok((level, new))
+    }
+
+    /// Whether its files are still those that it was hashed from. Reads none of them. Blocks.
+    pub fn is_unchanged(&self) -> bool {
+        // Which Info.dat it was loaded with. A zip has none.
+        let mut info = None;
+        if let Stamps::Files(files) = &self.stamps {
+            for name in INFO_NAMES {
+                if files.contains_key(name) {
+                    info = Some(name.to_owned());
+                    break;
+                }
+            }
+        }
+        let found = FoundLevel { path: self.path.clone(), wip: self.wip, info };
+        self.is_unchanged_in(&mut BeatmapSource::new(&found))
+    }
+
+    /// As [`Self::is_unchanged`], with a source that may have the stamps already.
+    pub(crate) fn is_unchanged_in(&self, source: &mut BeatmapSource) -> bool {
+        let mut names = self.info.files();
+        names.extend(self.missing.iter().map(String::as_str));
+        source.is_unchanged(&names, &self.stamps)
+    }
+
+    /// The SHA-1 of its files, as in the ID.
+    pub fn hash(&self) -> &str {
+        hash_from_level_id(&self.id)
+    }
+
+    /// The custom data for a characteristic, by serialized name.
+    pub fn characteristic_details(&self, name: &str) -> Option<&CharacteristicDetails> {
+        self.details.characteristics.get(name)
+    }
+
+    /// The custom data for a characteristic, by serialized name, and a difficulty.
+    pub fn difficulty_details(
+        &self,
+        characteristic: &str,
+        difficulty: Difficulty,
+    ) -> Option<&v4::DifficultyCustomData> {
+        self.characteristic_details(characteristic)?.difficulties.get(&difficulty)
     }
 }
 
-/// Remembers a length worked out from the map.
-pub fn set_length<C: SongCache + ?Sized>(cache: &RwLock<C>, level: &BeatmapSource, duration: f32) {
-    if let Some(entry) = get_metadata(cache, level) {
-        update_metadata(cache, level, entry.fingerprint, |entry| {
-            entry.song_length = Some(duration);
-        });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_v4() {
-        for info in [
-            r#"{"version":"4.0.0""#,
-            "\u{feff}{\n  \"version\" : \"4.0.1\",",
-            r#"{"_version":"10.2.3"}"#,
-            r#"{"version":"4.1"}"#,
-        ] {
-            assert!(LevelFiles::is_v4(info), "{info}");
-        }
-        for info in [
-            "",
-            "{}",
-            r#"{"_version":"2.1.0"}"#,
-            r#"{"version":"3.9.9"}"#,
-            r#"{"version":"4.0"}"#,
-            r#"{"version":"4.0."}"#,
-            r#"{"version":"4.0.10"}"#,
-            r#"{"version":"4"}"#,
-            r#"{"version":4.0}"#,
-            r#"{"version":"99999999999.0.0"}"#,
-            r#"{"song":{"title":"a very long title here, then"},"version":"4.0.0"}"#,
-        ] {
-            assert!(!LevelFiles::is_v4(info), "{info}");
-        }
-        // Cutting at 50 bytes must not split a character.
-        assert!(!LevelFiles::is_v4(&"é".repeat(40).replacen('é', "x", 1)));
-    }
-
-    #[test]
-    fn legacy_color_override_versions() {
-        for version in ["4.0", "4.0.0", "4.0.0.9", "3.9.9", "2.0.0"] {
-            assert!(has_legacy_color_overrides(version), "{version}");
-        }
-        for version in [
-            "",
-            "4",
-            "4.0.1",
-            "4.1",
-            "4.0.0.",
-            "-1.0",
-            "+3.0",
-            "4.0.0.0.0",
-            "4.0.0b",
-        ] {
-            assert!(!has_legacy_color_overrides(version), "{version}");
-        }
-    }
+/// Reads an Info.dat of any version.
+fn parse(info: &str) -> serde_json::Result<(Info, LevelDetails)> {
+    Ok(if is_v4(info) {
+        let info = v4::Info::from_json(info)?;
+        let details = LevelDetails::from(&info);
+        (info.into(), details)
+    } else {
+        let info = v2::Info::from_json(info)?;
+        let details = LevelDetails::from(&info);
+        (info.into(), details)
+    })
 }

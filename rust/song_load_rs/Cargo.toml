@@ -3,24 +3,28 @@ name = "song_load_rs"
 version = "0.1.0"
 edition = "2024"
 
-# Pure logic only: nothing in this crate may touch il2cpp. See docs/rust-interop.md.
-[lib]
-crate-type = ["rlib", "staticlib"]
-
-[features]
-# The C functions that parity/run.sh links against the C++ from main. Never on in
-# the mod: a cdylib exports every `#[no_mangle]` function it links.
-parity = []
+# Finds, checks, hashes and keeps the levels. Nothing in this crate may touch
+# il2cpp: `songcore` makes the game objects. See docs/rust-interop.md.
 
 [dependencies]
+anyhow = "1"
+beatmap_models = { path = "../beatmap_models" }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+log = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 sha1_neon = { path = "../sha1_neon" }
 regex = { version = "1", default-features = false, features = ["std"] }
+# To look up files in an open folder, which std cannot do yet.
+rustix = { version = "1", features = ["fs"] }
 smallvec = "1.16.7"
-tokio = { version = "1", default-features = false, features = ["rt"] }
+# Any runtime will do, the caller brings it.
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
+# For its `CancellationToken`.
+tokio-util = { version = "0.7", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 sha1 = "0.11"
 tempfile = "3"
+tokio = { version = "1", default-features = false, features = ["macros", "rt-multi-thread"] }

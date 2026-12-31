@@ -1,21 +1,18 @@
 // The C++ hooks that stay C++, see rust/songcore/src/hooks for the Rust ones
-// and docs/rust-interop.md for why. Only the repository hooks below need C++
-// custom types; the song audio ones are marked with what blocks their port.
+// and docs/rust-interop.md for why. They are marked with what blocks their port.
 
 #include "hooking.hpp"
 #include "logging.hpp"
-#include "tasks.hpp"
-
-#include "SongLoader/CustomBeatmapLevelsRepository.hpp"
-#include "SongLoader/RuntimeSongLoader.hpp"
 
 #include "BGLib/DotnetExtension/Collections/LRUCache_2.hpp"
+#include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "GlobalNamespace/BeatmapLevelLoader.hpp"
 #include "GlobalNamespace/BeatmapLevelDataLoader.hpp"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
 #include "GlobalNamespace/ReferenceCountingCache_2.hpp"
 #include "GlobalNamespace/FileSystemBeatmapLevelData.hpp"
+#include "GlobalNamespace/AudioClipAsyncLoader.hpp"
 #include "GlobalNamespace/AudioClipAsyncLoaderExtensions.hpp"
 
 #include "System/Threading/Tasks/Task_1.hpp"
@@ -23,11 +20,9 @@
 #include "UnityEngine/AudioClip.hpp"
 
 #include <string>
-#include <thread>
 #include <unordered_map>
 
 using namespace GlobalNamespace;
-using namespace System::Threading;
 using namespace System::Threading::Tasks;
 using namespace System::Collections::Generic;
 
@@ -103,24 +98,6 @@ MAKE_AUTO_ORIG_HOOK_MATCH(SongAudio_LoadSong, &AudioClipAsyncLoaderExtensions::L
     return task;
 }
 
-// we return our own levels repository to which we can add packs we please
-// TODO: port to Rust. Blocked: it builds the C++ custom type CustomBeatmapLevelsRepository.
-// Rust creates no custom types (docs/rust-interop.md), so this stays C++ for good.
-MAKE_AUTO_ORIG_HOOK_MATCH(BeatmapLevelsModel_CreateAllLoadedBeatmapLevelPacks, &BeatmapLevelsModel::LoadAllBeatmapLevelPacks, void, BeatmapLevelsModel* self) {
-    BeatmapLevelsModel_CreateAllLoadedBeatmapLevelPacks(self);
-
-    auto custom = SongCore::SongLoader::CustomBeatmapLevelsRepository::New_ctor();
-    auto levelPacks = self->____allLoadedBeatmapLevelsRepository->____beatmapLevelPacks;
-    auto packCount = levelPacks.size();
-    for (int i = 0; i < packCount; i++) {
-        custom->AddLevelPack(levelPacks[i]);
-    }
-
-    custom->FixBackingDictionaries();
-
-    self->_allLoadedBeatmapLevelsRepository = custom;
-}
-
 // hook to ensure a beatmaps data is actually fully unloaded
 // TODO: port to Rust with the SongAudio hooks above: it only trims their shared table.
 MAKE_AUTO_HOOK_MATCH(BeatmapLevelLoader_HandleItemWillBeRemovedFromCache, &BeatmapLevelLoader::HandleItemWillBeRemovedFromCache, void, BeatmapLevelLoader* self, StringW beatmapLevelId, IBeatmapLevelData* beatmapLevel) {
@@ -131,23 +108,4 @@ MAKE_AUTO_HOOK_MATCH(BeatmapLevelLoader_HandleItemWillBeRemovedFromCache, &Beatm
 
     if (beatmapLevelId.starts_with(u"custom_level_"))
         self->_beatmapLevelDataLoader->TryUnload(beatmapLevelId);
-}
-
-// TODO: port to Rust. Blocked: it returns the C++ custom type CustomBeatmapLevelsRepository,
-// which RuntimeSongLoader owns, and waits on the refresh; in Rust that wait would need a managed
-// TaskCompletionSource resolved from a spawned thread instead of C++ StartTask.
-MAKE_AUTO_ORIG_HOOK_MATCH(BeatmapLevelsModel_ReloadCustomLevelPackCollectionAsync, &BeatmapLevelsModel::ReloadCustomLevelPackCollectionAsync, Task_1<GlobalNamespace::BeatmapLevelsRepository*>*, BeatmapLevelsModel* self, CancellationToken cancellationToken) {
-    // the loader answers for itself, fields the game already reads inline
-    auto loader = SongCore::SongLoader::RuntimeSongLoader::get_instance();
-    if (loader && loader->AreSongsLoaded && !loader->AreSongsRefreshing) {
-        return Task_1<GlobalNamespace::BeatmapLevelsRepository*>::FromResult(static_cast<GlobalNamespace::BeatmapLevelsRepository*>(loader->CustomBeatmapLevelsRepository));
-    }
-
-    // no loader yet, or levels weren't loaded or we are refreshing right now, so make the user wait
-    return SongCore::StartTask<GlobalNamespace::BeatmapLevelsRepository*>([](SongCore::CancellationToken cancelToken) -> GlobalNamespace::BeatmapLevelsRepository* {
-        using namespace std::chrono_literals;
-        auto loader = SongCore::SongLoader::RuntimeSongLoader::get_instance();
-        while (loader && loader->AreSongsRefreshing && !cancelToken.IsCancellationRequested) std::this_thread::sleep_for(100ms);
-        return loader ? loader->CustomBeatmapLevelsRepository : nullptr;
-    }, std::forward<SongCore::CancellationToken>(cancellationToken));
 }

@@ -8,18 +8,17 @@ use std::sync::LazyLock;
 
 use log::{info, warn};
 use scotland2_rs::{ModInfo, scotland2_raw::CModInfo};
-
 use songcore_core::bridge::sc_install;
 use songcore_core::config::{CONFIG, Config};
-use songcore_core::{assets, bridge, hooks, loader, logging, registry, services};
+use songcore_core::registry::characteristics::{CHARACTERISTICS, CharacteristicInfo};
+use songcore_core::{assets, bridge, hooks, logging, services};
 
 /// Called early while the game starts.
 #[unsafe(no_mangle)]
 pub extern "C" fn setup(info: &mut CModInfo) {
-    // build.rs sets these.
-    let (id, version) = (env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
-    *info = ModInfo::new(id.to_owned(), version.to_owned(), 0).into_c();
-    logging::init(id);
+    let mod_info = mod_info();
+    logging::init(&mod_info.id);
+    *info = mod_info.into_c();
     LazyLock::force(&CONFIG);
     info!("Completed setup!");
 }
@@ -31,15 +30,22 @@ pub extern "C" fn late_load() {
     unsafe { sc_install() };
     hooks::install();
 
-    loader::load_cache();
     prepare_folders(&CONFIG.read().expect("the config lock is never poisoned"));
 
-    // The C++ service classes, then the characteristics that need the game's
-    // collection, which the C++ LevelLoader passes on.
-    services::install(env!("SONGCORE_MOD_ID"), env!("SONGCORE_VERSION"));
+    services::install(&mod_info());
     register_default_characteristics();
 
     info!("SongCore loaded and initialized.");
+}
+
+/// What scotland2 and Lapiz know the mod by.
+pub fn mod_info() -> ModInfo {
+    // build.rs sets these.
+    ModInfo::new(
+        env!("SONGCORE_MOD_ID").to_owned(),
+        env!("SONGCORE_VERSION").to_owned(),
+        0,
+    )
 }
 
 /// The defaults `main.cpp` used to register through the C++ API.
@@ -47,7 +53,7 @@ fn register_default_characteristics() {
     // SAFETY: BSML is initialized, so its sprite helper works.
     let sprite =
         |bytes: &[u8]| unsafe { bridge::sc_sprite_from_array(bytes.as_ptr(), bytes.len()) };
-    let missing = registry::CharacteristicInfo::create(
+    let missing = CharacteristicInfo::create(
         sprite(assets::MISSING_CHAR),
         "Missing Characteristic",
         "Missing Characteristic",
@@ -57,7 +63,7 @@ fn register_default_characteristics() {
         false,
         1000,
     );
-    let lightshow = registry::CharacteristicInfo::create(
+    let lightshow = CharacteristicInfo::create(
         sprite(assets::LIGHTSHOW),
         "Lightshow",
         "Lightshow",
@@ -67,7 +73,7 @@ fn register_default_characteristics() {
         false,
         100,
     );
-    let lawless = registry::CharacteristicInfo::create(
+    let lawless = CharacteristicInfo::create(
         sprite(assets::LAWLESS),
         "Lawless",
         "Lawless - Anything Goes",
@@ -77,9 +83,9 @@ fn register_default_characteristics() {
         false,
         101,
     );
-    registry::register_characteristic(missing);
-    registry::register_characteristic(lightshow);
-    registry::register_characteristic(lawless);
+    CHARACTERISTICS.register(missing);
+    CHARACTERISTICS.register(lightshow);
+    CHARACTERISTICS.register(lawless);
 }
 
 /// Logs what fails, because the mod can do without any of it.

@@ -7,10 +7,6 @@
 // Parameter counts come from the game's methods.
 #![allow(clippy::too_many_arguments)]
 
-use bs_cordl::System::Threading::Tasks::Task_1;
-use log::error;
-use quest_hook::libil2cpp::{Argument, Gc, Il2CppString, Returned, Type};
-
 /// Installs each named hook, logging what fails. The paths inside are fully
 /// qualified so that each module only names what its hooks use.
 macro_rules! install {
@@ -25,6 +21,87 @@ macro_rules! install {
             ),
         }
     )*};
+}
+
+/// Binds each named affinity hook into `$container`, logging what fails. Zenject
+/// installs them before the scene's first `Start`, and uninstalls them when it
+/// disposes the container.
+macro_rules! install_in {
+    ($container:expr, $($hook:ident),* $(,)?) => {$(
+        if let Err(error) = $hook.install($container) {
+            ::log::error!("Failed to bind Rust hook {}: {error}", stringify!($hook));
+        }
+    )*};
+}
+
+mod beatmap_version;
+mod characteristics;
+mod custom_labels;
+mod custom_levels_tab;
+mod entitlements;
+mod environment_names;
+mod file_urls;
+mod gameplay_colors;
+mod gameplay_installer;
+mod leaderboards;
+mod legacy_bpm_events;
+mod level_bar;
+mod level_filtering;
+mod level_list_cells;
+mod level_lookup;
+mod level_packs;
+mod levels_repository;
+mod movement;
+mod note_spawn_lines;
+mod obstacle_merging;
+mod one_saber;
+mod reload_levels;
+mod telemetry;
+mod time_slice_processing;
+
+use bs_cordl::System::Threading::Tasks::Task_1;
+use bs_cordl::Zenject::DiContainer;
+use log::error;
+use quest_hook::libil2cpp::{Argument, Gc, Il2CppString, Returned, Type};
+
+/// The hooks without state, for as long as the game's process runs.
+pub fn install() {
+    telemetry::install();
+    characteristics::install();
+    level_bar::install();
+    level_packs::install();
+    levels_repository::install();
+    legacy_bpm_events::install();
+    movement::install();
+    custom_levels_tab::install();
+    entitlements::install();
+    file_urls::install();
+    level_filtering::install();
+    level_list_cells::install();
+    leaderboards::install();
+    environment_names::install();
+    beatmap_version::install();
+    gameplay_installer::install();
+    time_slice_processing::install();
+}
+
+/// The hooks that inject the `RuntimeSongLoader`.
+pub fn install_app(container: &mut DiContainer) {
+    level_lookup::install(container);
+    reload_levels::install(container);
+    custom_labels::install(container);
+    gameplay_colors::install(container);
+}
+
+/// The hooks that inject the services of the menu.
+pub fn install_menu(container: &mut DiContainer) {
+    obstacle_merging::install(container);
+}
+
+/// The hooks that inject the `overrides` of the level being played.
+pub fn install_game_core(container: &mut DiContainer) {
+    one_saber::install(container);
+    note_spawn_lines::install(container);
 }
 
 /// Whether `id` is a game object id that carries `prefix`, which is how
@@ -54,52 +131,4 @@ where
         error!("Could not complete a task: {error:?}");
         Gc::null()
     })
-}
-
-mod beatmap_version;
-mod characteristics;
-mod custom_labels;
-mod custom_levels_tab;
-mod entitlements;
-mod environment_names;
-mod file_urls;
-mod gameplay_colors;
-mod gameplay_installer;
-mod leaderboards;
-mod legacy_bpm_events;
-mod level_bar;
-mod level_filtering;
-mod level_list_cells;
-mod level_lookup;
-mod level_packs;
-mod movement;
-mod note_spawn_lines;
-mod obstacle_merging;
-mod one_saber;
-mod telemetry;
-mod time_slice_processing;
-
-pub fn install() {
-    telemetry::install();
-    characteristics::install();
-    obstacle_merging::install();
-    level_bar::install();
-    level_packs::install();
-    legacy_bpm_events::install();
-    one_saber::install();
-    movement::install();
-    note_spawn_lines::install();
-    custom_levels_tab::install();
-    entitlements::install();
-    file_urls::install();
-    level_lookup::install();
-    level_filtering::install();
-    level_list_cells::install();
-    leaderboards::install();
-    environment_names::install();
-    beatmap_version::install();
-    gameplay_installer::install();
-    custom_labels::install();
-    gameplay_colors::install();
-    time_slice_processing::install();
 }

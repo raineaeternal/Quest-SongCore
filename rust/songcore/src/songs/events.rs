@@ -1,31 +1,56 @@
-//! What the C ABI tells mods about the levels and the level packs.
+//! What the menu and mods learn about the levels. All of it runs on the main thread.
+//!
+//! TODO: Decide whether to guarantee mods the main thread. Nothing checks it, and a callback of a
+//! request made after the game ended already runs on the caller's thread. If so, add
+//! `assert_main_thread` where these run. If not, take it out of the headers in `shared`.
 
-use bs_cordl::GlobalNamespace::BeatmapLevelsRepository;
-use quest_hook::libil2cpp::Gc;
+use std::sync::Arc;
 
-use super::Located;
+use song_load_rs::Refreshed;
+
+use super::CustomLevel;
 use crate::event::Event;
-use crate::main_thread;
 
-/// The C++ `CustomBeatmapLevelsRepository`, passed to the pack events as the
-/// C++ API passed its own copies. Only C++ runs the refresh, so only C++
-/// supplies it.
-#[derive(Clone, Copy)]
-pub struct Repository(pub Gc<BeatmapLevelsRepository>);
-
-pub static SONGS_WILL_REFRESH: Event<()> = Event::new();
-pub static SONGS_LOADED: Event<Vec<Located>> = Event::new();
-pub static CUSTOM_LEVEL_PACKS_WILL_REFRESH: Event<Repository> = Event::new();
-pub static CUSTOM_LEVEL_PACKS_REFRESHED: Event<Repository> = Event::new();
-pub static SONG_WILL_BE_DELETED: Event<Located> = Event::new();
-pub static SONG_DELETED: Event<()> = Event::new();
-
-/// What `RuntimeSongLoader::RefreshLevelPacks` reports at its two steps, on
-/// the main thread, as the C++ ran them.
-pub fn packs_will_refresh(repository: Repository) {
-    main_thread::run_and_wait(move || CUSTOM_LEVEL_PACKS_WILL_REFRESH.invoke(&repository));
+/// How a refresh or deletion ended. `songcore_result` in C.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Outcome {
+    Done = 0,
+    Failed = 1,
+    /// The game ended first.
+    Cancelled = 2,
 }
 
-pub fn packs_refreshed(repository: Repository) {
-    main_thread::run_and_wait(move || CUSTOM_LEVEL_PACKS_REFRESHED.invoke(&repository));
+/// The events of one run of the game, in its [`SongLoader`](super::SongLoader). The C ABI
+/// has a set of its own that these are forwarded to, because mods subscribe before there
+/// is a loader.
+pub struct Events {
+    /// Not for the refreshes of the timer, as `refresh_ended`.
+    pub refresh_started: Event<()>,
+    /// After `library_changed`, if that runs.
+    pub refresh_ended: Event<Outcome>,
+    /// The game has the new library already. Nothing is added or removed if only the
+    /// level packs of mods changed, or if there are no levels.
+    pub library_changed: Event<Refreshed<CustomLevel>>,
+    /// Its files still exist.
+    pub level_will_be_deleted: Event<Arc<CustomLevel>>,
+}
+
+impl Events {
+    pub const fn new() -> Self {
+        Events {
+            refresh_started: Event::new(),
+            refresh_ended: Event::new(),
+            library_changed: Event::new(),
+            level_will_be_deleted: Event::new(),
+        }
+    }
+
+    /// Also runs the events of `other`, for as long as these exist.
+    pub fn forward_to(&self, other: &'static Events) {
+        self.refresh_started.subscribe(|args| other.refresh_started.invoke(args));
+        self.refresh_ended.subscribe(|args| other.refresh_ended.invoke(args));
+        self.library_changed.subscribe(|args| other.library_changed.invoke(args));
+        self.level_will_be_deleted.subscribe(|args| other.level_will_be_deleted.invoke(args));
+    }
 }

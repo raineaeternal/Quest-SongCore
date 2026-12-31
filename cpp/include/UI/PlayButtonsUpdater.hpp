@@ -1,6 +1,5 @@
 #pragma once
 
-#include "CustomJSONData.hpp"
 #include "custom-types/macros.hpp"
 #include "System/Object.hpp"
 #include "Zenject/IInitializable.hpp"
@@ -8,9 +7,7 @@
 #include "UnityEngine/UI/Button.hpp"
 
 #include "songcore_rs.h"
-#include "SongLoader/RuntimeSongLoader.hpp"
 #include "LevelSelect.hpp"
-#include "CustomJSONData.hpp"
 
 #include "GlobalNamespace/StandardLevelDetailViewController.hpp"
 #include "GlobalNamespace/StandardLevelDetailView.hpp"
@@ -18,8 +15,7 @@
 #include "SongLoader/CustomBeatmapLevel.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Object, Zenject::IInitializable*, System::IDisposable*) {
-    DECLARE_CTOR(ctor, SongLoader::RuntimeSongLoader* runtimeSongLoader, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect);
-    DECLARE_INSTANCE_FIELD_PRIVATE(SongLoader::RuntimeSongLoader*, _runtimeSongLoader);
+    DECLARE_CTOR(ctor, GlobalNamespace::StandardLevelDetailViewController* levelDetailViewController, LevelSelect* levelSelect);
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::StandardLevelDetailViewController*, _levelDetailViewController);
     DECLARE_INSTANCE_FIELD_PRIVATE(LevelSelect*, _levelSelect);
 
@@ -30,8 +26,7 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Objec
     DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &System::IDisposable::Dispose);
 
     private:
-        void SongsWillRefresh();
-        void SongsLoaded(std::span<SongLoader::CustomBeatmapLevel* const> levels);
+        void SetIsRefreshing(bool isRefreshing);
         void LevelWasSelected(LevelWasSelectedEventArgs const& eventArgs);
 
         bool IsPlayerAllowedToStart();
@@ -43,6 +38,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(SongCore::UI, PlayButtonsUpdater, System::Objec
         bool _levelIsCustom;
         bool _levelIsWIP;
         bool _missingRequirements;
+        std::uint64_t _refreshStartedSubscription;
+        std::uint64_t _refreshEndedSubscription;
         std::uint64_t _disablingModsSubscription;
         void HandleDisablingModsChanged(std::span<songcore_rs_disabling_mod const> disablingMods);
         static void DisablingModsSink(void* context, songcore_rs_disabling_mod const* mods, size_t count);
