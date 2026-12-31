@@ -119,10 +119,11 @@ il2cpp objects across an `.await` only in a `SafePtr`.
 
 `rust/songcore_ui` starts Zenject: `rust/songcore/src/services.rs` says which service
 goes in which location and in what order, because Zenject constructs, initializes and
-ticks in binding order. `zenject.rs` installs through lapiz_rs, which links lapiz
-itself, and binds into the container lapiz_rs passes it. A bind looks the C++ class up by
-the namespace and name in its `DECLARE_CLASS_CODEGEN`, so renaming a service class means
-changing `Service::class_name` too. A class it cannot find is logged and not bound.
+ticks in binding order. `zenject.rs` installs through lapiz_rs and binds into the
+container lapiz_rs passes it. `rust/songcore_ui/build.rs` links lapiz. A bind looks the
+C++ class up by the namespace and name in its `DECLARE_CLASS_CODEGEN`, so renaming a
+service class means changing `Service::class_name` too. A class it cannot find is logged
+and not bound.
 
 ## Public API
 

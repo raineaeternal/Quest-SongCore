@@ -22,13 +22,14 @@ quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git",
     "retour",
 ] }
 # `tokio` builds the background runtime with its threads attached to il2cpp.
-# TODO: Use `main` once https://github.com/raineaeternal/Lapiz/pull/94 is merged.
-lapiz_rs = { git = "https://github.com/raineaeternal/Lapiz.git", branch = "feat/rust-async", features = ["tokio"] }
+# Without its default `link`, as songcore_ui links lapiz and flamingo.
+# TODO: Use `main` once `feat/rust` is merged into it.
+lapiz_rs = { git = "https://github.com/raineaeternal/Lapiz.git", branch = "feat/rust", default-features = false, features = ["tokio"] }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 
-# Sends `log` to paper2, which build.rs links.
+# Sends `log` to paper2, which build.rs links, hence without `link`.
 [target.'cfg(target_os = "android")'.dependencies]
-paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git", default-features = false, features = ["std"] }
 
 # Every class the Rust code names needs its feature here.
 [dependencies.bs_cordl]
